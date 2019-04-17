@@ -17,8 +17,8 @@ String markdownToHtml(String markdown,
     ExtensionSet extensionSet,
     Resolver linkResolver,
     Resolver imageLinkResolver,
-    bool inlineOnly: false}) {
-  var document = new Document(
+    bool inlineOnly = false}) {
+  var document = Document(
       blockSyntaxes: blockSyntaxes,
       inlineSyntaxes: inlineSyntaxes,
       extensionSet: extensionSet,
@@ -34,11 +34,11 @@ String markdownToHtml(String markdown,
 }
 
 /// Renders [nodes] to HTML.
-String renderToHtml(List<Node> nodes) => new HtmlRenderer().render(nodes);
+String renderToHtml(List<Node> nodes) => HtmlRenderer().render(nodes);
 
 /// Translates a parsed AST to HTML.
 class HtmlRenderer implements NodeVisitor {
-  static final _blockTags = new RegExp('blockquote|h1|h2|h3|h4|h5|h6|hr|p|pre');
+  static final _blockTags = RegExp('blockquote|h1|h2|h3|h4|h5|h6|hr|p|pre');
 
   StringBuffer buffer;
   Set<String> uniqueIds;
@@ -46,8 +46,8 @@ class HtmlRenderer implements NodeVisitor {
   HtmlRenderer();
 
   String render(List<Node> nodes) {
-    buffer = new StringBuffer();
-    uniqueIds = new LinkedHashSet<String>();
+    buffer = StringBuffer();
+    uniqueIds = LinkedHashSet<String>();
 
     for (final node in nodes) node.accept(this);
 
@@ -66,12 +66,8 @@ class HtmlRenderer implements NodeVisitor {
 
     buffer.write('<${element.tag}');
 
-    // Sort the keys so that we generate stable output.
-    var attributeNames = element.attributes.keys.toList();
-    attributeNames.sort((a, b) => a.compareTo(b));
-
-    for (var name in attributeNames) {
-      buffer.write(' $name="${element.attributes[name]}"');
+    for (var entry in element.attributes.entries) {
+      buffer.write(' ${entry.key}="${entry.value}"');
     }
 
     // attach header anchor ids generated from text
