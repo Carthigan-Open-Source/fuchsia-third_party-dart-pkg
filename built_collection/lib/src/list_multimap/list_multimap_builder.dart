@@ -43,8 +43,8 @@ class ListMultimapBuilder<K, V> {
   /// number of `BuiltListMultimap`s.
   BuiltListMultimap<K, V> build() {
     if (_builtMapOwner == null) {
-      for (var key in _builderMap.keys) {
-        var builtList = _builderMap[key].build();
+      for (final key in _builderMap.keys) {
+        final builtList = _builderMap[key].build();
         if (builtList.isEmpty) {
           _builtMap.remove(key);
         } else {
@@ -97,12 +97,12 @@ class ListMultimapBuilder<K, V> {
     if (key == null) key = (T x) => x as K;
 
     if (values != null) {
-      for (var element in iterable) {
+      for (final element in iterable) {
         this.addValues(key(element), values(element));
       }
     } else {
       if (value == null) value = (T x) => x as V;
-      for (var element in iterable) {
+      for (final element in iterable) {
         this.add(key(element), value(element));
       }
     }
@@ -145,12 +145,12 @@ class ListMultimapBuilder<K, V> {
   BuiltList<V> removeAll(Object key) {
     if (key is! K) return new BuiltList<V>();
     _makeWriteableCopy();
-    var builder = _builderMap[key];
+    final builder = _builderMap[key];
     if (builder == null) {
       _builderMap[key] = new ListBuilder<V>();
       return _builtMap[key] ?? new BuiltList<V>();
     }
-    var old = builder.build();
+    final old = builder.build();
     builder.clear();
     return old;
   }
@@ -174,7 +174,7 @@ class ListMultimapBuilder<K, V> {
   ListBuilder<V> _getValuesBuilder(K key) {
     var result = _builderMap[key];
     if (result == null) {
-      var builtValues = _builtMap[key];
+      final builtValues = _builtMap[key];
       if (builtValues == null) {
         result = new ListBuilder<V>();
       } else {
@@ -207,9 +207,9 @@ class ListMultimapBuilder<K, V> {
     _builtMap = new Map<K, BuiltList<V>>();
     _builderMap = new Map<K, ListBuilder<V>>();
 
-    for (var key in keys) {
+    for (final key in keys) {
       if (key is K) {
-        for (var value in lookup(key)) {
+        for (final value in lookup(key)) {
           if (value is V) {
             add(key, value);
           } else {

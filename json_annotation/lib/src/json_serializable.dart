@@ -21,11 +21,6 @@ enum FieldRename {
 }
 
 /// An annotation used to specify a class to generate code for.
-@JsonSerializable(
-  checked: true,
-  disallowUnrecognizedKeys: true,
-  fieldRename: FieldRename.snake,
-)
 class JsonSerializable {
   /// If `true`, [Map] types are *not* assumed to be [Map<String, dynamic>]
   /// – which is the default type of [Map] instances return by JSON decode in
@@ -59,23 +54,11 @@ class JsonSerializable {
   /// ```
   final bool createFactory;
 
-  /// If `true` (the default), code for encoding JSON is generated for this
+  /// If `true` (the default), code for decoding JSON is generated fon this
   /// class.
   ///
-  /// If `json_serializable` is configured with
-  /// `generate_to_json_function: true` (the default), a top-level function is
-  /// created that you can reference from your class.
-  ///
-  /// ```dart
-  /// @JsonSerializable()
-  /// class Example {
-  ///   Map<String, dynamic> toJson() => _$ExampleToJson(this);
-  /// }
-  /// ```
-  ///
-  /// If `json_serializable` is configured with
-  /// `generate_to_json_function: false`, a private `_$ClassNameMixin` class is
-  /// created in the generated part file which contains a `toJson` method.
+  /// By default, a private `_$ClassNameMixin` class is created
+  /// in the generated part file which contains a `toJson` method.
   ///
   /// Mix in this class to the source class:
   ///
@@ -85,29 +68,24 @@ class JsonSerializable {
   ///   // ...
   /// }
   /// ```
+  ///
+  /// If `json_serializable` is configured with
+  /// `generate_to_json_function: true`, then a top-level function is created
+  /// that you can reference from your class.
+  ///
+  /// ```dart
+  /// @JsonSerializable()
+  /// class Example {
+  ///   Map<String, dynamic> toJson() => _$ExampleToJson(this);
+  /// }
+  /// ```
   final bool createToJson;
 
-  /// If `false` (the default), then the generated `FromJson` function will
-  /// ignore unrecognized keys in the provided JSON [Map].
+  /// If `false` (the default), then any unrecognized keys passed to the
+  /// generated FromJson factory will be ignored.
   ///
-  /// If `true`, unrecognized keys will cause an [UnrecognizedKeysException] to
-  /// be thrown.
+  /// If `true`, any unrecognized keys will be treated as an error.
   final bool disallowUnrecognizedKeys;
-
-  /// Whether the generator should include empty collection field values in the
-  /// serialized output.
-  ///
-  /// If `true` (the default), empty collection fields
-  /// (of type [Iterable], [Set], [List], and [Map])
-  /// are included in generated `toJson` functions.
-  ///
-  /// If `false`, fields with empty collections are omitted from `toJson`.
-  ///
-  /// Note: setting this property to `false` overrides the [includeIfNull]
-  /// value to `false` as well.
-  ///
-  /// Note: non-collection fields are not affected by this value.
-  final bool encodeEmptyCollection;
 
   /// If `true`, generated `toJson` methods will explicitly call `toJson` on
   /// nested objects.
@@ -132,7 +110,7 @@ class JsonSerializable {
   /// Defines the automatic naming strategy when converting class field names
   /// into JSON map keys.
   ///
-  /// With a value [FieldRename.none] (the default), the name of the field is
+  /// With a value [FieldRename.none], the default, the name of the field is
   /// used without modification.
   ///
   /// See [FieldRename] for details on the other options.
@@ -144,7 +122,8 @@ class JsonSerializable {
   /// Controls how `toJson` functionality is generated for all types processed
   /// by this generator.
   ///
-  /// If `true` (the default), a top-level function is created.
+  /// If `true` (the default), then a top-level function is created that you can
+  /// reference from your class.
   ///
   /// ```dart
   /// @JsonSerializable()
@@ -177,9 +156,9 @@ class JsonSerializable {
   /// `includeIfNull`, that value takes precedent.
   final bool includeIfNull;
 
-  /// When `true` (the default), `null` fields are handled gracefully when
-  /// encoding to JSON and when decoding `null` and nonexistent values from
-  /// JSON.
+  /// When `true` (the default), `null` values are handled gracefully when
+  /// serializing fields to JSON and when deserializing `null` and nonexistent
+  /// values from a JSON map.
   ///
   /// Setting to `false` eliminates `null` verification in the generated code,
   /// which reduces the code size. Errors may be thrown at runtime if `null`
@@ -201,7 +180,6 @@ class JsonSerializable {
     this.createFactory,
     this.createToJson,
     this.disallowUnrecognizedKeys,
-    this.encodeEmptyCollection,
     this.explicitToJson,
     this.fieldRename,
     this.generateToJsonFunction,
@@ -216,19 +194,17 @@ class JsonSerializable {
   /// An instance of [JsonSerializable] with all fields set to their default
   /// values.
   static const defaults = JsonSerializable(
-    anyMap: false,
-    checked: false,
-    createFactory: true,
-    createToJson: true,
-    disallowUnrecognizedKeys: false,
-    encodeEmptyCollection: true,
-    explicitToJson: false,
-    fieldRename: FieldRename.none,
-    generateToJsonFunction: true,
-    includeIfNull: true,
-    nullable: true,
-    useWrappers: false,
-  );
+      anyMap: false,
+      checked: false,
+      createFactory: true,
+      createToJson: true,
+      disallowUnrecognizedKeys: false,
+      explicitToJson: false,
+      fieldRename: FieldRename.none,
+      generateToJsonFunction: true,
+      includeIfNull: true,
+      nullable: true,
+      useWrappers: false);
 
   /// Returns a new [JsonSerializable] instance with fields equal to the
   /// corresponding values in `this`, if not `null`.
@@ -242,8 +218,6 @@ class JsonSerializable {
       createToJson: createToJson ?? defaults.createToJson,
       disallowUnrecognizedKeys:
           disallowUnrecognizedKeys ?? defaults.disallowUnrecognizedKeys,
-      encodeEmptyCollection:
-          encodeEmptyCollection ?? defaults.encodeEmptyCollection,
       explicitToJson: explicitToJson ?? defaults.explicitToJson,
       fieldRename: fieldRename ?? defaults.fieldRename,
       generateToJsonFunction:

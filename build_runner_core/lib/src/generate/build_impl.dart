@@ -56,7 +56,8 @@ class BuildImpl {
   final FinalizedReader _finalizedReader;
   FinalizedReader get finalizedReader => _finalizedReader;
 
-  final AssetGraph assetGraph;
+  final AssetGraph _assetGraph;
+  AssetGraph get assetGraph => _assetGraph;
 
   final BuildScriptUpdates _buildScriptUpdates;
   BuildScriptUpdates get buildScriptUpdates => _buildScriptUpdates;
@@ -83,7 +84,7 @@ class BuildImpl {
             : CachingAssetReader(buildDefinition.reader),
         _resolvers = options.resolvers,
         _writer = buildDefinition.writer,
-        assetGraph = buildDefinition.assetGraph,
+        _assetGraph = buildDefinition.assetGraph,
         _resourceManager = buildDefinition.resourceManager,
         _verbose = options.verbose,
         _environment = buildDefinition.environment,
@@ -170,7 +171,7 @@ class _SingleBuild {
   HungActionsHeartbeat hungActionsHeartbeat;
 
   _SingleBuild(BuildImpl buildImpl, Set<BuildDirectory> buildDirs)
-      : _assetGraph = buildImpl.assetGraph,
+      : _assetGraph = buildImpl._assetGraph,
         _buildPhases = buildImpl._buildPhases,
         _buildPhasePool = List(buildImpl._buildPhases.length),
         _environment = buildImpl._environment,
@@ -431,8 +432,8 @@ class _SingleBuild {
         assert(
             inputNode.primaryOutputs.containsAll(builderOutputs),
             'input $input with builder $builder missing primary outputs: \n'
-                    'Got ${inputNode.primaryOutputs.join(', ')} '
-                    'which was missing:\n' +
+                'Got ${inputNode.primaryOutputs.join(', ')} '
+                'which was missing:\n' +
                 builderOutputs
                     .where((id) => !inputNode.primaryOutputs.contains(id))
                     .join(', '));
@@ -539,12 +540,13 @@ class _SingleBuild {
     // to remove those.
     wrappedReader.assetsRead.clear();
 
-    // Clean out the impacts of the previous run
-    await FailureReporter.clean(phaseNum, input);
+    // Delete old assets from disk.
     await _cleanUpStaleOutputs(anchorNode.outputs);
-    anchorNode.outputs
-      ..toList().forEach(_assetGraph.remove)
-      ..clear();
+    await FailureReporter.clean(phaseNum, input);
+
+    // Remove old nodes from the graph and clear `outputs`.
+    anchorNode.outputs.toList().forEach(_assetGraph.remove);
+    anchorNode.outputs.clear();
     inputNode.deletedBy.remove(anchorNode.id);
 
     var wrappedWriter = AssetWriterSpy(_writer);
@@ -656,14 +658,14 @@ class _SingleBuild {
   /// Deletes any of [outputs] which previously were output.
   ///
   /// This should be called after deciding that an asset really needs to be
-  /// regenerated based on its inputs hash changing. All assets in [outputs]
-  /// must correspond to a [GeneratedAssetNode].
-  Future<void> _cleanUpStaleOutputs(Iterable<AssetId> outputs) =>
-      Future.wait(outputs
-          .map(_assetGraph.get)
-          .cast<GeneratedAssetNode>()
-          .where((n) => n.wasOutput)
-          .map((n) => _delete(n.id)));
+  /// regenerated based on its inputs hash changing.
+  Future<Null> _cleanUpStaleOutputs(Iterable<AssetId> outputs) async {
+    await Future.wait(outputs.map((output) {
+      var node = _assetGraph.get(output) as GeneratedAssetNode;
+      if (node.wasOutput) return _delete(output);
+      return Future.value(null);
+    }));
+  }
 
   Future<GlobAssetNode> _getUpdatedGlobNode(
       Glob glob, String package, int phaseNum) {
@@ -685,30 +687,22 @@ class _SingleBuild {
     return _lazyGlobs.putIfAbsent(globNode.id, () async {
       var potentialNodes = _assetGraph
           .packageNodes(globNode.id.package)
-          .where((n) => n.isReadable && n.isValidInput)
-          .where((n) =>
-              n is! GeneratedAssetNode ||
-              (n as GeneratedAssetNode).phaseNumber < globNode.phaseNumber)
           .where((n) => globNode.glob.matches(n.id.path))
           .toList();
-
-      await Future.wait(potentialNodes
-          .whereType<GeneratedAssetNode>()
-          .map(_ensureAssetIsBuilt)
-          .map(toFuture));
+      globNode.inputs = HashSet.of(potentialNodes.map((n) => n.id));
+      for (var node in potentialNodes) {
+        node.outputs.add(globNode.id);
+      }
 
       var actualMatches = <AssetId>[];
       for (var node in potentialNodes) {
-        node.outputs.add(globNode.id);
-        if (node is GeneratedAssetNode && (!node.wasOutput || node.isFailure)) {
-          continue;
+        if (await _isReadableNode(
+            node, globNode.phaseNumber, globNode.id.package)) {
+          actualMatches.add(node.id);
         }
-        actualMatches.add(node.id);
       }
-
       globNode
         ..results = actualMatches
-        ..inputs = HashSet.of(potentialNodes.map((n) => n.id))
         ..state = NodeState.upToDate
         ..lastKnownDigest =
             md5.convert(utf8.encode(globNode.results.join(' ')));

@@ -48,7 +48,7 @@ class PbMixin {
 
   /// Returns all the reserved names, including from ancestor mixins.
   Iterable<String> findReservedNames() {
-    var names = Set<String>();
+    var names = new Set<String>();
     for (var m = this; m != null; m = m.parent) {
       names.add(m.name);
       if (m.reservedNames != null) {
@@ -62,15 +62,15 @@ class PbMixin {
 /// The mixins that findMixin() can return.
 final _exportedMixins = [_pbMapMixin, _pbEventMixin];
 
-const _pbMapMixin = PbMixin("PbMapMixin",
+const _pbMapMixin = const PbMixin("PbMapMixin",
     importFrom: "package:protobuf/src/protobuf/mixins/map_mixin.dart",
     parent: _mapMixin);
 
-const _pbEventMixin = PbMixin("PbEventMixin",
+const _pbEventMixin = const PbMixin("PbEventMixin",
     importFrom: "package:protobuf/src/protobuf/mixins/event_mixin.dart",
-    reservedNames: ["changes", "deliverChanges"]);
+    reservedNames: const ["changes", "deliverChanges"]);
 
-const List<String> _reservedNamesForMap = [
+const List<String> _reservedNamesForMap = const [
   '[]',
   '[]=',
   'addAll',
@@ -94,5 +94,5 @@ const List<String> _reservedNamesForMap = [
   'values',
 ];
 
-const _mapMixin = PbMixin("MapMixin",
+const _mapMixin = const PbMixin("MapMixin",
     importFrom: "dart:collection", reservedNames: _reservedNamesForMap);

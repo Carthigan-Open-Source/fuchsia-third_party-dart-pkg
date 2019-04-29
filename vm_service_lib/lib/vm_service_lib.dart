@@ -13,11 +13,7 @@ import 'dart:async';
 import 'dart:convert' show base64, jsonDecode, jsonEncode, utf8;
 import 'dart:typed_data';
 
-import 'src/service_extension_registry.dart';
-
-export 'src/service_extension_registry.dart' show ServiceExtensionRegistry;
-
-const String vmServiceVersion = '3.15.0';
+const String vmServiceVersion = '3.14.0';
 
 /// @optional
 const String optional = 'optional';
@@ -29,11 +25,11 @@ const String undocumented = 'undocumented';
 /// This is useful for handling the results of the Stdout or Stderr events.
 String decodeBase64(String str) => utf8.decode(base64.decode(str));
 
-Object createServiceObject(dynamic json) {
+Object _createObject(dynamic json) {
   if (json == null) return null;
 
   if (json is List) {
-    return json.map((e) => createServiceObject(e)).toList();
+    return json.map((e) => _createObject(e)).toList();
   } else if (json is Map) {
     String type = json['type'];
     if (_typeFactories[type] == null) {
@@ -63,11 +59,6 @@ dynamic _createSpecificObject(
     // Handle simple types.
     return json;
   }
-}
-
-void _setIfNotNull(Map<String, Object> json, String key, Object value) {
-  if (value == null) return;
-  json[key] = value;
 }
 
 typedef ServiceCallback = Future<Map<String, dynamic>> Function(
@@ -136,803 +127,7 @@ Map<String, Function> _typeFactories = {
   'HeapSpace': HeapSpace.parse,
 };
 
-/// A class representation of the Dart VM Service Protocol.
-///
-/// Both clients and servers should implement this interface.
-abstract class VmServiceInterface {
-  /// Returns the stream for a given stream id.
-  ///
-  /// This is not a part of the spec, but is needed for both the client and
-  /// server to get access to the real event streams.
-  Stream<Event> onEvent(String streamId);
-
-  /// Handler for calling extra service extensions.
-  Future<Response> callServiceExtension(String method,
-      {String isolateId, Map args});
-
-  /// The `addBreakpoint` RPC is used to add a breakpoint at a specific line of
-  /// some script.
-  ///
-  /// The `scriptId` parameter is used to specify the target script.
-  ///
-  /// The `line` parameter is used to specify the target line for the
-  /// breakpoint. If there are multiple possible breakpoints on the target line,
-  /// then the VM will place the breakpoint at the location which would execute
-  /// soonest. If it is not possible to set a breakpoint at the target line, the
-  /// breakpoint will be added at the next possible breakpoint location within
-  /// the same function.
-  ///
-  /// The `column` parameter may be optionally specified. This is useful for
-  /// targeting a specific breakpoint on a line with multiple possible
-  /// breakpoints.
-  ///
-  /// If no breakpoint is possible at that line, the `102` (Cannot add
-  /// breakpoint) error code is returned.
-  ///
-  /// Note that breakpoints are added and removed on a per-isolate basis.
-  ///
-  /// See [Breakpoint].
-  Future<Breakpoint> addBreakpoint(
-    String isolateId,
-    String scriptId,
-    int line, {
-    int column,
-  });
-
-  /// The `addBreakpoint` RPC is used to add a breakpoint at a specific line of
-  /// some script. This RPC is useful when a script has not yet been assigned an
-  /// id, for example, if a script is in a deferred library which has not yet
-  /// been loaded.
-  ///
-  /// The `scriptUri` parameter is used to specify the target script.
-  ///
-  /// The `line` parameter is used to specify the target line for the
-  /// breakpoint. If there are multiple possible breakpoints on the target line,
-  /// then the VM will place the breakpoint at the location which would execute
-  /// soonest. If it is not possible to set a breakpoint at the target line, the
-  /// breakpoint will be added at the next possible breakpoint location within
-  /// the same function.
-  ///
-  /// The `column` parameter may be optionally specified. This is useful for
-  /// targeting a specific breakpoint on a line with multiple possible
-  /// breakpoints.
-  ///
-  /// If no breakpoint is possible at that line, the `102` (Cannot add
-  /// breakpoint) error code is returned.
-  ///
-  /// Note that breakpoints are added and removed on a per-isolate basis.
-  ///
-  /// See [Breakpoint].
-  Future<Breakpoint> addBreakpointWithScriptUri(
-    String isolateId,
-    String scriptUri,
-    int line, {
-    int column,
-  });
-
-  /// The `addBreakpointAtEntry` RPC is used to add a breakpoint at the
-  /// entrypoint of some function.
-  ///
-  /// If no breakpoint is possible at the function entry, the `102` (Cannot add
-  /// breakpoint) error code is returned.
-  ///
-  /// See [Breakpoint].
-  ///
-  /// Note that breakpoints are added and removed on a per-isolate basis.
-  Future<Breakpoint> addBreakpointAtEntry(String isolateId, String functionId);
-
-  /// The `invoke` RPC is used to perform regular method invocation on some
-  /// receiver, as if by dart:mirror's ObjectMirror.invoke. Note this does not
-  /// provide a way to perform getter, setter or constructor invocation.
-  ///
-  /// `targetId` may refer to a [Library], [Class], or [Instance].
-  ///
-  /// Each elements of `argumentId` may refer to an [Instance].
-  ///
-  /// If `disableBreakpoints` is provided and set to true, any breakpoints hit
-  /// as a result of this invocation are ignored, including pauses resulting
-  /// from a call to <code>debugger()</code>debugger() from
-  /// <code>dart:developer</code>dart:developer. Defaults to false if not
-  /// provided.
-  ///
-  /// If `targetId` or any element of `argumentIds` is a temporary id which has
-  /// expired, then the `Expired` [Sentinel] is returned.
-  ///
-  /// If `targetId` or any element of `argumentIds` refers to an object which
-  /// has been collected by the VM's garbage collector, then the `Collected`
-  /// [Sentinel] is returned.
-  ///
-  /// If invocation triggers a failed compilation then [rpc error] 113
-  /// "Expression compilation error" is returned.
-  ///
-  /// If an runtime error occurs while evaluating the invocation, an [ErrorRef]
-  /// reference will be returned.
-  ///
-  /// If the invocation is evaluated successfully, an [InstanceRef] reference
-  /// will be returned.
-  ///
-  /// The return value can be one of [InstanceRef], [ErrorRef] or [Sentinel].
-  Future<dynamic> invoke(
-    String isolateId,
-    String targetId,
-    String selector,
-    List<String> argumentIds, {
-    bool disableBreakpoints,
-  });
-
-  /// The `evaluate` RPC is used to evaluate an expression in the context of
-  /// some target.
-  ///
-  /// `targetId` may refer to a [Library], [Class], or [Instance].
-  ///
-  /// If `targetId` is a temporary id which has expired, then the `Expired`
-  /// [Sentinel] is returned.
-  ///
-  /// If `targetId` refers to an object which has been collected by the VM's
-  /// garbage collector, then the `Collected` [Sentinel] is returned.
-  ///
-  /// If `scope` is provided, it should be a map from identifiers to object ids.
-  /// These bindings will be added to the scope in which the expression is
-  /// evaluated, which is a child scope of the class or library for
-  /// instance/class or library targets respectively. This means bindings
-  /// provided in `scope` may shadow instance members, class members and
-  /// top-level members.
-  ///
-  /// If `disableBreakpoints` is provided and set to true, any breakpoints hit
-  /// as a result of this evaluation are ignored. Defaults to false if not
-  /// provided.
-  ///
-  /// If expression is failed to parse and compile, then [rpc error] 113
-  /// "Expression compilation error" is returned.
-  ///
-  /// If an error occurs while evaluating the expression, an [ErrorRef]
-  /// reference will be returned.
-  ///
-  /// If the expression is evaluated successfully, an [InstanceRef] reference
-  /// will be returned.
-  ///
-  /// The return value can be one of [InstanceRef], [ErrorRef] or [Sentinel].
-  Future<dynamic> evaluate(
-    String isolateId,
-    String targetId,
-    String expression, {
-    Map<String, String> scope,
-    bool disableBreakpoints,
-  });
-
-  /// The `evaluateInFrame` RPC is used to evaluate an expression in the context
-  /// of a particular stack frame. `frameIndex` is the index of the desired
-  /// [Frame], with an index of `0` indicating the top (most recent) frame.
-  ///
-  /// If `scope` is provided, it should be a map from identifiers to object ids.
-  /// These bindings will be added to the scope in which the expression is
-  /// evaluated, which is a child scope of the frame's current scope. This means
-  /// bindings provided in `scope` may shadow instance members, class members,
-  /// top-level members, parameters and locals.
-  ///
-  /// If `disableBreakpoints` is provided and set to true, any breakpoints hit
-  /// as a result of this evaluation are ignored. Defaults to false if not
-  /// provided.
-  ///
-  /// If expression is failed to parse and compile, then [rpc error] 113
-  /// "Expression compilation error" is returned.
-  ///
-  /// If an error occurs while evaluating the expression, an [ErrorRef]
-  /// reference will be returned.
-  ///
-  /// If the expression is evaluated successfully, an [InstanceRef] reference
-  /// will be returned.
-  ///
-  /// The return value can be one of [InstanceRef], [ErrorRef] or [Sentinel].
-  Future<dynamic> evaluateInFrame(
-    String isolateId,
-    int frameIndex,
-    String expression, {
-    Map<String, String> scope,
-    bool disableBreakpoints,
-  });
-
-  /// The `getFlagList` RPC returns a list of all command line flags in the VM
-  /// along with their current values.
-  ///
-  /// See [FlagList].
-  Future<FlagList> getFlagList();
-
-  /// The `getIsolate` RPC is used to lookup an `Isolate` object by its `id`.
-  ///
-  /// If `isolateId` refers to an isolate which has exited, then the `Collected`
-  /// [Sentinel] is returned.
-  ///
-  /// See [Isolate].
-  ///
-  /// The return value can be one of [Isolate] or [Sentinel].
-  Future<dynamic> getIsolate(String isolateId);
-
-  /// The `getScripts` RPC is used to retrieve a `ScriptList` containing all
-  /// scripts for an isolate based on the isolate's `isolateId`.
-  ///
-  /// See [ScriptList].
-  Future<ScriptList> getScripts(String isolateId);
-
-  /// The `getObject` RPC is used to lookup an `object` from some isolate by its
-  /// `id`.
-  ///
-  /// If `objectId` is a temporary id which has expired, then the `Expired`
-  /// [Sentinel] is returned.
-  ///
-  /// If `objectId` refers to a heap object which has been collected by the VM's
-  /// garbage collector, then the `Collected` [Sentinel] is returned.
-  ///
-  /// If `objectId` refers to a non-heap object which has been deleted, then the
-  /// `Collected` [Sentinel] is returned.
-  ///
-  /// If the object handle has not expired and the object has not been
-  /// collected, then an [Obj] will be returned.
-  ///
-  /// The `offset` and `count` parameters are used to request subranges of
-  /// Instance objects with the kinds: String, List, Map, Uint8ClampedList,
-  /// Uint8List, Uint16List, Uint32List, Uint64List, Int8List, Int16List,
-  /// Int32List, Int64List, Flooat32List, Float64List, Inst32x3List,
-  /// Float32x4List, and Float64x2List. These parameters are otherwise ignored.
-  ///
-  /// The return value can be one of [Obj] or [Sentinel].
-  Future<dynamic> getObject(
-    String isolateId,
-    String objectId, {
-    int offset,
-    int count,
-  });
-
-  /// The `getStack` RPC is used to retrieve the current execution stack and
-  /// message queue for an isolate. The isolate does not need to be paused.
-  ///
-  /// See [Stack].
-  Future<Stack> getStack(String isolateId);
-
-  /// The `getSourceReport` RPC is used to generate a set of reports tied to
-  /// source locations in an isolate.
-  ///
-  /// The `reports` parameter is used to specify which reports should be
-  /// generated. The `reports` parameter is a list, which allows multiple
-  /// reports to be generated simultaneously from a consistent isolate state.
-  /// The `reports` parameter is allowed to be empty (this might be used to
-  /// force compilation of a particular subrange of some script).
-  ///
-  /// The available report kinds are:
-  ///
-  /// report kind | meaning
-  /// ----------- | -------
-  /// Coverage | Provide code coverage information
-  /// PossibleBreakpoints | Provide a list of token positions which correspond
-  /// to possible breakpoints.
-  ///
-  /// The `scriptId` parameter is used to restrict the report to a particular
-  /// script. When analyzing a particular script, either or both of the
-  /// `tokenPos` and `endTokenPos` parameters may be provided to restrict the
-  /// analysis to a subrange of a script (for example, these can be used to
-  /// restrict the report to the range of a particular class or function).
-  ///
-  /// If the `scriptId` parameter is not provided then the reports are generated
-  /// for all loaded scripts and the `tokenPos` and `endTokenPos` parameters are
-  /// disallowed.
-  ///
-  /// The `forceCompilation` parameter can be used to force compilation of all
-  /// functions in the range of the report. Forcing compilation can cause a
-  /// compilation error, which could terminate the running Dart program. If this
-  /// parameter is not provided, it is considered to have the value `false`.
-  ///
-  /// See [SourceReport].
-  Future<SourceReport> getSourceReport(
-    String isolateId,
-    /*List<SourceReportKind>*/
-    List<String> reports, {
-    String scriptId,
-    int tokenPos,
-    int endTokenPos,
-    bool forceCompile,
-  });
-
-  /// The `getVersion` RPC is used to determine what version of the Service
-  /// Protocol is served by a VM.
-  ///
-  /// See [Version].
-  Future<Version> getVersion();
-
-  /// The `getVM` RPC returns global information about a Dart virtual machine.
-  ///
-  /// See [VM].
-  Future<VM> getVM();
-
-  /// The `pause` RPC is used to interrupt a running isolate. The RPC enqueues
-  /// the interrupt request and potentially returns before the isolate is
-  /// paused.
-  ///
-  /// When the isolate is paused an event will be sent on the `Debug` stream.
-  ///
-  /// See [Success].
-  Future<Success> pause(String isolateId);
-
-  /// The `kill` RPC is used to kill an isolate as if by dart:isolate's
-  /// <code>Isolate.kill(IMMEDIATE)</code>Isolate.kill(IMMEDIATE).
-  ///
-  /// The isolate is killed regardless of whether it is paused or running.
-  ///
-  /// See [Success].
-  Future<Success> kill(String isolateId);
-
-  /// The `reloadSources` RPC is used to perform a hot reload of an Isolate's
-  /// sources.
-  ///
-  /// if the `force` parameter is provided, it indicates that all of the
-  /// Isolate's sources should be reloaded regardless of modification time.
-  ///
-  /// if the `pause` parameter is provided, the isolate will pause immediately
-  /// after the reload.
-  ///
-  /// if the `rootLibUri` parameter is provided, it indicates the new uri to the
-  /// Isolate's root library.
-  ///
-  /// if the `packagesUri` parameter is provided, it indicates the new uri to
-  /// the Isolate's package map (.packages) file.
-  Future<ReloadReport> reloadSources(
-    String isolateId, {
-    bool force,
-    bool pause,
-    String rootLibUri,
-    String packagesUri,
-  });
-
-  /// The `removeBreakpoint` RPC is used to remove a breakpoint by its `id`.
-  ///
-  /// Note that breakpoints are added and removed on a per-isolate basis.
-  ///
-  /// See [Success].
-  Future<Success> removeBreakpoint(String isolateId, String breakpointId);
-
-  /// The `resume` RPC is used to resume execution of a paused isolate.
-  ///
-  /// If the `step` parameter is not provided, the program will resume regular
-  /// execution.
-  ///
-  /// If the `step` parameter is provided, it indicates what form of
-  /// single-stepping to use.
-  ///
-  /// step | meaning
-  /// ---- | -------
-  /// Into | Single step, entering function calls
-  /// Over | Single step, skipping over function calls
-  /// Out | Single step until the current function exits
-  /// Rewind | Immediately exit the top frame(s) without executing any code.
-  /// Isolate will be paused at the call of the last exited function.
-  ///
-  /// The `frameIndex` parameter is only used when the `step` parameter is
-  /// Rewind. It specifies the stack frame to rewind to. Stack frame 0 is the
-  /// currently executing function, so `frameIndex` must be at least 1.
-  ///
-  /// If the `frameIndex` parameter is not provided, it defaults to 1.
-  ///
-  /// See [Success], [StepOption].
-  Future<Success> resume(String isolateId,
-      {/*StepOption*/ String step, int frameIndex});
-
-  /// The `setExceptionPauseMode` RPC is used to control if an isolate pauses
-  /// when an exception is thrown.
-  ///
-  /// mode | meaning
-  /// ---- | -------
-  /// None | Do not pause isolate on thrown exceptions
-  /// Unhandled | Pause isolate on unhandled exceptions
-  /// All  | Pause isolate on all thrown exceptions
-  Future<Success> setExceptionPauseMode(
-      String isolateId, /*ExceptionPauseMode*/ String mode);
-
-  /// The `setFlag` RPC is used to set a VM flag at runtime. Returns an error if
-  /// the named flag does not exist, the flag may not be set at runtime, or the
-  /// value is of the wrong type for the flag.
-  ///
-  /// The following flags may be set at runtime:
-  Future<Success> setFlag(String name, String value);
-
-  /// The `setLibraryDebuggable` RPC is used to enable or disable whether
-  /// breakpoints and stepping work for a given library.
-  ///
-  /// See [Success].
-  Future<Success> setLibraryDebuggable(
-      String isolateId, String libraryId, bool isDebuggable);
-
-  /// The `setName` RPC is used to change the debugging name for an isolate.
-  ///
-  /// See [Success].
-  Future<Success> setName(String isolateId, String name);
-
-  /// The `setVMName` RPC is used to change the debugging name for the vm.
-  ///
-  /// See [Success].
-  Future<Success> setVMName(String name);
-
-  /// The `streamCancel` RPC cancels a stream subscription in the VM.
-  ///
-  /// If the client is not subscribed to the stream, the `104` (Stream not
-  /// subscribed) error code is returned.
-  ///
-  /// See [Success].
-  Future<Success> streamCancel(String streamId);
-
-  /// The `streamListen` RPC subscribes to a stream in the VM. Once subscribed,
-  /// the client will begin receiving events from the stream.
-  ///
-  /// If the client is already subscribed to the stream, the `103` (Stream
-  /// already subscribed) error code is returned.
-  ///
-  /// The `streamId` parameter may have the following published values:
-  ///
-  /// streamId | event types provided
-  /// -------- | -----------
-  /// VM | VMUpdate
-  /// Isolate | IsolateStart, IsolateRunnable, IsolateExit, IsolateUpdate,
-  /// IsolateReload, ServiceExtensionAdded
-  /// Debug | PauseStart, PauseExit, PauseBreakpoint, PauseInterrupted,
-  /// PauseException, PausePostRequest, Resume, BreakpointAdded,
-  /// BreakpointResolved, BreakpointRemoved, Inspect, None
-  /// GC | GC
-  /// Extension | Extension
-  /// Timeline | TimelineEvents
-  ///
-  /// Additionally, some embedders provide the `Stdout` and `Stderr` streams.
-  /// These streams allow the client to subscribe to writes to stdout and
-  /// stderr.
-  ///
-  /// streamId | event types provided
-  /// -------- | -----------
-  /// Stdout | WriteEvent
-  /// Stderr | WriteEvent
-  ///
-  /// It is considered a `backwards compatible` change to add a new type of
-  /// event to an existing stream. Clients should be written to handle this
-  /// gracefully, perhaps by warning and ignoring.
-  ///
-  /// See [Success].
-  Future<Success> streamListen(String streamId);
-
-  /// Trigger a full GC, collecting all unreachable or weakly reachable objects.
-  @undocumented
-  Future<Success> collectAllGarbage(String isolateId);
-
-  /// `roots` is one of User or VM. The results are returned as a stream of
-  /// [_Graph] events.
-  @undocumented
-  Future<Success> requestHeapSnapshot(
-      String isolateId, String roots, bool collectGarbage);
-
-  /// Valid values for `gc` are 'full'.
-  @undocumented
-  Future<AllocationProfile> getAllocationProfile(String isolateId,
-      {String gc, bool reset});
-
-  /// Returns a ServiceObject (a specialization of an ObjRef).
-  @undocumented
-  Future<ObjRef> getInstances(String isolateId, String classId, int limit);
-  @undocumented
-  Future<Success> clearCpuProfile(String isolateId);
-
-  /// `tags` is one of UserVM, UserOnly, VMUser, VMOnly, or None.
-  @undocumented
-  Future<CpuProfile> getCpuProfile(String isolateId, String tags);
-  @undocumented
-  Future<Success> clearVMTimeline();
-  @undocumented
-  Future<Success> setVMTimelineFlags(List<String> recordedStreams);
-  @undocumented
-  Future<Response> getVMTimeline();
-  @undocumented
-  Future<Success> registerService(String service, String alias);
-}
-
-/// A Dart VM Service Protocol connection that delegates requests to a
-/// [VmServiceInterface] implementation.
-///
-/// One of these should be created for each client, but they should generally
-/// share the same [VmServiceInterface] and [ServiceExtensionRegistry]
-/// instances.
-class VmServerConnection {
-  final Stream<Map<String, Object>> _requestStream;
-  final StreamSink<Map<String, Object>> _responseSink;
-  final ServiceExtensionRegistry _serviceExtensionRegistry;
-  final VmServiceInterface _serviceImplementation;
-
-  /// Used to create unique ids when acting as a proxy between clients.
-  int _nextServiceRequestId = 0;
-
-  /// Manages streams for `streamListen` and `streamCancel` requests.
-  final _streamSubscriptions = <String, StreamSubscription>{};
-
-  /// Completes when [_requestStream] is done.
-  Future get done => _doneCompleter.future;
-  final _doneCompleter = Completer<Null>();
-
-  /// Pending service extension requests to this client by id.
-  final _pendingServiceExtensionRequests =
-      <String, Completer<Map<String, Object>>>{};
-
-  VmServerConnection(this._requestStream, this._responseSink,
-      this._serviceExtensionRegistry, this._serviceImplementation) {
-    _requestStream.listen(_delegateRequest, onDone: _doneCompleter.complete);
-    done.then(
-        (_) => _streamSubscriptions.values.forEach((sub) => sub.cancel()));
-  }
-
-  /// Invoked when the current client has registered some extension, and
-  /// another client sends an RPC request for that extension.
-  ///
-  /// We don't attempt to do any serialization or deserialization of the
-  /// request or response in this case
-  Future<Map<String, Object>> _forwardServiceExtensionRequest(
-      Map<String, Object> request) {
-    var originalId = request['id'];
-    request = Map.of(request);
-    // Modify the request ID to ensure we don't have conflicts between
-    // multiple clients ids.
-    var newId = '${_nextServiceRequestId++}:$originalId';
-    request['id'] = newId;
-    var responseCompleter = Completer<Map<String, Object>>();
-    _pendingServiceExtensionRequests[newId] = responseCompleter;
-    _responseSink.add(request);
-    return responseCompleter.future;
-  }
-
-  void _delegateRequest(Map<String, Object> request) async {
-    try {
-      var id = request['id'] as String;
-      // Check if this is actually a response to a pending request.
-      if (_pendingServiceExtensionRequests.containsKey(id)) {
-        // Restore the original request ID.
-        var originalId = id.substring(id.indexOf(':') + 1);
-        _pendingServiceExtensionRequests[id]
-            .complete(Map.of(request)..['id'] = originalId);
-        return;
-      }
-      var method = request['method'] as String;
-      if (method == null) {
-        throw RPCError(null, -32600, 'Invalid Request', request);
-      }
-      var params = request['params'] as Map;
-      Response response;
-
-      switch (method) {
-        case '_registerService':
-          _serviceExtensionRegistry.registerExtension(params['service'], this);
-          response = Success();
-          break;
-        case 'addBreakpoint':
-          response = await _serviceImplementation.addBreakpoint(
-            params['isolateId'],
-            params['scriptId'],
-            params['line'],
-            column: params['column'],
-          );
-          break;
-        case 'addBreakpointWithScriptUri':
-          response = await _serviceImplementation.addBreakpointWithScriptUri(
-            params['isolateId'],
-            params['scriptUri'],
-            params['line'],
-            column: params['column'],
-          );
-          break;
-        case 'addBreakpointAtEntry':
-          response = await _serviceImplementation.addBreakpointAtEntry(
-            params['isolateId'],
-            params['functionId'],
-          );
-          break;
-        case 'invoke':
-          response = await _serviceImplementation.invoke(
-            params['isolateId'],
-            params['targetId'],
-            params['selector'],
-            params['argumentIds'],
-            disableBreakpoints: params['disableBreakpoints'],
-          );
-          break;
-        case 'evaluate':
-          response = await _serviceImplementation.evaluate(
-            params['isolateId'],
-            params['targetId'],
-            params['expression'],
-            scope: params['scope']?.cast<String, String>(),
-            disableBreakpoints: params['disableBreakpoints'],
-          );
-          break;
-        case 'evaluateInFrame':
-          response = await _serviceImplementation.evaluateInFrame(
-            params['isolateId'],
-            params['frameIndex'],
-            params['expression'],
-            scope: params['scope']?.cast<String, String>(),
-            disableBreakpoints: params['disableBreakpoints'],
-          );
-          break;
-        case 'getFlagList':
-          response = await _serviceImplementation.getFlagList();
-          break;
-        case 'getIsolate':
-          response = await _serviceImplementation.getIsolate(
-            params['isolateId'],
-          );
-          break;
-        case 'getScripts':
-          response = await _serviceImplementation.getScripts(
-            params['isolateId'],
-          );
-          break;
-        case 'getObject':
-          response = await _serviceImplementation.getObject(
-            params['isolateId'],
-            params['objectId'],
-            offset: params['offset'],
-            count: params['count'],
-          );
-          break;
-        case 'getStack':
-          response = await _serviceImplementation.getStack(
-            params['isolateId'],
-          );
-          break;
-        case 'getSourceReport':
-          response = await _serviceImplementation.getSourceReport(
-            params['isolateId'],
-            params['reports'],
-            scriptId: params['scriptId'],
-            tokenPos: params['tokenPos'],
-            endTokenPos: params['endTokenPos'],
-            forceCompile: params['forceCompile'],
-          );
-          break;
-        case 'getVersion':
-          response = await _serviceImplementation.getVersion();
-          break;
-        case 'getVM':
-          response = await _serviceImplementation.getVM();
-          break;
-        case 'pause':
-          response = await _serviceImplementation.pause(
-            params['isolateId'],
-          );
-          break;
-        case 'kill':
-          response = await _serviceImplementation.kill(
-            params['isolateId'],
-          );
-          break;
-        case 'reloadSources':
-          response = await _serviceImplementation.reloadSources(
-            params['isolateId'],
-            force: params['force'],
-            pause: params['pause'],
-            rootLibUri: params['rootLibUri'],
-            packagesUri: params['packagesUri'],
-          );
-          break;
-        case 'removeBreakpoint':
-          response = await _serviceImplementation.removeBreakpoint(
-            params['isolateId'],
-            params['breakpointId'],
-          );
-          break;
-        case 'resume':
-          response = await _serviceImplementation.resume(
-            params['isolateId'],
-            step: params['step'],
-            frameIndex: params['frameIndex'],
-          );
-          break;
-        case 'setExceptionPauseMode':
-          response = await _serviceImplementation.setExceptionPauseMode(
-            params['isolateId'],
-            params['mode'],
-          );
-          break;
-        case 'setFlag':
-          response = await _serviceImplementation.setFlag(
-            params['name'],
-            params['value'],
-          );
-          break;
-        case 'setLibraryDebuggable':
-          response = await _serviceImplementation.setLibraryDebuggable(
-            params['isolateId'],
-            params['libraryId'],
-            params['isDebuggable'],
-          );
-          break;
-        case 'setName':
-          response = await _serviceImplementation.setName(
-            params['isolateId'],
-            params['name'],
-          );
-          break;
-        case 'setVMName':
-          response = await _serviceImplementation.setVMName(
-            params['name'],
-          );
-          break;
-        case 'streamCancel':
-          var id = params['streamId'];
-          var existing = _streamSubscriptions.remove(id);
-          if (existing == null) {
-            throw RPCError('streamCancel', 104, 'Stream not subscribed', {
-              'details': "The stream '$id' is not subscribed",
-            });
-          }
-          await existing.cancel();
-          response = Success();
-          break;
-        case 'streamListen':
-          var id = params['streamId'];
-          if (_streamSubscriptions.containsKey(id)) {
-            throw RPCError('streamListen', 103, 'Stream already subscribed', {
-              'details': "The stream '$id' is already subscribed",
-            });
-          }
-
-          var stream = id == '_Service'
-              ? _serviceExtensionRegistry.onExtensionEvent
-              : _serviceImplementation.onEvent(id);
-          _streamSubscriptions[id] = stream.listen((e) {
-            _responseSink.add({
-              'jsonrpc': '2.0',
-              'method': 'streamNotify',
-              'params': {
-                'streamId': id,
-                'event': e.toJson(),
-              },
-            });
-          });
-          response = Success();
-          break;
-        default:
-          var registeredClient = _serviceExtensionRegistry.clientFor(method);
-          if (registeredClient != null) {
-            // Check for any client which has registered this extension, if we
-            // have one then delegate the request to that client.
-            _responseSink.add(await registeredClient
-                ._forwardServiceExtensionRequest(request));
-            // Bail out early in this case, we are just acting as a proxy and
-            // never get a `Response` instance.
-            return;
-          } else if (method.startsWith('ext.')) {
-            // Remaining methods with `ext.` are assumed to be registered via
-            // dart:developer, which the service implementation handles.
-            var args = params == null ? null : new Map.of(params);
-            var isolateId = args?.remove('isolateId');
-            response = await _serviceImplementation.callServiceExtension(method,
-                isolateId: isolateId, args: args);
-          } else {
-            throw RPCError(method, -32601, 'Method not found', request);
-          }
-      }
-      if (response == null) {
-        throw StateError('Invalid null response from service');
-      }
-      _responseSink.add({
-        'jsonrpc': '2.0',
-        'result': response.toJson(),
-        'id': id,
-      });
-    } catch (e, st) {
-      var error = e is RPCError
-          ? {'code': e.code, 'data': e.data, 'message': e.message}
-          : {'code': -32603, 'message': '$e\n$st'};
-      _responseSink.add({
-        'jsonrpc': '2.0',
-        'error': error,
-        'id': request['id'],
-      });
-    }
-  }
-}
-
-class VmService implements VmServiceInterface {
+class VmService {
   StreamSubscription _streamSub;
   Function _writeMessage;
   int _id = 0;
@@ -995,138 +190,291 @@ class VmService implements VmServiceInterface {
   // _Service
   Stream<Event> get onServiceEvent => _getEventController('_Service').stream;
 
-  @override
-  Stream<Event> onEvent(String streamId) =>
-      _getEventController(streamId).stream;
+  // Listen for a specific event name.
+  Stream<Event> onEvent(String streamName) =>
+      _getEventController(streamName).stream;
 
-  @override
-  Future<Breakpoint> addBreakpoint(
-    String isolateId,
-    String scriptId,
-    int line, {
-    int column,
-  }) {
+  /// The `addBreakpoint` RPC is used to add a breakpoint at a specific line of
+  /// some script.
+  ///
+  /// The `scriptId` parameter is used to specify the target script.
+  ///
+  /// The `line` parameter is used to specify the target line for the
+  /// breakpoint. If there are multiple possible breakpoints on the target line,
+  /// then the VM will place the breakpoint at the location which would execute
+  /// soonest. If it is not possible to set a breakpoint at the target line, the
+  /// breakpoint will be added at the next possible breakpoint location within
+  /// the same function.
+  ///
+  /// The `column` parameter may be optionally specified. This is useful for
+  /// targeting a specific breakpoint on a line with multiple possible
+  /// breakpoints.
+  ///
+  /// If no breakpoint is possible at that line, the `102` (Cannot add
+  /// breakpoint) error code is returned.
+  ///
+  /// Note that breakpoints are added and removed on a per-isolate basis.
+  ///
+  /// See [Breakpoint].
+  Future<Breakpoint> addBreakpoint(String isolateId, String scriptId, int line,
+      {int column}) {
     Map m = {'isolateId': isolateId, 'scriptId': scriptId, 'line': line};
     if (column != null) m['column'] = column;
     return _call('addBreakpoint', m);
   }
 
-  @override
+  /// The `addBreakpoint` RPC is used to add a breakpoint at a specific line of
+  /// some script. This RPC is useful when a script has not yet been assigned an
+  /// id, for example, if a script is in a deferred library which has not yet
+  /// been loaded.
+  ///
+  /// The `scriptUri` parameter is used to specify the target script.
+  ///
+  /// The `line` parameter is used to specify the target line for the
+  /// breakpoint. If there are multiple possible breakpoints on the target line,
+  /// then the VM will place the breakpoint at the location which would execute
+  /// soonest. If it is not possible to set a breakpoint at the target line, the
+  /// breakpoint will be added at the next possible breakpoint location within
+  /// the same function.
+  ///
+  /// The `column` parameter may be optionally specified. This is useful for
+  /// targeting a specific breakpoint on a line with multiple possible
+  /// breakpoints.
+  ///
+  /// If no breakpoint is possible at that line, the `102` (Cannot add
+  /// breakpoint) error code is returned.
+  ///
+  /// Note that breakpoints are added and removed on a per-isolate basis.
+  ///
+  /// See [Breakpoint].
   Future<Breakpoint> addBreakpointWithScriptUri(
-    String isolateId,
-    String scriptUri,
-    int line, {
-    int column,
-  }) {
+      String isolateId, String scriptUri, int line,
+      {int column}) {
     Map m = {'isolateId': isolateId, 'scriptUri': scriptUri, 'line': line};
     if (column != null) m['column'] = column;
     return _call('addBreakpointWithScriptUri', m);
   }
 
-  @override
+  /// The `addBreakpointAtEntry` RPC is used to add a breakpoint at the
+  /// entrypoint of some function.
+  ///
+  /// If no breakpoint is possible at the function entry, the `102` (Cannot add
+  /// breakpoint) error code is returned.
+  ///
+  /// See [Breakpoint].
+  ///
+  /// Note that breakpoints are added and removed on a per-isolate basis.
   Future<Breakpoint> addBreakpointAtEntry(String isolateId, String functionId) {
     return _call('addBreakpointAtEntry',
         {'isolateId': isolateId, 'functionId': functionId});
   }
 
-  @override
-  Future<dynamic> invoke(
-    String isolateId,
-    String targetId,
-    String selector,
-    List<String> argumentIds, {
-    bool disableBreakpoints,
-  }) {
-    Map m = {
+  /// The `invoke` RPC is used to perform regular method invocation on some
+  /// receiver, as if by dart:mirror's ObjectMirror.invoke. Note this does not
+  /// provide a way to perform getter, setter or constructor invocation.
+  ///
+  /// `targetId` may refer to a [Library], [Class], or [Instance].
+  ///
+  /// Each elements of `argumentId` may refer to an [Instance].
+  ///
+  /// If `targetId` or any element of `argumentIds` is a temporary id which has
+  /// expired, then the `Expired` [Sentinel] is returned.
+  ///
+  /// If `targetId` or any element of `argumentIds` refers to an object which
+  /// has been collected by the VM's garbage collector, then the `Collected`
+  /// [Sentinel] is returned.
+  ///
+  /// If invocation triggers a failed compilation then [rpc error] 113
+  /// "Expression compilation error" is returned.
+  ///
+  /// If an runtime error occurs while evaluating the invocation, an [ErrorRef]
+  /// reference will be returned.
+  ///
+  /// If the invocation is evaluated successfully, an [InstanceRef] reference
+  /// will be returned.
+  ///
+  /// The return value can be one of [InstanceRef], [ErrorRef] or [Sentinel].
+  Future<dynamic> invoke(String isolateId, String targetId, String selector,
+      List<String> argumentIds) {
+    return _call('invoke', {
       'isolateId': isolateId,
       'targetId': targetId,
       'selector': selector,
       'argumentIds': argumentIds
-    };
-    if (disableBreakpoints != null)
-      m['disableBreakpoints'] = disableBreakpoints;
-    return _call('invoke', m);
+    });
   }
 
-  @override
-  Future<dynamic> evaluate(
-    String isolateId,
-    String targetId,
-    String expression, {
-    Map<String, String> scope,
-    bool disableBreakpoints,
-  }) {
+  /// The `evaluate` RPC is used to evaluate an expression in the context of
+  /// some target.
+  ///
+  /// `targetId` may refer to a [Library], [Class], or [Instance].
+  ///
+  /// If `targetId` is a temporary id which has expired, then the `Expired`
+  /// [Sentinel] is returned.
+  ///
+  /// If `targetId` refers to an object which has been collected by the VM's
+  /// garbage collector, then the `Collected` [Sentinel] is returned.
+  ///
+  /// If `scope` is provided, it should be a map from identifiers to object ids.
+  /// These bindings will be added to the scope in which the expression is
+  /// evaluated, which is a child scope of the class or library for
+  /// instance/class or library targets respectively. This means bindings
+  /// provided in `scope` may shadow instance members, class members and
+  /// top-level members.
+  ///
+  /// If expression is failed to parse and compile, then [rpc error] 113
+  /// "Expression compilation error" is returned.
+  ///
+  /// If an error occurs while evaluating the expression, an [ErrorRef]
+  /// reference will be returned.
+  ///
+  /// If the expression is evaluated successfully, an [InstanceRef] reference
+  /// will be returned.
+  ///
+  /// The return value can be one of [InstanceRef], [ErrorRef] or [Sentinel].
+  Future<dynamic> evaluate(String isolateId, String targetId, String expression,
+      {Map<String, String> scope}) {
     Map m = {
       'isolateId': isolateId,
       'targetId': targetId,
       'expression': expression
     };
     if (scope != null) m['scope'] = scope;
-    if (disableBreakpoints != null)
-      m['disableBreakpoints'] = disableBreakpoints;
     return _call('evaluate', m);
   }
 
-  @override
+  /// The `evaluateInFrame` RPC is used to evaluate an expression in the context
+  /// of a particular stack frame. `frameIndex` is the index of the desired
+  /// [Frame], with an index of `0` indicating the top (most recent) frame.
+  ///
+  /// If `scope` is provided, it should be a map from identifiers to object ids.
+  /// These bindings will be added to the scope in which the expression is
+  /// evaluated, which is a child scope of the frame's current scope. This means
+  /// bindings provided in `scope` may shadow instance members, class members,
+  /// top-level members, parameters and locals.
+  ///
+  /// If expression is failed to parse and compile, then [rpc error] 113
+  /// "Expression compilation error" is returned.
+  ///
+  /// If an error occurs while evaluating the expression, an [ErrorRef]
+  /// reference will be returned.
+  ///
+  /// If the expression is evaluated successfully, an [InstanceRef] reference
+  /// will be returned.
+  ///
+  /// The return value can be one of [InstanceRef], [ErrorRef] or [Sentinel].
   Future<dynamic> evaluateInFrame(
-    String isolateId,
-    int frameIndex,
-    String expression, {
-    Map<String, String> scope,
-    bool disableBreakpoints,
-  }) {
+      String isolateId, int frameIndex, String expression,
+      {Map<String, String> scope}) {
     Map m = {
       'isolateId': isolateId,
       'frameIndex': frameIndex,
       'expression': expression
     };
     if (scope != null) m['scope'] = scope;
-    if (disableBreakpoints != null)
-      m['disableBreakpoints'] = disableBreakpoints;
     return _call('evaluateInFrame', m);
   }
 
-  @override
+  /// The `getFlagList` RPC returns a list of all command line flags in the VM
+  /// along with their current values.
+  ///
+  /// See [FlagList].
   Future<FlagList> getFlagList() => _call('getFlagList');
 
-  @override
+  /// The `getIsolate` RPC is used to lookup an `Isolate` object by its `id`.
+  ///
+  /// If `isolateId` refers to an isolate which has exited, then the `Collected`
+  /// [Sentinel] is returned.
+  ///
+  /// See [Isolate].
+  ///
+  /// The return value can be one of [Isolate] or [Sentinel].
   Future<dynamic> getIsolate(String isolateId) {
     return _call('getIsolate', {'isolateId': isolateId});
   }
 
-  @override
+  /// The `getScripts` RPC is used to retrieve a `ScriptList` containing all
+  /// scripts for an isolate based on the isolate's `isolateId`.
+  ///
+  /// See [ScriptList].
   Future<ScriptList> getScripts(String isolateId) {
     return _call('getScripts', {'isolateId': isolateId});
   }
 
-  @override
-  Future<dynamic> getObject(
-    String isolateId,
-    String objectId, {
-    int offset,
-    int count,
-  }) {
+  /// The `getObject` RPC is used to lookup an `object` from some isolate by its
+  /// `id`.
+  ///
+  /// If `objectId` is a temporary id which has expired, then the `Expired`
+  /// [Sentinel] is returned.
+  ///
+  /// If `objectId` refers to a heap object which has been collected by the VM's
+  /// garbage collector, then the `Collected` [Sentinel] is returned.
+  ///
+  /// If `objectId` refers to a non-heap object which has been deleted, then the
+  /// `Collected` [Sentinel] is returned.
+  ///
+  /// If the object handle has not expired and the object has not been
+  /// collected, then an [Obj] will be returned.
+  ///
+  /// The `offset` and `count` parameters are used to request subranges of
+  /// Instance objects with the kinds: String, List, Map, Uint8ClampedList,
+  /// Uint8List, Uint16List, Uint32List, Uint64List, Int8List, Int16List,
+  /// Int32List, Int64List, Flooat32List, Float64List, Inst32x3List,
+  /// Float32x4List, and Float64x2List. These parameters are otherwise ignored.
+  ///
+  /// The return value can be one of [Obj] or [Sentinel].
+  Future<dynamic> getObject(String isolateId, String objectId,
+      {int offset, int count}) {
     Map m = {'isolateId': isolateId, 'objectId': objectId};
     if (offset != null) m['offset'] = offset;
     if (count != null) m['count'] = count;
     return _call('getObject', m);
   }
 
-  @override
+  /// The `getStack` RPC is used to retrieve the current execution stack and
+  /// message queue for an isolate. The isolate does not need to be paused.
+  ///
+  /// See [Stack].
   Future<Stack> getStack(String isolateId) {
     return _call('getStack', {'isolateId': isolateId});
   }
 
-  @override
+  /// The `getSourceReport` RPC is used to generate a set of reports tied to
+  /// source locations in an isolate.
+  ///
+  /// The `reports` parameter is used to specify which reports should be
+  /// generated. The `reports` parameter is a list, which allows multiple
+  /// reports to be generated simultaneously from a consistent isolate state.
+  /// The `reports` parameter is allowed to be empty (this might be used to
+  /// force compilation of a particular subrange of some script).
+  ///
+  /// The available report kinds are:
+  ///
+  /// report kind | meaning
+  /// ----------- | -------
+  /// Coverage | Provide code coverage information
+  /// PossibleBreakpoints | Provide a list of token positions which correspond
+  /// to possible breakpoints.
+  ///
+  /// The `scriptId` parameter is used to restrict the report to a particular
+  /// script. When analyzing a particular script, either or both of the
+  /// `tokenPos` and `endTokenPos` parameters may be provided to restrict the
+  /// analysis to a subrange of a script (for example, these can be used to
+  /// restrict the report to the range of a particular class or function).
+  ///
+  /// If the `scriptId` parameter is not provided then the reports are generated
+  /// for all loaded scripts and the `tokenPos` and `endTokenPos` parameters are
+  /// disallowed.
+  ///
+  /// The `forceCompilation` parameter can be used to force compilation of all
+  /// functions in the range of the report. Forcing compilation can cause a
+  /// compilation error, which could terminate the running Dart program. If this
+  /// parameter is not provided, it is considered to have the value `false`.
+  ///
+  /// See [SourceReport].
   Future<SourceReport> getSourceReport(
-    String isolateId,
-    /*List<SourceReportKind>*/
-    List<String> reports, {
-    String scriptId,
-    int tokenPos,
-    int endTokenPos,
-    bool forceCompile,
-  }) {
+      String isolateId, /*List<SourceReportKind>*/ List<String> reports,
+      {String scriptId, int tokenPos, int endTokenPos, bool forceCompile}) {
     Map m = {'isolateId': isolateId, 'reports': reports};
     if (scriptId != null) m['scriptId'] = scriptId;
     if (tokenPos != null) m['tokenPos'] = tokenPos;
@@ -1135,30 +483,54 @@ class VmService implements VmServiceInterface {
     return _call('getSourceReport', m);
   }
 
-  @override
+  /// The `getVersion` RPC is used to determine what version of the Service
+  /// Protocol is served by a VM.
+  ///
+  /// See [Version].
   Future<Version> getVersion() => _call('getVersion');
 
-  @override
+  /// The `getVM` RPC returns global information about a Dart virtual machine.
+  ///
+  /// See [VM].
   Future<VM> getVM() => _call('getVM');
 
-  @override
+  /// The `pause` RPC is used to interrupt a running isolate. The RPC enqueues
+  /// the interrupt request and potentially returns before the isolate is
+  /// paused.
+  ///
+  /// When the isolate is paused an event will be sent on the `Debug` stream.
+  ///
+  /// See [Success].
   Future<Success> pause(String isolateId) {
     return _call('pause', {'isolateId': isolateId});
   }
 
-  @override
+  /// The `kill` RPC is used to kill an isolate as if by dart:isolate's
+  /// <code>Isolate.kill(IMMEDIATE)</code>Isolate.kill(IMMEDIATE).
+  ///
+  /// The isolate is killed regardless of whether it is paused or running.
+  ///
+  /// See [Success].
   Future<Success> kill(String isolateId) {
     return _call('kill', {'isolateId': isolateId});
   }
 
-  @override
-  Future<ReloadReport> reloadSources(
-    String isolateId, {
-    bool force,
-    bool pause,
-    String rootLibUri,
-    String packagesUri,
-  }) {
+  /// The `reloadSources` RPC is used to perform a hot reload of an Isolate's
+  /// sources.
+  ///
+  /// if the `force` parameter is provided, it indicates that all of the
+  /// Isolate's sources should be reloaded regardless of modification time.
+  ///
+  /// if the `pause` parameter is provided, the isolate will pause immediately
+  /// after the reload.
+  ///
+  /// if the `rootLibUri` parameter is provided, it indicates the new uri to the
+  /// Isolate's root library.
+  ///
+  /// if the `packagesUri` parameter is provided, it indicates the new uri to
+  /// the Isolate's package map (.packages) file.
+  Future<ReloadReport> reloadSources(String isolateId,
+      {bool force, bool pause, String rootLibUri, String packagesUri}) {
     Map m = {'isolateId': isolateId};
     if (force != null) m['force'] = force;
     if (pause != null) m['pause'] = pause;
@@ -1167,13 +539,39 @@ class VmService implements VmServiceInterface {
     return _call('reloadSources', m);
   }
 
-  @override
+  /// The `removeBreakpoint` RPC is used to remove a breakpoint by its `id`.
+  ///
+  /// Note that breakpoints are added and removed on a per-isolate basis.
+  ///
+  /// See [Success].
   Future<Success> removeBreakpoint(String isolateId, String breakpointId) {
     return _call('removeBreakpoint',
         {'isolateId': isolateId, 'breakpointId': breakpointId});
   }
 
-  @override
+  /// The `resume` RPC is used to resume execution of a paused isolate.
+  ///
+  /// If the `step` parameter is not provided, the program will resume regular
+  /// execution.
+  ///
+  /// If the `step` parameter is provided, it indicates what form of
+  /// single-stepping to use.
+  ///
+  /// step | meaning
+  /// ---- | -------
+  /// Into | Single step, entering function calls
+  /// Over | Single step, skipping over function calls
+  /// Out | Single step until the current function exits
+  /// Rewind | Immediately exit the top frame(s) without executing any code.
+  /// Isolate will be paused at the call of the last exited function.
+  ///
+  /// The `frameIndex` parameter is only used when the `step` parameter is
+  /// Rewind. It specifies the stack frame to rewind to. Stack frame 0 is the
+  /// currently executing function, so `frameIndex` must be at least 1.
+  ///
+  /// If the `frameIndex` parameter is not provided, it defaults to 1.
+  ///
+  /// See [Success], [StepOption].
   Future<Success> resume(String isolateId,
       {/*StepOption*/ String step, int frameIndex}) {
     Map m = {'isolateId': isolateId};
@@ -1182,19 +580,33 @@ class VmService implements VmServiceInterface {
     return _call('resume', m);
   }
 
-  @override
+  /// The `setExceptionPauseMode` RPC is used to control if an isolate pauses
+  /// when an exception is thrown.
+  ///
+  /// mode | meaning
+  /// ---- | -------
+  /// None | Do not pause isolate on thrown exceptions
+  /// Unhandled | Pause isolate on unhandled exceptions
+  /// All  | Pause isolate on all thrown exceptions
   Future<Success> setExceptionPauseMode(
       String isolateId, /*ExceptionPauseMode*/ String mode) {
     return _call(
         'setExceptionPauseMode', {'isolateId': isolateId, 'mode': mode});
   }
 
-  @override
+  /// The `setFlag` RPC is used to set a VM flag at runtime. Returns an error if
+  /// the named flag does not exist, the flag may not be set at runtime, or the
+  /// value is of the wrong type for the flag.
+  ///
+  /// The following flags may be set at runtime:
   Future<Success> setFlag(String name, String value) {
     return _call('setFlag', {'name': name, 'value': value});
   }
 
-  @override
+  /// The `setLibraryDebuggable` RPC is used to enable or disable whether
+  /// breakpoints and stepping work for a given library.
+  ///
+  /// See [Success].
   Future<Success> setLibraryDebuggable(
       String isolateId, String libraryId, bool isDebuggable) {
     return _call('setLibraryDebuggable', {
@@ -1204,34 +616,77 @@ class VmService implements VmServiceInterface {
     });
   }
 
-  @override
+  /// The `setName` RPC is used to change the debugging name for an isolate.
+  ///
+  /// See [Success].
   Future<Success> setName(String isolateId, String name) {
     return _call('setName', {'isolateId': isolateId, 'name': name});
   }
 
-  @override
+  /// The `setVMName` RPC is used to change the debugging name for the vm.
+  ///
+  /// See [Success].
   Future<Success> setVMName(String name) {
     return _call('setVMName', {'name': name});
   }
 
-  @override
+  /// The `streamCancel` RPC cancels a stream subscription in the VM.
+  ///
+  /// If the client is not subscribed to the stream, the `104` (Stream not
+  /// subscribed) error code is returned.
+  ///
+  /// See [Success].
   Future<Success> streamCancel(String streamId) {
     return _call('streamCancel', {'streamId': streamId});
   }
 
-  @override
+  /// The `streamListen` RPC subscribes to a stream in the VM. Once subscribed,
+  /// the client will begin receiving events from the stream.
+  ///
+  /// If the client is already subscribed to the stream, the `103` (Stream
+  /// already subscribed) error code is returned.
+  ///
+  /// The `streamId` parameter may have the following published values:
+  ///
+  /// streamId | event types provided
+  /// -------- | -----------
+  /// VM | VMUpdate
+  /// Isolate | IsolateStart, IsolateRunnable, IsolateExit, IsolateUpdate,
+  /// IsolateReload, ServiceExtensionAdded
+  /// Debug | PauseStart, PauseExit, PauseBreakpoint, PauseInterrupted,
+  /// PauseException, PausePostRequest, Resume, BreakpointAdded,
+  /// BreakpointResolved, BreakpointRemoved, Inspect, None
+  /// GC | GC
+  /// Extension | Extension
+  /// Timeline | TimelineEvents
+  ///
+  /// Additionally, some embedders provide the `Stdout` and `Stderr` streams.
+  /// These streams allow the client to subscribe to writes to stdout and
+  /// stderr.
+  ///
+  /// streamId | event types provided
+  /// -------- | -----------
+  /// Stdout | WriteEvent
+  /// Stderr | WriteEvent
+  ///
+  /// It is considered a `backwards compatible` change to add a new type of
+  /// event to an existing stream. Clients should be written to handle this
+  /// gracefully, perhaps by warning and ignoring.
+  ///
+  /// See [Success].
   Future<Success> streamListen(String streamId) {
     return _call('streamListen', {'streamId': streamId});
   }
 
+  /// Trigger a full GC, collecting all unreachable or weakly reachable objects.
   @undocumented
-  @override
   Future<Success> collectAllGarbage(String isolateId) {
     return _call('_collectAllGarbage', {'isolateId': isolateId});
   }
 
+  /// `roots` is one of User or VM. The results are returned as a stream of
+  /// [_Graph] events.
   @undocumented
-  @override
   Future<Success> requestHeapSnapshot(
       String isolateId, String roots, bool collectGarbage) {
     return _call('_requestHeapSnapshot', {
@@ -1241,8 +696,8 @@ class VmService implements VmServiceInterface {
     });
   }
 
+  /// Valid values for `gc` are 'full'.
   @undocumented
-  @override
   Future<AllocationProfile> getAllocationProfile(String isolateId,
       {String gc, bool reset}) {
     Map m = {'isolateId': isolateId};
@@ -1251,41 +706,36 @@ class VmService implements VmServiceInterface {
     return _call('_getAllocationProfile', m);
   }
 
+  /// Returns a ServiceObject (a specialization of an ObjRef).
   @undocumented
-  @override
   Future<ObjRef> getInstances(String isolateId, String classId, int limit) {
     return _call('_getInstances',
         {'isolateId': isolateId, 'classId': classId, 'limit': limit});
   }
 
   @undocumented
-  @override
   Future<Success> clearCpuProfile(String isolateId) {
     return _call('_clearCpuProfile', {'isolateId': isolateId});
   }
 
+  /// `tags` is one of UserVM, UserOnly, VMUser, VMOnly, or None.
   @undocumented
-  @override
   Future<CpuProfile> getCpuProfile(String isolateId, String tags) {
     return _call('_getCpuProfile', {'isolateId': isolateId, 'tags': tags});
   }
 
   @undocumented
-  @override
   Future<Success> clearVMTimeline() => _call('_clearVMTimeline');
 
   @undocumented
-  @override
   Future<Success> setVMTimelineFlags(List<String> recordedStreams) {
     return _call('_setVMTimelineFlags', {'recordedStreams': recordedStreams});
   }
 
   @undocumented
-  @override
   Future<Response> getVMTimeline() => _call('_getVMTimeline');
 
   @undocumented
-  @override
   Future<Success> registerService(String service, String alias) {
     return _call('_registerService', {'service': service, 'alias': alias});
   }
@@ -1299,7 +749,6 @@ class VmService implements VmServiceInterface {
   /// Invoke a specific service protocol extension method.
   ///
   /// See https://api.dartlang.org/stable/dart-developer/dart-developer-library.html.
-  @override
   Future<Response> callServiceExtension(String method,
       {String isolateId, Map args}) {
     if (args == null && isolateId == null) {
@@ -1373,7 +822,7 @@ class VmService implements VmServiceInterface {
       String streamId = map['params']['streamId'];
       Map event = map['params']['event'];
       event['_data'] = data;
-      _getEventController(streamId).add(createServiceObject(event));
+      _getEventController(streamId).add(_createObject(event));
     }
   }
 
@@ -1416,7 +865,7 @@ class VmService implements VmServiceInterface {
       if (_typeFactories[type] == null) {
         completer.complete(Response.parse(result));
       } else {
-        completer.complete(createServiceObject(result));
+        completer.complete(_createObject(result));
       }
     }
   }
@@ -1435,7 +884,7 @@ class VmService implements VmServiceInterface {
     final Map params = json['params'];
     if (method == 'streamNotify') {
       String streamId = params['streamId'];
-      _getEventController(streamId).add(createServiceObject(params['event']));
+      _getEventController(streamId).add(_createObject(params['event']));
     } else {
       await _routeRequest(method, params);
     }
@@ -1496,7 +945,7 @@ class ExtensionData {
 
   ExtensionData() : data = {};
 
-  ExtensionData._fromJson(this.data);
+  ExtensionData._fromJson(this.data) {}
 
   String toString() => '[ExtensionData ${data}]';
 }
@@ -1536,7 +985,7 @@ class ErrorKind {
   /// The isolate has encountered a Dart language error in the program.
   static const String kLanguageError = 'LanguageError';
 
-  /// The isolate has encountered an internal error. These errors should be
+  /// The isolate has encounted an internal error. These errors should be
   /// reported as bugs.
   static const String kInternalError = 'InternalError';
 
@@ -1800,17 +1249,8 @@ class BoundField {
   BoundField();
 
   BoundField._fromJson(Map<String, dynamic> json) {
-    decl = createServiceObject(json['decl']);
-    value = createServiceObject(json['value']);
-  }
-
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json.addAll({
-      'decl': decl.toJson(),
-      'value': value.toJson(),
-    });
-    return json;
+    decl = _createObject(json['decl']);
+    value = _createObject(json['value']);
   }
 
   String toString() => '[BoundField decl: ${decl}, value: ${value}]';
@@ -1827,7 +1267,7 @@ class BoundField {
 ///
 /// If the variable has been optimized out by the compiler, the `value` will be
 /// the `OptimizedOut` [Sentinel].
-class BoundVariable extends Response {
+class BoundVariable {
   static BoundVariable parse(Map<String, dynamic> json) =>
       json == null ? null : new BoundVariable._fromJson(json);
 
@@ -1847,30 +1287,16 @@ class BoundVariable extends Response {
 
   BoundVariable();
 
-  BoundVariable._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
+  BoundVariable._fromJson(Map<String, dynamic> json) {
     name = json['name'];
-    value = createServiceObject(json['value']);
+    value = _createObject(json['value']);
     declarationTokenPos = json['declarationTokenPos'];
     scopeStartTokenPos = json['scopeStartTokenPos'];
     scopeEndTokenPos = json['scopeEndTokenPos'];
   }
 
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'BoundVariable';
-    json.addAll({
-      'name': name,
-      'value': value.toJson(),
-      'declarationTokenPos': declarationTokenPos,
-      'scopeStartTokenPos': scopeStartTokenPos,
-      'scopeEndTokenPos': scopeEndTokenPos,
-    });
-    return json;
-  }
-
   String toString() => '[BoundVariable ' //
-      'type: ${type}, name: ${name}, value: ${value}, declarationTokenPos: ${declarationTokenPos}, ' //
+      'name: ${name}, value: ${value}, declarationTokenPos: ${declarationTokenPos}, ' //
       'scopeStartTokenPos: ${scopeStartTokenPos}, scopeEndTokenPos: ${scopeEndTokenPos}]';
 }
 
@@ -1907,21 +1333,7 @@ class Breakpoint extends Obj {
     breakpointNumber = json['breakpointNumber'];
     resolved = json['resolved'];
     isSyntheticAsyncContinuation = json['isSyntheticAsyncContinuation'];
-    location = createServiceObject(json['location']);
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Breakpoint';
-    json.addAll({
-      'breakpointNumber': breakpointNumber,
-      'resolved': resolved,
-      'location': location.toJson(),
-    });
-    _setIfNotNull(
-        json, 'isSyntheticAsyncContinuation', isSyntheticAsyncContinuation);
-    return json;
+    location = _createObject(json['location']);
   }
 
   int get hashCode => id.hashCode;
@@ -1945,16 +1357,6 @@ class ClassRef extends ObjRef {
 
   ClassRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@Class';
-    json.addAll({
-      'name': name,
-    });
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -2025,42 +1427,18 @@ class Class extends Obj {
 
   Class._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    error = createServiceObject(json['error']);
+    error = _createObject(json['error']);
     isAbstract = json['abstract'];
     isConst = json['const'];
-    library = createServiceObject(json['library']);
-    location = createServiceObject(json['location']);
-    superClass = createServiceObject(json['super']);
-    superType = createServiceObject(json['superType']);
-    interfaces =
-        new List<InstanceRef>.from(createServiceObject(json['interfaces']));
-    mixin = createServiceObject(json['mixin']);
-    fields = new List<FieldRef>.from(createServiceObject(json['fields']));
-    functions = new List<FuncRef>.from(createServiceObject(json['functions']));
-    subclasses =
-        new List<ClassRef>.from(createServiceObject(json['subclasses']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Class';
-    json.addAll({
-      'name': name,
-      'abstract': isAbstract,
-      'const': isConst,
-      'library': library.toJson(),
-      'interfaces': interfaces.map((f) => f.toJson()).toList(),
-      'fields': fields.map((f) => f.toJson()).toList(),
-      'functions': functions.map((f) => f.toJson()).toList(),
-      'subclasses': subclasses.map((f) => f.toJson()).toList(),
-    });
-    _setIfNotNull(json, 'error', error?.toJson());
-    _setIfNotNull(json, 'location', location?.toJson());
-    _setIfNotNull(json, 'super', superClass?.toJson());
-    _setIfNotNull(json, 'superType', superType?.toJson());
-    _setIfNotNull(json, 'mixin', mixin?.toJson());
-    return json;
+    library = _createObject(json['library']);
+    location = _createObject(json['location']);
+    superClass = _createObject(json['super']);
+    superType = _createObject(json['superType']);
+    interfaces = new List<InstanceRef>.from(_createObject(json['interfaces']));
+    mixin = _createObject(json['mixin']);
+    fields = new List<FieldRef>.from(_createObject(json['fields']));
+    functions = new List<FuncRef>.from(_createObject(json['functions']));
+    subclasses = new List<ClassRef>.from(_createObject(json['subclasses']));
   }
 
   int get hashCode => id.hashCode;
@@ -2079,17 +1457,7 @@ class ClassList extends Response {
   ClassList();
 
   ClassList._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    classes = new List<ClassRef>.from(createServiceObject(json['classes']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'ClassList';
-    json.addAll({
-      'classes': classes.map((f) => f.toJson()).toList(),
-    });
-    return json;
+    classes = new List<ClassRef>.from(_createObject(json['classes']));
   }
 
   String toString() => '[ClassList type: ${type}, classes: ${classes}]';
@@ -2111,17 +1479,6 @@ class CodeRef extends ObjRef {
   CodeRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
     kind = json['kind'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@Code';
-    json.addAll({
-      'name': name,
-      'kind': kind,
-    });
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -2150,17 +1507,6 @@ class Code extends ObjRef {
     kind = json['kind'];
   }
 
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Code';
-    json.addAll({
-      'name': name,
-      'kind': kind,
-    });
-    return json;
-  }
-
   int get hashCode => id.hashCode;
 
   operator ==(other) => other is Code && id == other.id;
@@ -2180,16 +1526,6 @@ class ContextRef extends ObjRef {
 
   ContextRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     length = json['length'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@Context';
-    json.addAll({
-      'length': length,
-    });
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -2220,21 +1556,8 @@ class Context extends Obj {
 
   Context._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     length = json['length'];
-    parent = createServiceObject(json['parent']);
-    variables =
-        new List<ContextElement>.from(createServiceObject(json['variables']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Context';
-    json.addAll({
-      'length': length,
-      'variables': variables.map((f) => f.toJson()).toList(),
-    });
-    _setIfNotNull(json, 'parent', parent?.toJson());
-    return json;
+    parent = _createObject(json['parent']);
+    variables = new List<ContextElement>.from(_createObject(json['variables']));
   }
 
   int get hashCode => id.hashCode;
@@ -2255,15 +1578,7 @@ class ContextElement {
   ContextElement();
 
   ContextElement._fromJson(Map<String, dynamic> json) {
-    value = createServiceObject(json['value']);
-  }
-
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json.addAll({
-      'value': value.toJson(),
-    });
-    return json;
+    value = _createObject(json['value']);
   }
 
   String toString() => '[ContextElement value: ${value}]';
@@ -2285,17 +1600,6 @@ class ErrorRef extends ObjRef {
   ErrorRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     kind = json['kind'];
     message = json['message'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@Error';
-    json.addAll({
-      'kind': kind,
-      'message': message,
-    });
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -2333,21 +1637,8 @@ class Error extends Obj {
   Error._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     kind = json['kind'];
     message = json['message'];
-    exception = createServiceObject(json['exception']);
-    stacktrace = createServiceObject(json['stacktrace']);
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Error';
-    json.addAll({
-      'kind': kind,
-      'message': message,
-    });
-    _setIfNotNull(json, 'exception', exception?.toJson());
-    _setIfNotNull(json, 'stacktrace', stacktrace?.toJson());
-    return json;
+    exception = _createObject(json['exception']);
+    stacktrace = _createObject(json['stacktrace']);
   }
 
   int get hashCode => id.hashCode;
@@ -2513,60 +1804,28 @@ class Event extends Response {
 
   Event._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     kind = json['kind'];
-    isolate = createServiceObject(json['isolate']);
-    vm = createServiceObject(json['vm']);
+    isolate = _createObject(json['isolate']);
+    vm = _createObject(json['vm']);
     timestamp = json['timestamp'];
-    breakpoint = createServiceObject(json['breakpoint']);
+    breakpoint = _createObject(json['breakpoint']);
     pauseBreakpoints = json['pauseBreakpoints'] == null
         ? null
-        : new List<Breakpoint>.from(
-            createServiceObject(json['pauseBreakpoints']));
-    topFrame = createServiceObject(json['topFrame']);
-    exception = createServiceObject(json['exception']);
+        : new List<Breakpoint>.from(_createObject(json['pauseBreakpoints']));
+    topFrame = _createObject(json['topFrame']);
+    exception = _createObject(json['exception']);
     bytes = json['bytes'];
-    inspectee = createServiceObject(json['inspectee']);
+    inspectee = _createObject(json['inspectee']);
     extensionRPC = json['extensionRPC'];
     extensionKind = json['extensionKind'];
     extensionData = ExtensionData.parse(json['extensionData']);
     timelineEvents = json['timelineEvents'] == null
         ? null
-        : new List<TimelineEvent>.from(
-            createServiceObject(json['timelineEvents']));
+        : new List<TimelineEvent>.from(_createObject(json['timelineEvents']));
     atAsyncSuspension = json['atAsyncSuspension'];
     status = json['status'];
     service = json['service'];
     method = json['method'];
     alias = json['alias'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'Event';
-    json.addAll({
-      'kind': kind,
-      'timestamp': timestamp,
-    });
-    _setIfNotNull(json, 'isolate', isolate?.toJson());
-    _setIfNotNull(json, 'vm', vm?.toJson());
-    _setIfNotNull(json, 'breakpoint', breakpoint?.toJson());
-    _setIfNotNull(json, 'pauseBreakpoints',
-        pauseBreakpoints?.map((f) => f?.toJson())?.toList());
-    _setIfNotNull(json, 'topFrame', topFrame?.toJson());
-    _setIfNotNull(json, 'exception', exception?.toJson());
-    _setIfNotNull(json, 'bytes', bytes);
-    _setIfNotNull(json, 'inspectee', inspectee?.toJson());
-    _setIfNotNull(json, 'extensionRPC', extensionRPC);
-    _setIfNotNull(json, 'extensionKind', extensionKind);
-    _setIfNotNull(json, 'extensionData', extensionData?.data);
-    _setIfNotNull(json, 'timelineEvents',
-        timelineEvents?.map((f) => f?.toJson())?.toList());
-    _setIfNotNull(json, 'atAsyncSuspension', atAsyncSuspension);
-    _setIfNotNull(json, 'status', status);
-    _setIfNotNull(json, 'service', service);
-    _setIfNotNull(json, 'method', method);
-    _setIfNotNull(json, 'alias', alias);
-    return json;
   }
 
   String toString() =>
@@ -2603,26 +1862,11 @@ class FieldRef extends ObjRef {
 
   FieldRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    owner = createServiceObject(json['owner']);
-    declaredType = createServiceObject(json['declaredType']);
+    owner = _createObject(json['owner']);
+    declaredType = _createObject(json['declaredType']);
     isConst = json['const'];
     isFinal = json['final'];
     isStatic = json['static'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@Field';
-    json.addAll({
-      'name': name,
-      'owner': owner.toJson(),
-      'declaredType': declaredType.toJson(),
-      'const': isConst,
-      'final': isFinal,
-      'static': isStatic,
-    });
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -2670,30 +1914,13 @@ class Field extends Obj {
 
   Field._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    owner = createServiceObject(json['owner']);
-    declaredType = createServiceObject(json['declaredType']);
+    owner = _createObject(json['owner']);
+    declaredType = _createObject(json['declaredType']);
     isConst = json['const'];
     isFinal = json['final'];
     isStatic = json['static'];
-    staticValue = createServiceObject(json['staticValue']);
-    location = createServiceObject(json['location']);
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Field';
-    json.addAll({
-      'name': name,
-      'owner': owner.toJson(),
-      'declaredType': declaredType.toJson(),
-      'const': isConst,
-      'final': isFinal,
-      'static': isStatic,
-    });
-    _setIfNotNull(json, 'staticValue', staticValue?.toJson());
-    _setIfNotNull(json, 'location', location?.toJson());
-    return json;
+    staticValue = _createObject(json['staticValue']);
+    location = _createObject(json['location']);
   }
 
   int get hashCode => id.hashCode;
@@ -2732,17 +1959,6 @@ class Flag {
     valueAsString = json['valueAsString'];
   }
 
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json.addAll({
-      'name': name,
-      'comment': comment,
-      'modified': modified,
-    });
-    _setIfNotNull(json, 'valueAsString', valueAsString);
-    return json;
-  }
-
   String toString() =>
       '[Flag name: ${name}, comment: ${comment}, modified: ${modified}]';
 }
@@ -2758,17 +1974,7 @@ class FlagList extends Response {
   FlagList();
 
   FlagList._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    flags = new List<Flag>.from(createServiceObject(json['flags']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'FlagList';
-    json.addAll({
-      'flags': flags.map((f) => f.toJson()).toList(),
-    });
-    return json;
+    flags = new List<Flag>.from(_createObject(json['flags']));
   }
 
   String toString() => '[FlagList type: ${type}, flags: ${flags}]';
@@ -2800,28 +2006,13 @@ class Frame extends Response {
 
   Frame._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     index = json['index'];
-    function = createServiceObject(json['function']);
-    code = createServiceObject(json['code']);
-    location = createServiceObject(json['location']);
+    function = _createObject(json['function']);
+    code = _createObject(json['code']);
+    location = _createObject(json['location']);
     vars = json['vars'] == null
         ? null
-        : new List<BoundVariable>.from(createServiceObject(json['vars']));
+        : new List<BoundVariable>.from(_createObject(json['vars']));
     kind = json['kind'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'Frame';
-    json.addAll({
-      'index': index,
-    });
-    _setIfNotNull(json, 'function', function?.toJson());
-    _setIfNotNull(json, 'code', code?.toJson());
-    _setIfNotNull(json, 'location', location?.toJson());
-    _setIfNotNull(json, 'vars', vars?.map((f) => f?.toJson())?.toList());
-    _setIfNotNull(json, 'kind', kind);
-    return json;
   }
 
   String toString() => '[Frame type: ${type}, index: ${index}]';
@@ -2850,22 +2041,9 @@ class FuncRef extends ObjRef {
 
   FuncRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    owner = createServiceObject(json['owner']);
+    owner = _createObject(json['owner']);
     isStatic = json['static'];
     isConst = json['const'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@Function';
-    json.addAll({
-      'name': name,
-      'owner': owner.toJson(),
-      'static': isStatic,
-      'const': isConst,
-    });
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -2902,22 +2080,9 @@ class Func extends Obj {
 
   Func._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    owner = createServiceObject(json['owner']);
-    location = createServiceObject(json['location']);
-    code = createServiceObject(json['code']);
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Function';
-    json.addAll({
-      'name': name,
-      'owner': owner.toJson(),
-    });
-    _setIfNotNull(json, 'location', location?.toJson());
-    _setIfNotNull(json, 'code', code?.toJson());
-    return json;
+    owner = _createObject(json['owner']);
+    location = _createObject(json['location']);
+    code = _createObject(json['code']);
   }
 
   int get hashCode => id.hashCode;
@@ -3019,33 +2184,14 @@ class InstanceRef extends ObjRef {
 
   InstanceRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     kind = json['kind'];
-    classRef = createServiceObject(json['class']);
+    classRef = _createObject(json['class']);
     valueAsString = json['valueAsString'];
     valueAsStringIsTruncated = json['valueAsStringIsTruncated'] ?? false;
     length = json['length'];
     name = json['name'];
-    typeClass = createServiceObject(json['typeClass']);
-    parameterizedClass = createServiceObject(json['parameterizedClass']);
-    pattern = createServiceObject(json['pattern']);
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@Instance';
-    json.addAll({
-      'kind': kind,
-      'class': classRef.toJson(),
-    });
-    _setIfNotNull(json, 'valueAsString', valueAsString);
-    _setIfNotNull(
-        json, 'valueAsStringIsTruncated', valueAsStringIsTruncated ?? false);
-    _setIfNotNull(json, 'length', length);
-    _setIfNotNull(json, 'name', name);
-    _setIfNotNull(json, 'typeClass', typeClass?.toJson());
-    _setIfNotNull(json, 'parameterizedClass', parameterizedClass?.toJson());
-    _setIfNotNull(json, 'pattern', pattern?.toJson());
-    return json;
+    typeClass = _createObject(json['typeClass']);
+    parameterizedClass = _createObject(json['parameterizedClass']);
+    pattern = _createObject(json['pattern']);
   }
 
   int get hashCode => id.hashCode;
@@ -3316,66 +2462,30 @@ class Instance extends Obj {
     offset = json['offset'];
     count = json['count'];
     name = json['name'];
-    typeClass = createServiceObject(json['typeClass']);
-    parameterizedClass = createServiceObject(json['parameterizedClass']);
+    typeClass = _createObject(json['typeClass']);
+    parameterizedClass = _createObject(json['parameterizedClass']);
     fields = json['fields'] == null
         ? null
-        : new List<BoundField>.from(createServiceObject(json['fields']));
+        : new List<BoundField>.from(_createObject(json['fields']));
     elements = json['elements'] == null
         ? null
-        : new List<dynamic>.from(createServiceObject(json['elements']));
+        : new List<dynamic>.from(_createObject(json['elements']));
     associations = json['associations'] == null
         ? null
         : new List<MapAssociation>.from(
             _createSpecificObject(json['associations'], MapAssociation.parse));
     bytes = json['bytes'];
-    closureFunction = createServiceObject(json['closureFunction']);
-    mirrorReferent = createServiceObject(json['mirrorReferent']);
+    closureFunction = _createObject(json['closureFunction']);
+    mirrorReferent = _createObject(json['mirrorReferent']);
     pattern = json['pattern'];
     isCaseSensitive = json['isCaseSensitive'];
     isMultiLine = json['isMultiLine'];
-    propertyKey = createServiceObject(json['propertyKey']);
-    propertyValue = createServiceObject(json['propertyValue']);
-    typeArguments = createServiceObject(json['typeArguments']);
+    propertyKey = _createObject(json['propertyKey']);
+    propertyValue = _createObject(json['propertyValue']);
+    typeArguments = _createObject(json['typeArguments']);
     parameterIndex = json['parameterIndex'];
-    targetType = createServiceObject(json['targetType']);
-    bound = createServiceObject(json['bound']);
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Instance';
-    json.addAll({
-      'kind': kind,
-    });
-    _setIfNotNull(json, 'valueAsString', valueAsString);
-    _setIfNotNull(
-        json, 'valueAsStringIsTruncated', valueAsStringIsTruncated ?? false);
-    _setIfNotNull(json, 'length', length);
-    _setIfNotNull(json, 'offset', offset);
-    _setIfNotNull(json, 'count', count);
-    _setIfNotNull(json, 'name', name);
-    _setIfNotNull(json, 'typeClass', typeClass?.toJson());
-    _setIfNotNull(json, 'parameterizedClass', parameterizedClass?.toJson());
-    _setIfNotNull(json, 'fields', fields?.map((f) => f?.toJson())?.toList());
-    _setIfNotNull(
-        json, 'elements', elements?.map((f) => f?.toJson())?.toList());
-    _setIfNotNull(
-        json, 'associations', associations?.map((f) => f?.toJson())?.toList());
-    _setIfNotNull(json, 'bytes', bytes);
-    _setIfNotNull(json, 'closureFunction', closureFunction?.toJson());
-    _setIfNotNull(json, 'mirrorReferent', mirrorReferent?.toJson());
-    _setIfNotNull(json, 'pattern', pattern);
-    _setIfNotNull(json, 'isCaseSensitive', isCaseSensitive);
-    _setIfNotNull(json, 'isMultiLine', isMultiLine);
-    _setIfNotNull(json, 'propertyKey', propertyKey?.toJson());
-    _setIfNotNull(json, 'propertyValue', propertyValue?.toJson());
-    _setIfNotNull(json, 'typeArguments', typeArguments?.toJson());
-    _setIfNotNull(json, 'parameterIndex', parameterIndex);
-    _setIfNotNull(json, 'targetType', targetType?.toJson());
-    _setIfNotNull(json, 'bound', bound?.toJson());
-    return json;
+    targetType = _createObject(json['targetType']);
+    bound = _createObject(json['bound']);
   }
 
   int get hashCode => id.hashCode;
@@ -3393,12 +2503,6 @@ class IsolateRef extends Response {
   /// The id which is passed to the getIsolate RPC to load this isolate.
   String id;
 
-  /// Provided and set to true if the id of an Object is fixed. If true, the id
-  /// of an Object is guaranteed not to change or expire. The object may,
-  /// however, still be _Collected_.
-  @optional
-  bool fixedId;
-
   /// A numeric id for this isolate, represented as a string. Unique.
   String number;
 
@@ -3409,22 +2513,8 @@ class IsolateRef extends Response {
 
   IsolateRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     id = json['id'];
-    fixedId = json['fixedId'];
     number = json['number'];
     name = json['name'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = '@Isolate';
-    json.addAll({
-      'id': id,
-      'number': number,
-      'name': name,
-    });
-    _setIfNotNull(json, 'fixedId', fixedId);
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -3442,12 +2532,6 @@ class Isolate extends Response {
 
   /// The id which is passed to the getIsolate RPC to reload this isolate.
   String id;
-
-  /// Provided and set to true if the id of an Object is fixed. If true, the id
-  /// of an Object is guaranteed not to change or expire. The object may,
-  /// however, still be _Collected_.
-  @optional
-  bool fixedId;
 
   /// A numeric id for this isolate, represented as a string. Unique.
   String number;
@@ -3503,49 +2587,21 @@ class Isolate extends Response {
 
   Isolate._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     id = json['id'];
-    fixedId = json['fixedId'];
     number = json['number'];
     name = json['name'];
     startTime = json['startTime'];
     runnable = json['runnable'];
     livePorts = json['livePorts'];
     pauseOnExit = json['pauseOnExit'];
-    pauseEvent = createServiceObject(json['pauseEvent']);
-    rootLib = createServiceObject(json['rootLib']);
-    libraries =
-        new List<LibraryRef>.from(createServiceObject(json['libraries']));
-    breakpoints =
-        new List<Breakpoint>.from(createServiceObject(json['breakpoints']));
-    error = createServiceObject(json['error']);
+    pauseEvent = _createObject(json['pauseEvent']);
+    rootLib = _createObject(json['rootLib']);
+    libraries = new List<LibraryRef>.from(_createObject(json['libraries']));
+    breakpoints = new List<Breakpoint>.from(_createObject(json['breakpoints']));
+    error = _createObject(json['error']);
     exceptionPauseMode = json['exceptionPauseMode'];
     extensionRPCs = json['extensionRPCs'] == null
         ? null
         : new List<String>.from(json['extensionRPCs']);
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'Isolate';
-    json.addAll({
-      'id': id,
-      'number': number,
-      'name': name,
-      'startTime': startTime,
-      'runnable': runnable,
-      'livePorts': livePorts,
-      'pauseOnExit': pauseOnExit,
-      'pauseEvent': pauseEvent.toJson(),
-      'libraries': libraries.map((f) => f.toJson()).toList(),
-      'breakpoints': breakpoints.map((f) => f.toJson()).toList(),
-      'exceptionPauseMode': exceptionPauseMode,
-    });
-    _setIfNotNull(json, 'fixedId', fixedId);
-    _setIfNotNull(json, 'rootLib', rootLib?.toJson());
-    _setIfNotNull(json, 'error', error?.toJson());
-    _setIfNotNull(
-        json, 'extensionRPCs', extensionRPCs?.map((f) => f)?.toList());
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -3571,17 +2627,6 @@ class LibraryRef extends ObjRef {
   LibraryRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
     uri = json['uri'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@Library';
-    json.addAll({
-      'name': name,
-      'uri': uri,
-    });
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -3629,29 +2674,12 @@ class Library extends Obj {
     name = json['name'];
     uri = json['uri'];
     debuggable = json['debuggable'];
-    dependencies = new List<LibraryDependency>.from(
-        _createSpecificObject(json['dependencies'], LibraryDependency.parse));
-    scripts = new List<ScriptRef>.from(createServiceObject(json['scripts']));
-    variables = new List<FieldRef>.from(createServiceObject(json['variables']));
-    functions = new List<FuncRef>.from(createServiceObject(json['functions']));
-    classes = new List<ClassRef>.from(createServiceObject(json['classes']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Library';
-    json.addAll({
-      'name': name,
-      'uri': uri,
-      'debuggable': debuggable,
-      'dependencies': dependencies.map((f) => f.toJson()).toList(),
-      'scripts': scripts.map((f) => f.toJson()).toList(),
-      'variables': variables.map((f) => f.toJson()).toList(),
-      'functions': functions.map((f) => f.toJson()).toList(),
-      'classes': classes.map((f) => f.toJson()).toList(),
-    });
-    return json;
+    dependencies =
+        new List<LibraryDependency>.from(_createObject(json['dependencies']));
+    scripts = new List<ScriptRef>.from(_createObject(json['scripts']));
+    variables = new List<FieldRef>.from(_createObject(json['variables']));
+    functions = new List<FuncRef>.from(_createObject(json['functions']));
+    classes = new List<ClassRef>.from(_createObject(json['classes']));
   }
 
   int get hashCode => id.hashCode;
@@ -3684,18 +2712,7 @@ class LibraryDependency {
     isImport = json['isImport'];
     isDeferred = json['isDeferred'];
     prefix = json['prefix'];
-    target = createServiceObject(json['target']);
-  }
-
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json.addAll({
-      'isImport': isImport,
-      'isDeferred': isDeferred,
-      'prefix': prefix,
-      'target': target.toJson(),
-    });
-    return json;
+    target = _createObject(json['target']);
   }
 
   String toString() => '[LibraryDependency ' //
@@ -3716,17 +2733,8 @@ class MapAssociation {
   MapAssociation();
 
   MapAssociation._fromJson(Map<String, dynamic> json) {
-    key = createServiceObject(json['key']);
-    value = createServiceObject(json['value']);
-  }
-
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json.addAll({
-      'key': key.toJson(),
-      'value': value.toJson(),
-    });
-    return json;
+    key = _createObject(json['key']);
+    value = _createObject(json['value']);
   }
 
   String toString() => '[MapAssociation key: ${key}, value: ${value}]';
@@ -3767,23 +2775,8 @@ class Message extends Response {
     name = json['name'];
     messageObjectId = json['messageObjectId'];
     size = json['size'];
-    handler = createServiceObject(json['handler']);
-    location = createServiceObject(json['location']);
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'Message';
-    json.addAll({
-      'index': index,
-      'name': name,
-      'messageObjectId': messageObjectId,
-      'size': size,
-    });
-    _setIfNotNull(json, 'handler', handler?.toJson());
-    _setIfNotNull(json, 'location', location?.toJson());
-    return json;
+    handler = _createObject(json['handler']);
+    location = _createObject(json['location']);
   }
 
   String toString() => '[Message ' //
@@ -3798,14 +2791,7 @@ class NullValRef extends InstanceRef {
 
   NullValRef();
 
-  NullValRef._fromJson(Map<String, dynamic> json) : super._fromJson(json);
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@Null';
-    return json;
-  }
+  NullValRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {}
 
   int get hashCode => id.hashCode;
 
@@ -3822,14 +2808,7 @@ class NullVal extends Instance {
 
   NullVal();
 
-  NullVal._fromJson(Map<String, dynamic> json) : super._fromJson(json);
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Null';
-    return json;
-  }
+  NullVal._fromJson(Map<String, dynamic> json) : super._fromJson(json) {}
 
   int get hashCode => id.hashCode;
 
@@ -3847,28 +2826,10 @@ class ObjRef extends Response {
   /// this Object.
   String id;
 
-  /// Provided and set to true if the id of an Object is fixed. If true, the id
-  /// of an Object is guaranteed not to change or expire. The object may,
-  /// however, still be _Collected_.
-  @optional
-  bool fixedId;
-
   ObjRef();
 
   ObjRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     id = json['id'];
-    fixedId = json['fixedId'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = '@Object';
-    json.addAll({
-      'id': id,
-    });
-    _setIfNotNull(json, 'fixedId', fixedId);
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -3888,12 +2849,6 @@ class Obj extends Response {
   ///
   /// Some objects may get a new id when they are reloaded.
   String id;
-
-  /// Provided and set to true if the id of an Object is fixed. If true, the id
-  /// of an Object is guaranteed not to change or expire. The object may,
-  /// however, still be _Collected_.
-  @optional
-  bool fixedId;
 
   /// If an object is allocated in the Dart heap, it will have a corresponding
   /// class object.
@@ -3920,22 +2875,8 @@ class Obj extends Response {
 
   Obj._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     id = json['id'];
-    fixedId = json['fixedId'];
-    classRef = createServiceObject(json['class']);
+    classRef = _createObject(json['class']);
     size = json['size'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'Object';
-    json.addAll({
-      'id': id,
-    });
-    _setIfNotNull(json, 'fixedId', fixedId);
-    _setIfNotNull(json, 'class', classRef?.toJson());
-    _setIfNotNull(json, 'size', size);
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -3958,16 +2899,6 @@ class ReloadReport extends Response {
     success = json['success'];
   }
 
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'ReloadReport';
-    json.addAll({
-      'success': success,
-    });
-    return json;
-  }
-
   String toString() => '[ReloadReport type: ${type}, success: ${success}]';
 }
 
@@ -3988,12 +2919,6 @@ class Response {
 
   Response._fromJson(this.json) {
     type = json['type'];
-  }
-
-  Map<String, dynamic> toJson() {
-    var result = json == null ? <String, dynamic>{} : Map.of(json);
-    result['type'] = type ?? 'Response';
-    return result;
   }
 
   String toString() => '[Response type: ${type}]';
@@ -4020,17 +2945,6 @@ class Sentinel extends Response {
     valueAsString = json['valueAsString'];
   }
 
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'Sentinel';
-    json.addAll({
-      'kind': kind,
-      'valueAsString': valueAsString,
-    });
-    return json;
-  }
-
   String toString() => '[Sentinel ' //
       'type: ${type}, kind: ${kind}, valueAsString: ${valueAsString}]';
 }
@@ -4047,16 +2961,6 @@ class ScriptRef extends ObjRef {
 
   ScriptRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     uri = json['uri'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@Script';
-    json.addAll({
-      'uri': uri,
-    });
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -4106,21 +3010,12 @@ class Script extends Obj {
   /// The library which owns this script.
   LibraryRef library;
 
-  /// Undocumented field on Script.
-  @optional
-  int lineOffset;
-
-  /// Undocumented field on Script.
-  @optional
-  int columnOffset;
-
   /// The source code for this script. This can be null for certain built-in
   /// scripts.
   @optional
   String source;
 
-  /// A table encoding a mapping from token position to line and column. This
-  /// field is null if sources aren't available.
+  /// A table encoding a mapping from token position to line and column.
   @optional
   List<List<int>> tokenPosTable;
 
@@ -4128,30 +3023,10 @@ class Script extends Obj {
 
   Script._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     uri = json['uri'];
-    library = createServiceObject(json['library']);
-    lineOffset = json['lineOffset'];
-    columnOffset = json['columnOffset'];
+    library = _createObject(json['library']);
     source = json['source'];
-    tokenPosTable = json['tokenPosTable'] == null
-        ? null
-        : new List<List<int>>.from(json['tokenPosTable']
-            .map((dynamic list) => new List<int>.from(list)));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'Script';
-    json.addAll({
-      'uri': uri,
-      'library': library.toJson(),
-    });
-    _setIfNotNull(json, 'lineOffset', lineOffset);
-    _setIfNotNull(json, 'columnOffset', columnOffset);
-    _setIfNotNull(json, 'source', source);
-    _setIfNotNull(json, 'tokenPosTable',
-        tokenPosTable?.map((f) => f?.toList())?.toList());
-    return json;
+    tokenPosTable = new List<List<int>>.from(
+        json['tokenPosTable'].map((dynamic list) => new List<int>.from(list)));
   }
 
   int get hashCode => id.hashCode;
@@ -4171,17 +3046,7 @@ class ScriptList extends Response {
   ScriptList();
 
   ScriptList._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    scripts = new List<ScriptRef>.from(createServiceObject(json['scripts']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'ScriptList';
-    json.addAll({
-      'scripts': scripts.map((f) => f.toJson()).toList(),
-    });
-    return json;
+    scripts = new List<ScriptRef>.from(_createObject(json['scripts']));
   }
 
   String toString() => '[ScriptList type: ${type}, scripts: ${scripts}]';
@@ -4206,21 +3071,9 @@ class SourceLocation extends Response {
   SourceLocation();
 
   SourceLocation._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    script = createServiceObject(json['script']);
+    script = _createObject(json['script']);
     tokenPos = json['tokenPos'];
     endTokenPos = json['endTokenPos'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'SourceLocation';
-    json.addAll({
-      'script': script.toJson(),
-      'tokenPos': tokenPos,
-    });
-    _setIfNotNull(json, 'endTokenPos', endTokenPos);
-    return json;
   }
 
   String toString() =>
@@ -4251,18 +3104,7 @@ class SourceReport extends Response {
   SourceReport._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     ranges = new List<SourceReportRange>.from(
         _createSpecificObject(json['ranges'], SourceReportRange.parse));
-    scripts = new List<ScriptRef>.from(createServiceObject(json['scripts']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'SourceReport';
-    json.addAll({
-      'ranges': ranges.map((f) => f.toJson()).toList(),
-      'scripts': scripts.map((f) => f.toJson()).toList(),
-    });
-    return json;
+    scripts = new List<ScriptRef>.from(_createObject(json['scripts']));
   }
 
   String toString() =>
@@ -4291,15 +3133,6 @@ class SourceReportCoverage {
   SourceReportCoverage._fromJson(Map<String, dynamic> json) {
     hits = new List<int>.from(json['hits']);
     misses = new List<int>.from(json['misses']);
-  }
-
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json.addAll({
-      'hits': hits.map((f) => f).toList(),
-      'misses': misses.map((f) => f).toList(),
-    });
-    return json;
   }
 
   String toString() =>
@@ -4353,27 +3186,12 @@ class SourceReportRange {
     startPos = json['startPos'];
     endPos = json['endPos'];
     compiled = json['compiled'];
-    error = createServiceObject(json['error']);
+    error = _createObject(json['error']);
     coverage =
         _createSpecificObject(json['coverage'], SourceReportCoverage.parse);
     possibleBreakpoints = json['possibleBreakpoints'] == null
         ? null
         : new List<int>.from(json['possibleBreakpoints']);
-  }
-
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json.addAll({
-      'scriptIndex': scriptIndex,
-      'startPos': startPos,
-      'endPos': endPos,
-      'compiled': compiled,
-    });
-    _setIfNotNull(json, 'error', error?.toJson());
-    _setIfNotNull(json, 'coverage', coverage?.toJson());
-    _setIfNotNull(json, 'possibleBreakpoints',
-        possibleBreakpoints?.map((f) => f)?.toList());
-    return json;
   }
 
   String toString() => '[SourceReportRange ' //
@@ -4398,29 +3216,14 @@ class Stack extends Response {
   Stack();
 
   Stack._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    frames = new List<Frame>.from(createServiceObject(json['frames']));
+    frames = new List<Frame>.from(_createObject(json['frames']));
     asyncCausalFrames = json['asyncCausalFrames'] == null
         ? null
-        : new List<Frame>.from(createServiceObject(json['asyncCausalFrames']));
+        : new List<Frame>.from(_createObject(json['asyncCausalFrames']));
     awaiterFrames = json['awaiterFrames'] == null
         ? null
-        : new List<Frame>.from(createServiceObject(json['awaiterFrames']));
-    messages = new List<Message>.from(createServiceObject(json['messages']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'Stack';
-    json.addAll({
-      'frames': frames.map((f) => f.toJson()).toList(),
-      'messages': messages.map((f) => f.toJson()).toList(),
-    });
-    _setIfNotNull(json, 'asyncCausalFrames',
-        asyncCausalFrames?.map((f) => f?.toJson())?.toList());
-    _setIfNotNull(json, 'awaiterFrames',
-        awaiterFrames?.map((f) => f?.toJson())?.toList());
-    return json;
+        : new List<Frame>.from(_createObject(json['awaiterFrames']));
+    messages = new List<Message>.from(_createObject(json['messages']));
   }
 
   String toString() =>
@@ -4435,14 +3238,7 @@ class Success extends Response {
 
   Success();
 
-  Success._fromJson(Map<String, dynamic> json) : super._fromJson(json);
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'Success';
-    return json;
-  }
+  Success._fromJson(Map<String, dynamic> json) : super._fromJson(json) {}
 
   String toString() => '[Success type: ${type}]';
 }
@@ -4455,12 +3251,7 @@ class TimelineEvent {
 
   TimelineEvent();
 
-  TimelineEvent._fromJson(Map<String, dynamic> json);
-
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    return json;
-  }
+  TimelineEvent._fromJson(Map<String, dynamic> json) {}
 
   String toString() => '[TimelineEvent ]';
 }
@@ -4478,16 +3269,6 @@ class TypeArgumentsRef extends ObjRef {
   TypeArgumentsRef._fromJson(Map<String, dynamic> json)
       : super._fromJson(json) {
     name = json['name'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = '@TypeArguments';
-    json.addAll({
-      'name': name,
-    });
-    return json;
   }
 
   int get hashCode => id.hashCode;
@@ -4517,18 +3298,7 @@ class TypeArguments extends Obj {
 
   TypeArguments._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    types = new List<InstanceRef>.from(createServiceObject(json['types']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = super.toJson();
-    json['type'] = 'TypeArguments';
-    json.addAll({
-      'name': name,
-      'types': types.map((f) => f.toJson()).toList(),
-    });
-    return json;
+    types = new List<InstanceRef>.from(_createObject(json['types']));
   }
 
   int get hashCode => id.hashCode;
@@ -4581,23 +3351,11 @@ class UnresolvedSourceLocation extends Response {
 
   UnresolvedSourceLocation._fromJson(Map<String, dynamic> json)
       : super._fromJson(json) {
-    script = createServiceObject(json['script']);
+    script = _createObject(json['script']);
     scriptUri = json['scriptUri'];
     tokenPos = json['tokenPos'];
     line = json['line'];
     column = json['column'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'UnresolvedSourceLocation';
-    _setIfNotNull(json, 'script', script?.toJson());
-    _setIfNotNull(json, 'scriptUri', scriptUri);
-    _setIfNotNull(json, 'tokenPos', tokenPos);
-    _setIfNotNull(json, 'line', line);
-    _setIfNotNull(json, 'column', column);
-    return json;
   }
 
   String toString() => '[UnresolvedSourceLocation type: ${type}]';
@@ -4623,17 +3381,6 @@ class Version extends Response {
     minor = json['minor'];
   }
 
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'Version';
-    json.addAll({
-      'major': major,
-      'minor': minor,
-    });
-    return json;
-  }
-
   String toString() =>
       '[Version type: ${type}, major: ${major}, minor: ${minor}]';
 }
@@ -4652,25 +3399,12 @@ class VMRef extends Response {
     name = json['name'];
   }
 
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = '@VM';
-    json.addAll({
-      'name': name,
-    });
-    return json;
-  }
-
   String toString() => '[VMRef type: ${type}, name: ${name}]';
 }
 
 class VM extends Response {
   static VM parse(Map<String, dynamic> json) =>
       json == null ? null : new VM._fromJson(json);
-
-  /// A name identifying this vm. Not guaranteed to be unique.
-  String name;
 
   /// Word length on target architecture (e.g. 32, 64).
   int architectureBits;
@@ -4698,31 +3432,13 @@ class VM extends Response {
   VM();
 
   VM._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    name = json['name'];
     architectureBits = json['architectureBits'];
     targetCPU = json['targetCPU'];
     hostCPU = json['hostCPU'];
     version = json['version'];
     pid = json['pid'];
     startTime = json['startTime'];
-    isolates = new List<IsolateRef>.from(createServiceObject(json['isolates']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'VM';
-    json.addAll({
-      'name': name,
-      'architectureBits': architectureBits,
-      'targetCPU': targetCPU,
-      'hostCPU': hostCPU,
-      'version': version,
-      'pid': pid,
-      'startTime': startTime,
-      'isolates': isolates.map((f) => f.toJson()).toList(),
-    });
-    return json;
+    isolates = new List<IsolateRef>.from(_createObject(json['isolates']));
   }
 
   String toString() => '[VM]';
@@ -4776,27 +3492,6 @@ class CpuProfile extends Response {
     inclusiveFunctionTrie = new List<int>.from(json['inclusiveFunctionTrie']);
   }
 
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = '_CpuProfile';
-    json.addAll({
-      'sampleCount': sampleCount,
-      'samplePeriod': samplePeriod,
-      'stackDepth': stackDepth,
-      'timeSpan': timeSpan,
-      'timeOriginMicros': timeOriginMicros,
-      'timeExtentMicros': timeExtentMicros,
-      'codes': codes.map((f) => f.toJson()).toList(),
-      'functions': functions.map((f) => f.toJson()).toList(),
-      'exclusiveCodeTrie': exclusiveCodeTrie.map((f) => f).toList(),
-      'inclusiveCodeTrie': inclusiveCodeTrie.map((f) => f).toList(),
-      'exclusiveFunctionTrie': exclusiveFunctionTrie.map((f) => f).toList(),
-      'inclusiveFunctionTrie': inclusiveFunctionTrie.map((f) => f).toList(),
-    });
-    return json;
-  }
-
   String toString() => '[_CpuProfile]';
 }
 
@@ -4818,18 +3513,7 @@ class CodeRegion {
     kind = json['kind'];
     inclusiveTicks = json['inclusiveTicks'];
     exclusiveTicks = json['exclusiveTicks'];
-    code = createServiceObject(json['code']);
-  }
-
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json.addAll({
-      'kind': kind,
-      'inclusiveTicks': inclusiveTicks,
-      'exclusiveTicks': exclusiveTicks,
-      'code': code.toJson(),
-    });
-    return json;
+    code = _createObject(json['code']);
   }
 
   String toString() => '[CodeRegion ' //
@@ -4857,20 +3541,8 @@ class ProfileFunction {
     kind = json['kind'];
     inclusiveTicks = json['inclusiveTicks'];
     exclusiveTicks = json['exclusiveTicks'];
-    function = createServiceObject(json['function']);
+    function = _createObject(json['function']);
     codes = new List<int>.from(json['codes']);
-  }
-
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json.addAll({
-      'kind': kind,
-      'inclusiveTicks': inclusiveTicks,
-      'exclusiveTicks': exclusiveTicks,
-      'function': function.toJson(),
-      'codes': codes.map((f) => f).toList(),
-    });
-    return json;
   }
 
   String toString() => '[ProfileFunction ' //
@@ -4891,19 +3563,7 @@ class AllocationProfile extends Response {
   AllocationProfile._fromJson(Map<String, dynamic> json)
       : super._fromJson(json) {
     dateLastServiceGC = json['dateLastServiceGC'];
-    members =
-        new List<ClassHeapStats>.from(createServiceObject(json['members']));
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'AllocationProfile';
-    json.addAll({
-      'dateLastServiceGC': dateLastServiceGC,
-      'members': members.map((f) => f.toJson()).toList(),
-    });
-    return json;
+    members = new List<ClassHeapStats>.from(_createObject(json['members']));
   }
 
   String toString() => '[AllocationProfile ' //
@@ -4927,25 +3587,11 @@ class ClassHeapStats extends Response {
   ClassHeapStats();
 
   ClassHeapStats._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    classRef = createServiceObject(json['class']);
+    classRef = _createObject(json['class']);
     new_ = new List<int>.from(json['new']);
     old = new List<int>.from(json['old']);
     promotedBytes = json['promotedBytes'];
     promotedInstances = json['promotedInstances'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'ClassHeapStats';
-    json.addAll({
-      'class': classRef.toJson(),
-      'new': new_.map((f) => f).toList(),
-      'old': old.map((f) => f).toList(),
-      'promotedBytes': promotedBytes,
-      'promotedInstances': promotedInstances,
-    });
-    return json;
   }
 
   String toString() => '[ClassHeapStats ' //
@@ -4981,22 +3627,6 @@ class HeapSpace extends Response {
     name = json['name'];
     time = json['time'];
     used = json['used'];
-  }
-
-  @override
-  Map<String, dynamic> toJson() {
-    var json = <String, dynamic>{};
-    json['type'] = 'HeapSpace';
-    json.addAll({
-      'avgCollectionPeriodMillis': avgCollectionPeriodMillis,
-      'capacity': capacity,
-      'collections': collections,
-      'external': external,
-      'name': name,
-      'time': time,
-      'used': used,
-    });
-    return json;
   }
 
   String toString() => '[HeapSpace]';

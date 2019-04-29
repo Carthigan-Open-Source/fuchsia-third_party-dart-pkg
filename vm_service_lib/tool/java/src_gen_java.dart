@@ -227,9 +227,7 @@ class TypeWriter {
     }
     methodDecl.write('  ');
     if (modifiers != null && modifiers.isNotEmpty) {
-      if (!isInterface || modifiers != 'public') {
-        methodDecl.write('$modifiers ');
-      }
+      methodDecl.write('$modifiers ');
     }
     methodDecl.write('$returnType $name(');
     methodDecl.write(args
@@ -275,9 +273,8 @@ class TypeWriter {
           .forEach((line) => buffer.writeln(' * $line'));
       buffer.writeln(' */');
     }
-
-    buffer.writeln('@SuppressWarnings({"WeakerAccess", "unused"})');
-
+    buffer.writeln(
+        "@SuppressWarnings({\"WeakerAccess\", \"unused\", \"UnnecessaryInterfaceModifier\"})");
     buffer.write('$modifiers $kind $className');
     if (superclassName != null) {
       buffer.write(' extends ${classNameFor(superclassName)}');
@@ -295,9 +292,9 @@ class TypeWriter {
     });
     _methods.keys.toList()
       ..sort()
-      ..forEach((String methodName) {
+      ..forEach((mthName) {
         buffer.writeln();
-        buffer.write(_methods[methodName]);
+        buffer.write(_methods[mthName]);
       });
     buffer.writeln('}');
     return buffer.toString();

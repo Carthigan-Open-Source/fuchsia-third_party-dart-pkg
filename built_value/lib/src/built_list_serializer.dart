@@ -9,18 +9,18 @@ class BuiltListSerializer implements StructuredSerializer<BuiltList> {
   final bool structured = true;
   @override
   final Iterable<Type> types =
-      BuiltList<Type>([BuiltList, BuiltList<Object>().runtimeType]);
+      new BuiltList<Type>([BuiltList, new BuiltList<Object>().runtimeType]);
   @override
   final String wireName = 'list';
 
   @override
   Iterable serialize(Serializers serializers, BuiltList builtList,
       {FullType specifiedType = FullType.unspecified}) {
-    var isUnderspecified =
+    final isUnderspecified =
         specifiedType.isUnspecified || specifiedType.parameters.isEmpty;
     if (!isUnderspecified) serializers.expectBuilder(specifiedType);
 
-    var elementType = specifiedType.parameters.isEmpty
+    final elementType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[0];
 
@@ -31,15 +31,15 @@ class BuiltListSerializer implements StructuredSerializer<BuiltList> {
   @override
   BuiltList deserialize(Serializers serializers, Iterable serialized,
       {FullType specifiedType = FullType.unspecified}) {
-    var isUnderspecified =
+    final isUnderspecified =
         specifiedType.isUnspecified || specifiedType.parameters.isEmpty;
 
-    var elementType = specifiedType.parameters.isEmpty
+    final elementType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[0];
 
-    ListBuilder result = isUnderspecified
-        ? ListBuilder<Object>()
+    final ListBuilder result = isUnderspecified
+        ? new ListBuilder<Object>()
         : serializers.newBuilder(specifiedType) as ListBuilder;
 
     result.replace(serialized.map(

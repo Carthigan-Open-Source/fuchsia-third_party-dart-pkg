@@ -87,33 +87,27 @@ class _MyHomePageState extends State<MyHomePage> {
   Future<void> _updateConnectionStatus(ConnectivityResult result) async {
     switch (result) {
       case ConnectivityResult.wifi:
-        String wifiName, wifiBSSID, wifiIP;
+        String wifiName, wifiIP;
 
         try {
-          wifiName = await _connectivity.getWifiName();
+          wifiName = (await _connectivity.getWifiName()).toString();
         } on PlatformException catch (e) {
           print(e.toString());
+
           wifiName = "Failed to get Wifi Name";
         }
 
         try {
-          wifiBSSID = await _connectivity.getWifiBSSID();
+          wifiIP = (await _connectivity.getWifiIP()).toString();
         } on PlatformException catch (e) {
           print(e.toString());
-          wifiBSSID = "Failed to get Wifi BSSID";
-        }
 
-        try {
-          wifiIP = await _connectivity.getWifiIP();
-        } on PlatformException catch (e) {
-          print(e.toString());
-          wifiIP = "Failed to get Wifi IP";
+          wifiName = "Failed to get Wifi IP";
         }
 
         setState(() {
           _connectionStatus = '$result\n'
               'Wifi Name: $wifiName\n'
-              'Wifi BSSID: $wifiBSSID\n'
               'Wifi IP: $wifiIP\n';
         });
         break;

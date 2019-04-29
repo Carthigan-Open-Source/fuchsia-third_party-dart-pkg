@@ -7,7 +7,7 @@ import 'dart:async';
 import 'package:build/build.dart';
 
 /// Overridable behavior for a [Builder.build] method.
-typedef BuildBehavior = FutureOr Function(
+typedef FutureOr BuildBehavior(
     BuildStep buildStep, Map<String, List<String>> buildExtensions);
 
 /// Copy the input asset to all possible output assets.

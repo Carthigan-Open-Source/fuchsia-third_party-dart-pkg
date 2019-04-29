@@ -8,27 +8,27 @@ import 'package:built_value/serializer.dart';
 class BuiltMapSerializer implements StructuredSerializer<BuiltMap> {
   final bool structured = true;
   @override
-  final Iterable<Type> types =
-      BuiltList<Type>([BuiltMap, BuiltMap<Object, Object>().runtimeType]);
+  final Iterable<Type> types = new BuiltList<Type>(
+      [BuiltMap, new BuiltMap<Object, Object>().runtimeType]);
   @override
   final String wireName = 'map';
 
   @override
   Iterable serialize(Serializers serializers, BuiltMap builtMap,
       {FullType specifiedType = FullType.unspecified}) {
-    var isUnderspecified =
+    final isUnderspecified =
         specifiedType.isUnspecified || specifiedType.parameters.isEmpty;
     if (!isUnderspecified) serializers.expectBuilder(specifiedType);
 
-    var keyType = specifiedType.parameters.isEmpty
+    final keyType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[0];
-    var valueType = specifiedType.parameters.isEmpty
+    final valueType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[1];
 
-    var result = <Object>[];
-    for (var key in builtMap.keys) {
+    final result = <Object>[];
+    for (final key in builtMap.keys) {
       result.add(serializers.serialize(key, specifiedType: keyType));
       final value = builtMap[key];
       result.add(serializers.serialize(value, specifiedType: valueType));
@@ -39,22 +39,22 @@ class BuiltMapSerializer implements StructuredSerializer<BuiltMap> {
   @override
   BuiltMap deserialize(Serializers serializers, Iterable serialized,
       {FullType specifiedType = FullType.unspecified}) {
-    var isUnderspecified =
+    final isUnderspecified =
         specifiedType.isUnspecified || specifiedType.parameters.isEmpty;
 
-    var keyType = specifiedType.parameters.isEmpty
+    final keyType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[0];
-    var valueType = specifiedType.parameters.isEmpty
+    final valueType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[1];
 
-    MapBuilder result = isUnderspecified
-        ? MapBuilder<Object, Object>()
+    final MapBuilder result = isUnderspecified
+        ? new MapBuilder<Object, Object>()
         : serializers.newBuilder(specifiedType) as MapBuilder;
 
     if (serialized.length % 2 == 1) {
-      throw ArgumentError('odd length');
+      throw new ArgumentError('odd length');
     }
 
     for (int i = 0; i != serialized.length; i += 2) {

@@ -197,7 +197,7 @@ abstract class BuiltSet<E> implements Iterable<E>, BuiltIterable<E> {
   Set<E> toSet() => new CopyOnWriteSet<E>(_set, _setFactory);
 
   @override
-  List<E> toList({bool growable = true}) => _set.toList(growable: growable);
+  List<E> toList({bool growable: true}) => _set.toList(growable: growable);
 
   @override
   bool get isEmpty => _set.isEmpty;
@@ -257,7 +257,7 @@ class _BuiltSet<E> extends BuiltSet<E> {
       : super._(setFactory, set);
 
   _BuiltSet.copyAndCheckTypes(Iterable iterable) : super._(null, new Set<E>()) {
-    for (var element in iterable) {
+    for (final element in iterable) {
       if (element is E) {
         _set.add(element);
       } else {
@@ -268,7 +268,7 @@ class _BuiltSet<E> extends BuiltSet<E> {
 
   _BuiltSet.copyAndCheckForNull(Iterable iterable)
       : super._(null, new Set<E>()) {
-    for (var element in iterable) {
+    for (final element in iterable) {
       if (identical(element, null)) {
         throw new ArgumentError('iterable contained invalid element: null');
       } else {

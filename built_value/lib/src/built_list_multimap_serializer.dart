@@ -9,8 +9,8 @@ class BuiltListMultimapSerializer
     implements StructuredSerializer<BuiltListMultimap> {
   final bool structured = true;
   @override
-  final Iterable<Type> types = BuiltList<Type>(
-      [BuiltListMultimap, BuiltListMultimap<Object, Object>().runtimeType]);
+  final Iterable<Type> types = new BuiltList<Type>(
+      [BuiltListMultimap, new BuiltListMultimap<Object, Object>().runtimeType]);
   @override
   final String wireName = 'listMultimap';
 
@@ -18,19 +18,19 @@ class BuiltListMultimapSerializer
   Iterable serialize(
       Serializers serializers, BuiltListMultimap builtListMultimap,
       {FullType specifiedType = FullType.unspecified}) {
-    var isUnderspecified =
+    final isUnderspecified =
         specifiedType.isUnspecified || specifiedType.parameters.isEmpty;
     if (!isUnderspecified) serializers.expectBuilder(specifiedType);
 
-    var keyType = specifiedType.parameters.isEmpty
+    final keyType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[0];
-    var valueType = specifiedType.parameters.isEmpty
+    final valueType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[1];
 
-    var result = <Object>[];
-    for (var key in builtListMultimap.keys) {
+    final result = <Object>[];
+    for (final key in builtListMultimap.keys) {
       result.add(serializers.serialize(key, specifiedType: keyType));
       result.add(builtListMultimap[key]
           .map(
@@ -43,22 +43,22 @@ class BuiltListMultimapSerializer
   @override
   BuiltListMultimap deserialize(Serializers serializers, Iterable serialized,
       {FullType specifiedType = FullType.unspecified}) {
-    var isUnderspecified =
+    final isUnderspecified =
         specifiedType.isUnspecified || specifiedType.parameters.isEmpty;
 
-    var keyType = specifiedType.parameters.isEmpty
+    final keyType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[0];
-    var valueType = specifiedType.parameters.isEmpty
+    final valueType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[1];
 
-    ListMultimapBuilder result = isUnderspecified
-        ? ListMultimapBuilder<Object, Object>()
+    final ListMultimapBuilder result = isUnderspecified
+        ? new ListMultimapBuilder<Object, Object>()
         : serializers.newBuilder(specifiedType) as ListMultimapBuilder;
 
     if (serialized.length % 2 == 1) {
-      throw ArgumentError('odd length');
+      throw new ArgumentError('odd length');
     }
 
     for (int i = 0; i != serialized.length; i += 2) {
@@ -66,7 +66,7 @@ class BuiltListMultimapSerializer
           specifiedType: keyType);
       final values = serialized.elementAt(i + 1).map(
           (value) => serializers.deserialize(value, specifiedType: valueType));
-      for (var value in values) {
+      for (final value in values) {
         result.add(key, value);
       }
     }

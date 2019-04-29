@@ -79,30 +79,16 @@ class CheckedFromJsonException implements Exception {
   String get className => _className;
   String _className;
 
-  /// If this was thrown due to an invalid or unsupported key, as opposed to an
-  /// invalid value.
-  final bool badKey;
-
   /// Creates a new instance of [CheckedFromJsonException].
-  CheckedFromJsonException(
-    this.map,
-    this.key,
-    String className,
-    this.message, {
-    bool badKey = false,
-  })  : _className = className,
-        badKey = badKey ?? false,
+  CheckedFromJsonException(this.map, this.key, String className, this.message)
+      : _className = className,
         innerError = null,
         innerStack = null;
 
   CheckedFromJsonException._(
-    this.innerError,
-    this.innerStack,
-    this.map,
-    this.key, {
-    String className,
-  })  : _className = className,
-        badKey = innerError is BadKeyException,
+      this.innerError, this.innerStack, this.map, this.key,
+      {String className})
+      : _className = className,
         message = _getMessage(innerError);
 
   static String _getMessage(Object error) {
@@ -118,23 +104,5 @@ class CheckedFromJsonException implements Exception {
       return message;
     }
     return null;
-  }
-
-  @override
-  String toString() {
-    final lines = <String>['CheckedFromJsonException'];
-
-    if (_className != null) {
-      lines.add('Could not create `$_className`.');
-    }
-    if (key != null) {
-      lines.add('There is a problem with "$key".');
-    }
-    if (message != null) {
-      lines.add(message);
-    } else if (innerError != null) {
-      lines.add(innerError.toString());
-    }
-    return lines.join('\n');
   }
 }

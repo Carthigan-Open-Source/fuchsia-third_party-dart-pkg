@@ -1,19 +1,3 @@
-## 2.2.0
-
-* Add an optional (named) `badKey` parameter and field to
-  `CheckedFromJsonException`.
-
-## 2.1.0
-
-* Require at least Dart `2.1.1`.
-
-* Added to `encodeEmptyCollection` to `JsonKey` and `JsonSerializable`.
-
-* `JsonSerializable.fromJson` now throws `CheckedFromJsonException` on errors.
-  This is potentially a breaking change. 
-
-* Added a more helpful `toString` to `CheckedFromJsonException`.
-
 ## 2.0.0
 
 * **Potentially Breaking** `JsonSerializable` no longer sets default values for

@@ -10,10 +10,10 @@ class FrozenPbList<E> extends PbListBase<E> {
   FrozenPbList._(List<E> wrappedList) : super._(wrappedList);
 
   factory FrozenPbList.from(PbList<E> other) =>
-      FrozenPbList._(other._wrappedList);
+      new FrozenPbList._(other._wrappedList);
 
   UnsupportedError _unsupported(String method) =>
-      UnsupportedError("Cannot call $method on an unmodifiable list");
+      new UnsupportedError("Cannot call $method on an unmodifiable list");
 
   void operator []=(int index, E value) => throw _unsupported("set");
   set length(int newLength) => throw _unsupported("set length");
@@ -54,7 +54,7 @@ class PbList<E> extends PbListBase<E> {
       : super._noList(check: getCheckFunction(fieldType));
 
   /// Freezes the list by converting to [FrozenPbList].
-  FrozenPbList<E> toFrozenPbList() => FrozenPbList<E>.from(this);
+  FrozenPbList<E> toFrozenPbList() => new FrozenPbList<E>.from(this);
 
   /// Adds [value] at the end of the list, extending the length by one.
   /// Throws an [UnsupportedError] if the list is not extendable.
@@ -164,15 +164,24 @@ abstract class PbListBase<E> extends ListBase<E> {
 
   PbListBase._from(List from)
       // TODO(sra): Should this be validated?
-      : _wrappedList = List<E>.from(from),
+      : _wrappedList = new List<E>.from(from),
         check = _checkNotNull;
 
   @override
   bool operator ==(other) =>
       (other is PbListBase) && _areListsEqual(other, this);
 
-  @override
-  int get hashCode => _HashUtils._hashObjects(_wrappedList);
+  int get hashCode {
+    int hash = 0;
+    for (final value in _wrappedList) {
+      hash = 0x1fffffff & (hash + value.hashCode);
+      hash = 0x1fffffff & (hash + ((0x0007ffff & hash) << 10));
+      hash = hash ^ (hash >> 6);
+    }
+    hash = 0x1fffffff & (hash + ((0x03ffffff & hash) << 3));
+    hash = hash ^ (hash >> 11);
+    return 0x1fffffff & (hash + ((0x00003fff & hash) << 15));
+  }
 
   /// Returns an [Iterator] for the list.
   Iterator<E> get iterator => _wrappedList.iterator;
@@ -312,7 +321,7 @@ abstract class PbListBase<E> extends ListBase<E> {
   /// [UnsupportedError] if the list is not extendable.
   set length(int newLength) {
     if (newLength > length) {
-      throw UnsupportedError('Extending protobuf lists is not supported');
+      throw new UnsupportedError('Extending protobuf lists is not supported');
     }
     _wrappedList.length = newLength;
   }

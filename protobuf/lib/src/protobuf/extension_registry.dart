@@ -10,18 +10,13 @@ class ExtensionRegistry {
   final Map<String, Map<int, Extension>> _extensions =
       <String, Map<int, Extension>>{};
 
-  static const ExtensionRegistry EMPTY = _EmptyExtensionRegistry();
+  static const ExtensionRegistry EMPTY = const _EmptyExtensionRegistry();
 
   /// Stores an [extension] in the registry.
   void add(Extension extension) {
     var map = _extensions.putIfAbsent(
-        extension.extendee, () => Map<int, Extension>());
+        extension.extendee, () => new Map<int, Extension>());
     map[extension.tagNumber] = extension;
-  }
-
-  /// Stores all [extensions] in the registry.
-  void addAll(Iterable<Extension> extensions) {
-    extensions.forEach(add);
   }
 
   /// Retrieves an extension from the registry that adds tag number [tagNumber]
@@ -42,11 +37,7 @@ class _EmptyExtensionRegistry implements ExtensionRegistry {
   get _extensions => null;
 
   void add(Extension extension) {
-    throw UnsupportedError('Immutable ExtensionRegistry');
-  }
-
-  void addAll(Iterable<Extension> extensions) {
-    throw UnsupportedError('Immutable ExtensionRegistry');
+    throw new UnsupportedError('Immutable ExtensionRegistry');
   }
 
   Extension getExtension(String messageName, int tagNumber) => null;

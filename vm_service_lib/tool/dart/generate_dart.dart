@@ -47,9 +47,6 @@ import 'dart:async';
 import 'dart:convert' show base64, jsonDecode, jsonEncode, utf8;
 import 'dart:typed_data';
 
-import 'src/service_extension_registry.dart';
-
-export 'src/service_extension_registry.dart' show ServiceExtensionRegistry;
 ''';
 
 final String _implCode = r'''
@@ -66,7 +63,6 @@ final String _implCode = r'''
   /// Invoke a specific service protocol extension method.
   ///
   /// See https://api.dartlang.org/stable/dart-developer/dart-developer-library.html.
-  @override
   Future<Response> callServiceExtension(String method, {
     String isolateId,
     Map args
@@ -142,7 +138,7 @@ final String _implCode = r'''
       String streamId = map['params']['streamId'];
       Map event = map['params']['event'];
       event['_data'] = data;
-      _getEventController(streamId).add(createServiceObject(event));
+      _getEventController(streamId).add(_createObject(event));
     }
   }
 
@@ -187,7 +183,7 @@ final String _implCode = r'''
       if (_typeFactories[type] == null) {
         completer.complete(Response.parse(result));
       } else {
-        completer.complete(createServiceObject(result));
+        completer.complete(_createObject(result));
       }
     }
   }
@@ -206,7 +202,7 @@ final String _implCode = r'''
     final Map params = json['params'];
     if (method == 'streamNotify') {
       String streamId = params['streamId'];
-      _getEventController(streamId).add(createServiceObject(params['event']));
+      _getEventController(streamId).add(_createObject(params['event']));
     } else {
       await _routeRequest(method, params);
     }
@@ -267,7 +263,7 @@ class ExtensionData {
 
   ExtensionData() : data = {};
 
-  ExtensionData._fromJson(this.data);
+  ExtensionData._fromJson(this.data) {}
 
   String toString() => '[ExtensionData ${data}]';
 }
@@ -287,44 +283,6 @@ class _NullLog implements Log {
   void severe(String message) {}
 }
 ''';
-
-final _registerServiceImpl = '''
-_serviceExtensionRegistry.registerExtension(params['service'], this);
-response =  Success();''';
-
-final _streamListenCaseImpl = '''
-var id = params['streamId'];
-if (_streamSubscriptions.containsKey(id)) {
-  throw RPCError('streamListen', 103, 'Stream already subscribed', {
-      'details': "The stream '\$id' is already subscribed",
-    });
-}
-
-var stream = id == '_Service'
-    ? _serviceExtensionRegistry.onExtensionEvent
-    : _serviceImplementation.onEvent(id);
-_streamSubscriptions[id] = stream.listen((e) {
-  _responseSink.add({
-    'jsonrpc': '2.0',
-    'method': 'streamNotify',
-    'params': {
-      'streamId': id,
-      'event': e.toJson(),
-    },
-  });
-});
-response = Success();''';
-
-final _streamCancelCaseImpl = '''
-var id = params['streamId'];
-var existing = _streamSubscriptions.remove(id);
-if (existing == null) {
-  throw RPCError('streamCancel', 104, 'Stream not subscribed', {
-      'details': "The stream '\$id' is not subscribed",
-    });
-}
-await existing.cancel();
-response = Success();''';
 
 abstract class Member {
   String get name;
@@ -444,11 +402,11 @@ const String undocumented = 'undocumented';
 /// This is useful for handling the results of the Stdout or Stderr events.
 String decodeBase64(String str) => utf8.decode(base64.decode(str));
 
-Object createServiceObject(dynamic json) {
+Object _createObject(dynamic json) {
   if (json == null) return null;
 
   if (json is List) {
-    return json.map((e) => createServiceObject(e)).toList();
+    return json.map((e) => _createObject(e)).toList();
   } else if (json is Map) {
     String type = json['type'];
     if (_typeFactories[type] == null) {
@@ -479,11 +437,6 @@ dynamic _createSpecificObject(dynamic json, dynamic creator(Map<String, dynamic>
   }
 }
 
-void _setIfNotNull(Map<String, Object> json, String key, Object value) {
-  if (value == null) return;
-  json[key] = value;
-}
-
 typedef ServiceCallback = Future<Map<String, dynamic>> Function(
     Map<String, dynamic> params);
 
@@ -495,199 +448,7 @@ typedef ServiceCallback = Future<Map<String, dynamic>> Function(
     });
     gen.writeln('};');
     gen.writeln();
-
-    // The service interface, both servers and clients implement this.
-    gen.writeStatement('''
-/// A class representation of the Dart VM Service Protocol.
-///
-/// Both clients and servers should implement this interface.
-abstract class VmServiceInterface {
-  /// Returns the stream for a given stream id.
-  ///
-  /// This is not a part of the spec, but is needed for both the client and
-  /// server to get access to the real event streams.
-  Stream<Event> onEvent(String streamId);
-
-  /// Handler for calling extra service extensions.
-  Future<Response> callServiceExtension(String method, {String isolateId, Map args});
-''');
-    methods.forEach((m) {
-      m.generateDefinition(gen);
-      gen.write(';');
-    });
-    gen.write('}');
-    gen.writeln();
-
-    // The server class, takes a VmServiceInterface and delegates to it
-    // automatically.
-    gen.write('''
-  /// A Dart VM Service Protocol connection that delegates requests to a
-  /// [VmServiceInterface] implementation.
-  ///
-  /// One of these should be created for each client, but they should generally
-  /// share the same [VmServiceInterface] and [ServiceExtensionRegistry]
-  /// instances.
-  class VmServerConnection {
-    final Stream<Map<String, Object>> _requestStream;
-    final StreamSink<Map<String, Object>> _responseSink;
-    final ServiceExtensionRegistry _serviceExtensionRegistry;
-    final VmServiceInterface _serviceImplementation;
-    /// Used to create unique ids when acting as a proxy between clients.
-    int _nextServiceRequestId = 0;
-
-    /// Manages streams for `streamListen` and `streamCancel` requests.
-    final _streamSubscriptions = <String, StreamSubscription>{};
-
-    /// Completes when [_requestStream] is done.
-    Future get done => _doneCompleter.future;
-    final _doneCompleter = Completer<Null>();
-
-    /// Pending service extension requests to this client by id.
-    final _pendingServiceExtensionRequests =
-        <String, Completer<Map<String, Object>>>{};
-
-    VmServerConnection(
-        this._requestStream, this._responseSink, this._serviceExtensionRegistry,
-        this._serviceImplementation) {
-      _requestStream.listen(_delegateRequest, onDone: _doneCompleter.complete);
-      done.then(
-          (_) => _streamSubscriptions.values.forEach((sub) => sub.cancel()));
-    }
-
-    /// Invoked when the current client has registered some extension, and
-    /// another client sends an RPC request for that extension.
-    ///
-    /// We don't attempt to do any serialization or deserialization of the
-    /// request or response in this case
-    Future<Map<String, Object>> _forwardServiceExtensionRequest(
-        Map<String, Object> request) {
-      var originalId = request['id'];
-      request = Map.of(request);
-      // Modify the request ID to ensure we don't have conflicts between
-      // multiple clients ids.
-      var newId = '\${_nextServiceRequestId++}:\$originalId';
-      request['id'] = newId;
-      var responseCompleter = Completer<Map<String, Object>>();
-      _pendingServiceExtensionRequests[newId] = responseCompleter;
-      _responseSink.add(request);
-      return responseCompleter.future;
-    }
-
-    void _delegateRequest(Map<String, Object> request) async {
-      try {
-        var id = request['id'] as String;
-        // Check if this is actually a response to a pending request.
-        if (_pendingServiceExtensionRequests.containsKey(id)) {
-          // Restore the original request ID.
-          var originalId = id.substring(id.indexOf(':') + 1);
-          _pendingServiceExtensionRequests[id].complete(
-              Map.of(request)..['id'] = originalId);
-          return;
-        }
-        var method = request['method'] as String;
-        if (method == null) {
-          throw RPCError(null, -32600, 'Invalid Request', request);
-        }
-        var params = request['params'] as Map;
-        Response response;
-
-        switch(method) {
-          case '_registerService':
-            $_registerServiceImpl
-            break;
-    ''');
-    methods.where((m) => !m.isUndocumented).forEach((m) {
-      gen.writeln("case '${m.name}':");
-      if (m.name == 'streamListen') {
-        gen.writeln(_streamListenCaseImpl);
-      } else if (m.name == 'streamCancel') {
-        gen.writeln(_streamCancelCaseImpl);
-      } else {
-        gen.write("response = await _serviceImplementation.${m.name}(");
-        // Positional args
-        m.args.where((arg) => !arg.optional).forEach((arg) {
-          gen.write("params['${arg.name}'], ");
-        });
-        // Optional named args
-        var namedArgs = m.args.where((arg) => arg.optional);
-        if (namedArgs.isNotEmpty) {
-          namedArgs.forEach((arg) {
-            if (arg.name == 'scope') {
-              gen.writeln(
-                  "${arg.name}: params['${arg.name}']?.cast<String, String>(), ");
-            } else {
-              gen.writeln("${arg.name}: params['${arg.name}'], ");
-            }
-          });
-        }
-        gen.writeln(");");
-      }
-      gen.writeln('break;');
-    });
-    // Handle service extensions
-    gen.writeln('default:');
-    gen.writeln('''
-        var registeredClient = _serviceExtensionRegistry.clientFor(method);
-        if (registeredClient != null) {
-          // Check for any client which has registered this extension, if we
-          // have one then delegate the request to that client.
-          _responseSink.add(
-              await registeredClient._forwardServiceExtensionRequest(request));
-          // Bail out early in this case, we are just acting as a proxy and
-          // never get a `Response` instance.
-          return;
-        } else if (method.startsWith('ext.')) {
-          // Remaining methods with `ext.` are assumed to be registered via
-          // dart:developer, which the service implementation handles.
-          var args = params == null ? null : new Map.of(params);
-          var isolateId = args?.remove('isolateId');
-          response = await _serviceImplementation.callServiceExtension(method,
-              isolateId: isolateId, args: args);
-        } else {
-          throw RPCError(method, -32601, 'Method not found', request);
-        }
-''');
-    // Terminate the switch
-    gen.writeln('}');
-
-    // Handle null responses
-    gen.write('''
-      if (response == null) {
-        throw StateError('Invalid null response from service');
-      }
-    ''');
-
-    // Generate the json success response
-    gen.write("""_responseSink.add({
-  'jsonrpc': '2.0',
-  'result': response.toJson(),
-  'id': id,
-});
-""");
-
-    // Close the try block, handle errors
-    gen.write(r'''
-      } catch (e, st) {
-        var error = e is RPCError
-            ? {'code': e.code, 'data': e.data, 'message': e.message}
-            : {'code': -32603, 'message': '$e\n$st'};
-        _responseSink.add({
-          'jsonrpc': '2.0',
-          'error': error,
-          'id': request['id'],
-        });
-      }
-''');
-
-    // terminate the _delegateRequest method
-    gen.write('}');
-    gen.writeln();
-
-    gen.write('}');
-    gen.writeln();
-
-    // The client side service implementation.
-    gen.writeStatement('class VmService implements VmServiceInterface {');
+    gen.writeStatement('class VmService {');
     gen.writeStatement('StreamSubscription _streamSub;');
     gen.writeStatement('Function _writeMessage;');
     gen.writeStatement('int _id = 0;');
@@ -751,8 +512,8 @@ Stream<Event> get onGraphEvent => _getEventController('_Graph').stream;
 // _Service
 Stream<Event> get onServiceEvent => _getEventController('_Service').stream;
 
-@override
-Stream<Event> onEvent(String streamId) => _getEventController(streamId).stream;
+// Listen for a specific event name.
+Stream<Event> onEvent(String streamName) => _getEventController(streamName).stream;
 ''');
 
     gen.writeln();
@@ -964,7 +725,40 @@ class Method extends Member {
   String get publicName => isUndocumented ? name.substring(1) : name;
 
   void generate(DartGenerator gen) {
-    generateDefinition(gen, withDocs: false, withOverrides: true);
+    gen.writeln();
+    if (docs != null) {
+      String _docs = docs == null ? '' : docs;
+      if (returnType.isMultipleReturns) {
+        _docs += '\n\nThe return value can be one of '
+            '${joinLast(returnType.types.map((t) => '[${t}]'), ', ', ' or ')}.';
+        _docs = _docs.trim();
+      }
+      if (_docs.isNotEmpty) gen.writeDocs(_docs);
+    }
+    if (isUndocumented) gen.writeln('@undocumented');
+    gen.write('Future<${returnType.name}> ${publicName}(');
+    bool startedOptional = false;
+    gen.write(args.map((MethodArg arg) {
+      String typeName;
+      if (api.isEnumName(arg.type.name)) {
+        if (arg.type.isArray) {
+          typeName = typeName = '/*${arg.type}*/ List<String>';
+        } else {
+          typeName = '/*${arg.type}*/ String';
+        }
+      } else {
+        typeName = arg.type.ref;
+      }
+
+      if (arg.optional && !startedOptional) {
+        startedOptional = true;
+        return '{${typeName} ${arg.name}';
+      } else {
+        return '${typeName} ${arg.name}';
+      }
+    }).join(', '));
+    if (startedOptional) gen.write('}');
+    gen.write(') ');
     if (!hasArgs) {
       gen.writeStatement("=> _call('${name}');");
     } else if (hasOptionalArgs) {
@@ -990,52 +784,6 @@ class Method extends Member {
       gen.writeStatement('});');
       gen.writeStatement('}');
     }
-  }
-
-  /// Writes the method definition without the body.
-  ///
-  /// Does not write an opening or closing bracket, or a trailing semicolon.
-  ///
-  /// If [withOverrides] is `true` then it will add an `@override` annotation
-  /// before each method.
-  void generateDefinition(DartGenerator gen,
-      {bool withDocs = true, bool withOverrides = false}) {
-    gen.writeln();
-    if (withDocs && docs != null) {
-      String _docs = docs == null ? '' : docs;
-      if (returnType.isMultipleReturns) {
-        _docs += '\n\nThe return value can be one of '
-            '${joinLast(returnType.types.map((t) => '[${t}]'), ', ', ' or ')}.';
-        _docs = _docs.trim();
-      }
-      if (_docs.isNotEmpty) gen.writeDocs(_docs);
-    }
-    if (isUndocumented) gen.writeln('@undocumented');
-    if (withOverrides) gen.writeln('@override');
-    gen.write('Future<${returnType.name}> ${publicName}(');
-    bool startedOptional = false;
-    gen.write(args.map((MethodArg arg) {
-      String typeName;
-      if (api.isEnumName(arg.type.name)) {
-        if (arg.type.isArray) {
-          typeName = typeName = '/*${arg.type}*/ List<String>';
-        } else {
-          typeName = '/*${arg.type}*/ String';
-        }
-      } else {
-        typeName = arg.type.ref;
-      }
-
-      if (arg.optional && !startedOptional) {
-        startedOptional = true;
-        return '{${typeName} ${arg.name}';
-      } else {
-        return '${typeName} ${arg.name}';
-      }
-    }).join(', '));
-    if (args.length >= 4) gen.write(',');
-    if (startedOptional) gen.write('}');
-    gen.write(') ');
   }
 
   void _parse(Token token) {
@@ -1257,16 +1005,10 @@ class Type extends Member {
 
     String superCall = superName == null ? '' : ": super._fromJson(json) ";
     if (name == 'Response') {
-      gen.write('${publicName}._fromJson(this.json)');
+      gen.writeln('${publicName}._fromJson(this.json) {');
     } else {
-      gen.write(
-          '${publicName}._fromJson(Map<String, dynamic> json) ${superCall}');
-    }
-
-    if (fields.isEmpty) {
-      gen.writeln(';');
-    } else {
-      gen.writeln('{');
+      gen.writeln(
+          '${publicName}._fromJson(Map<String, dynamic> json) ${superCall}{');
     }
 
     fields.forEach((TypeField field) {
@@ -1306,18 +1048,10 @@ class Type extends Member {
         // Special case `SourceReportRange.coverage`.
         gen.writeln("coverage = _createSpecificObject("
             "json['coverage'], SourceReportCoverage.parse);");
-      } else if (name == 'Library' && field.name == 'dependencies') {
-        // Special case `Library.dependencies`.
-        gen.writeln("dependencies = new List<LibraryDependency>.from("
-            "_createSpecificObject(json['dependencies'], "
-            "LibraryDependency.parse));");
       } else if (name == 'Script' && field.name == 'tokenPosTable') {
         // Special case `Script.tokenPosTable`.
-        gen.write("tokenPosTable = ");
-        if (field.optional) {
-          gen.write("json['tokenPosTable'] == null ? null : ");
-        }
-        gen.writeln("new List<List<int>>.from(json['tokenPosTable'].map"
+        gen.writeln(
+            "tokenPosTable = new List<List<int>>.from(json['tokenPosTable'].map"
             "((dynamic list) => new List<int>.from(list)));");
       } else if (field.type.isArray) {
         TypeRef fieldType = field.type.types.first;
@@ -1328,7 +1062,7 @@ class Type extends Member {
                 "new List<${fieldType.listTypeArg}>.from($ref);");
           } else {
             gen.writeln("${field.generatableName} = $ref == null ? null : "
-                "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref));");
+                "new List<${fieldType.listTypeArg}>.from(_createObject($ref));");
           }
         } else {
           if (fieldType.isListTypeSimple) {
@@ -1336,66 +1070,16 @@ class Type extends Member {
                 "new List<${fieldType.listTypeArg}>.from($ref);");
           } else {
             gen.writeln("${field.generatableName} = "
-                "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref));");
+                "new List<${fieldType.listTypeArg}>.from(_createObject($ref));");
           }
         }
       } else {
-        gen.writeln("${field.generatableName} = "
-            "createServiceObject(json['${field.name}']);");
+        gen.writeln(
+            "${field.generatableName} = _createObject(json['${field.name}']);");
       }
     });
-    if (fields.isNotEmpty) {
-      gen.writeln('}');
-    }
+    gen.writeln('}');
     gen.writeln();
-
-    // toJson support, the base Response type is not supported
-    if (name == 'Response') {
-      gen.writeln('''
-Map<String, dynamic> toJson() {
-  var result = json == null ? <String, dynamic>{} : Map.of(json);
-  result['type'] = type ?? 'Response';
-  return result;
-}''');
-    } else {
-      if (isResponse) {
-        gen.writeln('@override');
-      }
-      gen.writeln('Map<String, dynamic> toJson() {');
-      if (superName == null || superName == 'Response') {
-        // The base Response type doesn't have a toJson
-        gen.writeln('var json = <String, dynamic>{};');
-      } else {
-        gen.writeln('var json = super.toJson();');
-      }
-
-      // Only Response objects have a `type` field, as defined by protocol.
-      if (isResponse) {
-        // Overwrites "type" from the super class if we had one.
-        gen.writeln("json['type'] = '$rawName';");
-      }
-
-      var requiredFields = fields.where((f) => !f.optional);
-      if (requiredFields.isNotEmpty) {
-        gen.writeln('json.addAll({');
-        requiredFields.forEach((TypeField field) {
-          gen.write("'${field.name}': ");
-          generateSerializedFieldAccess(field, gen);
-          gen.writeln(',');
-        });
-        gen.writeln('});');
-      }
-
-      var optionalFields = fields.where((f) => f.optional);
-      optionalFields.forEach((TypeField field) {
-        gen.write("_setIfNotNull(json, '${field.name}', ");
-        generateSerializedFieldAccess(field, gen);
-        gen.writeln(');');
-      });
-      gen.writeln('return json;');
-      gen.writeln('}');
-      gen.writeln();
-    }
 
     // equals and hashCode
     if (supportsIdentity) {
@@ -1431,31 +1115,6 @@ Map<String, dynamic> toJson() {
     }
 
     gen.writeln('}');
-  }
-
-  // Writes the code to retrieve the serialized value of a field.
-  void generateSerializedFieldAccess(TypeField field, DartGenerator gen) {
-    var nullAware = field.optional ? '?' : '';
-    if (field.type.isSimple || field.type.isEnum) {
-      gen.write('${field.generatableName}');
-      if (field.defaultValue != null) {
-        gen.write(' ?? ${field.defaultValue}');
-      }
-    } else if (name == 'Event' && field.name == 'extensionData') {
-      // Special case `Event.extensionData`.
-      gen.writeln('extensionData$nullAware.data');
-    } else if (field.type.isArray) {
-      gen.write('${field.generatableName}$nullAware.map((f) => f');
-      // Special case `tokenPosTable` which is a List<List<int>>.
-      if (field.name == 'tokenPosTable') {
-        gen.write('$nullAware.toList()');
-      } else if (!field.type.types.first.isListTypeSimple) {
-        gen.write('$nullAware.toJson()');
-      }
-      gen.write(')$nullAware.toList()');
-    } else {
-      gen.write('${field.generatableName}$nullAware.toJson()');
-    }
   }
 
   void generateAssert(DartGenerator gen) {

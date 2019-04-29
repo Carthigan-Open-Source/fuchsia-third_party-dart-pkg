@@ -16,7 +16,7 @@ void _writeToCodedBufferWriter(_FieldSet fs, CodedBufferWriter out) {
   }
 
   if (fs._hasExtensions) {
-    for (var tagNumber in _sorted(fs._extensions._tagNumbers)) {
+    for (var tagNumber in sorted(fs._extensions._tagNumbers)) {
       var fi = fs._extensions._getInfoOrNull(tagNumber);
       out.writeField(tagNumber, fi.type, fs._extensions._getFieldOrNull(fi));
     }
@@ -72,7 +72,7 @@ void _mergeFromCodedBufferReader(
         var value = fs._meta._decodeEnum(tagNumber, registry, rawValue);
         if (value == null) {
           var unknown = fs._ensureUnknownFields();
-          unknown.mergeVarintField(tagNumber, Int64(rawValue));
+          unknown.mergeVarintField(tagNumber, new Int64(rawValue));
         } else {
           fs._setFieldUnchecked(fi, value);
         }
@@ -209,7 +209,7 @@ void _readPackableToListEnum(_FieldSet fs, CodedBufferReader input,
     var value = fs._meta._decodeEnum(tagNumber, registry, rawValue);
     if (value == null) {
       var unknown = fs._ensureUnknownFields();
-      unknown.mergeVarintField(tagNumber, Int64(rawValue));
+      unknown.mergeVarintField(tagNumber, new Int64(rawValue));
     } else {
       list.add(value);
     }

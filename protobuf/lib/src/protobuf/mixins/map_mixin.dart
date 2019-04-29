@@ -31,7 +31,7 @@ abstract class PbMapMixin {
   operator []=(key, val) {
     var tag = getTagNumber(key as String);
     if (tag == null) {
-      throw ArgumentError(
+      throw new ArgumentError(
           "field '${key}' not found in ${info_.qualifiedMessageName}");
     }
     setField(tag, val);
@@ -44,7 +44,7 @@ abstract class PbMapMixin {
   int get length => info_.byName.length;
 
   remove(key) {
-    throw UnsupportedError(
+    throw new UnsupportedError(
         "remove() not supported by ${info_.qualifiedMessageName}");
   }
 }

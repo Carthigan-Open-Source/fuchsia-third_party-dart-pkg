@@ -91,15 +91,6 @@ class BuiltValue {
   /// is fully generated.
   final bool comparableBuilders;
 
-  /// Whether to generate an `onSet` field in the builder.
-  ///
-  /// Defaults to `false`.
-  ///
-  /// If generated the `onSet` field will have type `void Function()`, and will
-  /// be called after any setter is called. Assign your own function to
-  /// `onSet` to respond to changes to the builder.
-  final bool generateBuilderOnSetField;
-
   /// The wire name when the class is serialized. Defaults to `null` which
   /// indicates that the name is to be taken from the literal class name.
   final String wireName;
@@ -109,7 +100,6 @@ class BuiltValue {
       this.nestedBuilders = true,
       this.autoCreateNestedBuilders = true,
       this.comparableBuilders = false,
-      this.generateBuilderOnSetField = false,
       this.wireName});
 }
 
@@ -149,13 +139,7 @@ class BuiltValueSerializer {
   /// to `false`.
   final bool custom;
 
-  /// Whether the generated serializer should output `null`s.
-  ///
-  /// By default this is `false` and nulls are omitted from the output.
-  final bool serializeNulls;
-
-  const BuiltValueSerializer(
-      {this.custom = false, this.serializeNulls = false});
+  const BuiltValueSerializer({this.custom = false});
 }
 
 /// Memoized annotation for Built Value getters.
@@ -181,16 +165,7 @@ class BuiltValueEnumConst {
   /// indicates the name is to be taken from the literal field name.
   final String wireName;
 
-  /// Marks a value that is used as a fallback when an unrecognized value
-  /// is encountered.
-  ///
-  /// Defaults to `false`. At most one fallback is allowed per `EnumClass`.
-  ///
-  /// Applies to the `valueOf` method and to deserialization; both will use
-  /// the fallback, if available, rather than throwing an exception.
-  final bool fallback;
-
-  const BuiltValueEnumConst({this.wireName, this.fallback = false});
+  const BuiltValueEnumConst({this.wireName});
 }
 
 /// Enum Class base class.
@@ -225,7 +200,7 @@ int $jf(int hash) {
 }
 
 /// Function that returns a [BuiltValueToStringHelper].
-typedef BuiltValueToStringHelperProvider = BuiltValueToStringHelper Function(
+typedef BuiltValueToStringHelper BuiltValueToStringHelperProvider(
     String className);
 
 /// Function used by generated code to get a [BuiltValueToStringHelper].
@@ -233,7 +208,7 @@ typedef BuiltValueToStringHelperProvider = BuiltValueToStringHelper Function(
 /// are [IndentingBuiltValueToStringHelper], which is the default, and
 /// [FlatBuiltValueToStringHelper].
 BuiltValueToStringHelperProvider newBuiltValueToStringHelper =
-    (String className) => IndentingBuiltValueToStringHelper(className);
+    (String className) => new IndentingBuiltValueToStringHelper(className);
 
 /// Interface for built_value toString() output helpers.
 ///
@@ -251,7 +226,7 @@ abstract class BuiltValueToStringHelper {
 
 /// A [BuiltValueToStringHelper] that produces multi-line indented output.
 class IndentingBuiltValueToStringHelper implements BuiltValueToStringHelper {
-  StringBuffer _result = StringBuffer();
+  StringBuffer _result = new StringBuffer();
 
   IndentingBuiltValueToStringHelper(String className) {
     _result..write(className)..write(' {\n');
@@ -274,7 +249,7 @@ class IndentingBuiltValueToStringHelper implements BuiltValueToStringHelper {
   String toString() {
     _indentingBuiltValueToStringHelperIndent -= 2;
     _result..write(' ' * _indentingBuiltValueToStringHelperIndent)..write('}');
-    var stringResult = _result.toString();
+    final stringResult = _result.toString();
     _result = null;
     return stringResult;
   }
@@ -284,7 +259,7 @@ int _indentingBuiltValueToStringHelperIndent = 0;
 
 /// A [BuiltValueToStringHelper] that produces single line output.
 class FlatBuiltValueToStringHelper implements BuiltValueToStringHelper {
-  StringBuffer _result = StringBuffer();
+  StringBuffer _result = new StringBuffer();
   bool _previousField = false;
 
   FlatBuiltValueToStringHelper(String className) {
@@ -303,7 +278,7 @@ class FlatBuiltValueToStringHelper implements BuiltValueToStringHelper {
   @override
   String toString() {
     _result..write('}');
-    var stringResult = _result.toString();
+    final stringResult = _result.toString();
     _result = null;
     return stringResult;
   }

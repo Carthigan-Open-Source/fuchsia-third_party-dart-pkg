@@ -24,12 +24,13 @@ final _newlineRegExp = new RegExp(r"\r\n|\r|\n");
 ///     var uri = Uri.parse("http://pub.dartlang.org/packages/create");
 ///     var request = new http.MultipartRequest("POST", uri);
 ///     request.fields['user'] = 'nweiz@google.com';
-///     request.files.add(new http.MultipartFile.fromPath(
+///     request.files.add(new http.MultipartFile.fromFile(
 ///         'package',
-///         'build/package.tar.gz',
+///         new File('build/package.tar.gz'),
 ///         contentType: new MediaType('application', 'x-tar'));
-///     var response = await request.send();
-///     if (response.statusCode == 200) print('Uploaded!');
+///     request.send().then((response) {
+///       if (response.statusCode == 200) print("Uploaded!");
+///     });
 class MultipartRequest extends BaseRequest {
   /// The total length of the multipart boundaries used when building the
   /// request body. According to http://tools.ietf.org/html/rfc1341.html, this
@@ -79,7 +80,7 @@ class MultipartRequest extends BaseRequest {
     return length + "--".length + _BOUNDARY_LENGTH + "--\r\n".length;
   }
 
-  set contentLength(int value) {
+  void set contentLength(int value) {
     throw new UnsupportedError("Cannot set the contentLength property of "
         "multipart requests.");
   }

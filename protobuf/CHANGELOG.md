@@ -1,31 +1,3 @@
-## 0.13.11
-
-* Save memory by only initializing `_FieldSet.oneofCases` if the message contains oneofs.
-
-## 0.13.10
-
-* Fix recursive merging of repeated elements.
-
-## 0.13.9
-
-* Move 'eventPlugin' callback when setting a field in order to notify observers about field updates in the correct order.
-
-## 0.13.8
-
-* Fix JSON serialization of unsigned 64-bit fields.
-
-## 0.13.7
-
-* Override `operator ==` and `hashCode` in `PbMap` so that two `PbMap`s are equal if they have equal key/value pairs.
-
-## 0.13.6
-
-* Fixed equality check between messages with and without extensions.
-
-## 0.13.5
-
-* Add new method `addAll` on ExtensionRegistry for more conveniently adding multiple extensions at once.
-
 ## 0.13.4
 
 * Add new method `pc` on BuilderInfo for adding repeated composite fields and remove redundant type check on items added
