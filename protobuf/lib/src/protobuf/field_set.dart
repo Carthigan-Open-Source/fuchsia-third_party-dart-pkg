@@ -9,10 +9,10 @@ typedef void FrozenMessageErrorHandler(String messageName, [String methodName]);
 void defaultFrozenMessageModificationHandler(String messageName,
     [String methodName]) {
   if (methodName != null) {
-    throw new UnsupportedError(
+    throw UnsupportedError(
         "Attempted to call $methodName on a read-only message ($messageName)");
   }
-  throw new UnsupportedError(
+  throw UnsupportedError(
       "Attempted to change a read-only message ($messageName)");
 }
 
@@ -50,20 +50,21 @@ class _FieldSet {
 
   // Maps a oneof decl index to the tag number which is currently set. If the
   // index is not present, the oneof field is unset.
-  final Map<int, int> oneofCases = <int, int>{};
+  final Map<int, int> _oneofCases;
 
   _FieldSet(this._message, BuilderInfo meta, this._eventPlugin)
       : this._meta = meta,
-        _values = _makeValueList(meta.byIndex.length);
+        _values = _makeValueList(meta.byIndex.length),
+        _oneofCases = meta.oneofs.isEmpty ? null : <int, int>{};
 
   static _makeValueList(int length) {
     if (length == 0) return _zeroList;
-    return new List(length);
+    return List(length);
   }
 
   // Use a fixed length list and not a constant list to ensure that _values
   // always has the same implementation type.
-  static List _zeroList = new List(0);
+  static List _zeroList = List(0);
 
   // Metadata about multiple fields
 
@@ -83,14 +84,14 @@ class _FieldSet {
   bool get _hasUnknownFields => _unknownFields != null;
 
   _ExtensionFieldSet _ensureExtensions() {
-    if (!_hasExtensions) _extensions = new _ExtensionFieldSet(this);
+    if (!_hasExtensions) _extensions = _ExtensionFieldSet(this);
     return _extensions;
   }
 
   UnknownFieldSet _ensureUnknownFields() {
     if (_unknownFields == null) {
       if (_isReadOnly) return UnknownFieldSet.emptyUnknownFieldSet;
-      _unknownFields = new UnknownFieldSet();
+      _unknownFields = UnknownFieldSet();
     }
     return _unknownFields;
   }
@@ -108,7 +109,7 @@ class _FieldSet {
   FieldInfo _ensureInfo(int tagNumber) {
     var fi = _getFieldInfoOrNull(tagNumber);
     if (fi != null) return fi;
-    throw new ArgumentError("tag $tagNumber not defined in $_messageName");
+    throw ArgumentError("tag $tagNumber not defined in $_messageName");
   }
 
   /// Returns the FieldInfo for a regular or extension field.
@@ -176,7 +177,7 @@ class _FieldSet {
         return _extensions._getFieldOrDefault(fi);
       }
     }
-    throw new ArgumentError("tag $tagNumber not defined in $_messageName");
+    throw ArgumentError("tag $tagNumber not defined in $_messageName");
   }
 
   _getDefault(FieldInfo fi) {
@@ -193,7 +194,7 @@ class _FieldSet {
 
   List<T> _getDefaultList<T>(FieldInfo<T> fi) {
     assert(fi.isRepeated);
-    if (_isReadOnly) return new List.unmodifiable(const []);
+    if (_isReadOnly) return List.unmodifiable(const []);
 
     // TODO(skybrian) we could avoid this by generating another
     // method for repeated fields:
@@ -246,11 +247,11 @@ class _FieldSet {
       _values[fi.index] = null;
 
       if (_meta.oneofs.containsKey(fi.tagNumber)) {
-        oneofCases.remove(_meta.oneofs[fi.tagNumber]);
+        _oneofCases.remove(_meta.oneofs[fi.tagNumber]);
       }
 
       int oneofIndex = _meta.oneofs[fi.tagNumber];
-      if (oneofIndex != null) oneofCases[oneofIndex] = 0;
+      if (oneofIndex != null) _oneofCases[oneofIndex] = 0;
       return;
     }
 
@@ -271,19 +272,19 @@ class _FieldSet {
   /// Works for both extended and non-extended fields.
   /// Suitable for public API.
   void _setField(int tagNumber, value) {
-    if (value == null) throw new ArgumentError('value is null');
+    if (value == null) throw ArgumentError('value is null');
 
     var fi = _nonExtensionInfo(tagNumber);
     if (fi == null) {
       if (!_hasExtensions) {
-        throw new ArgumentError("tag $tagNumber not defined in $_messageName");
+        throw ArgumentError("tag $tagNumber not defined in $_messageName");
       }
       _extensions._setField(tagNumber, value);
       return;
     }
 
     if (fi.isRepeated) {
-      throw new ArgumentError(_setFieldFailedMessage(
+      throw ArgumentError(_setFieldFailedMessage(
           fi, value, 'repeating field (use get + .add())'));
     }
     _validateField(fi, value);
@@ -341,14 +342,19 @@ class _FieldSet {
 
   /// Sets a non-extended field and fires events.
   void _setNonExtensionFieldUnchecked(FieldInfo fi, value) {
-    if (_hasObservers) {
-      _eventPlugin.beforeSetField(fi, value);
-    }
     int tag = fi.tagNumber;
     int oneofIndex = _meta.oneofs[tag];
     if (oneofIndex != null) {
-      _clearField(oneofCases[oneofIndex]);
-      oneofCases[oneofIndex] = tag;
+      _clearField(_oneofCases[oneofIndex]);
+      _oneofCases[oneofIndex] = tag;
+    }
+
+    // It is important that the callback to the observers is not moved to the
+    // beginning of this method but happens just before the value is set.
+    // Otherwise the observers will be notified about 'clearField' and
+    // 'setField' events in an incorrect order.
+    if (_hasObservers) {
+      _eventPlugin.beforeSetField(fi, value);
     }
     _values[fi.index] = value;
   }
@@ -432,8 +438,8 @@ class _FieldSet {
     int oneofIndex = _meta.oneofs[tag];
 
     if (oneofIndex != null) {
-      _clearField(oneofCases[oneofIndex]);
-      oneofCases[oneofIndex] = tag;
+      _clearField(_oneofCases[oneofIndex]);
+      _oneofCases[oneofIndex] = tag;
     }
     _values[index] = value;
   }
@@ -523,51 +529,48 @@ class _FieldSet {
   /// The hash may change when any field changes (recursively).
   /// Therefore, protobufs used as map keys shouldn't be changed.
   int get _hashCode {
-    int hash;
-
-    void hashEnumList(PbListBase enums) {
-      for (ProtobufEnum enm in enums) {
-        hash = 0x1fffffff & ((31 * hash) + enm.value);
-      }
-    }
-
     // Hashes the value of one field (recursively).
-    void hashField(FieldInfo fi, value) {
+    int hashField(int hash, FieldInfo fi, value) {
       if (value is List && value.isEmpty) {
-        return; // It's either repeated or an empty byte array.
+        return hash; // It's either repeated or an empty byte array.
       }
-      hash = 0x1fffffff & ((37 * hash) + fi.tagNumber);
+
+      hash = _HashUtils._combine(hash, fi.tagNumber);
       if (!_isEnum(fi.type)) {
-        hash = 0x1fffffff & ((53 * hash) + value.hashCode);
+        hash = _HashUtils._combine(hash, value.hashCode);
       } else if (fi.isRepeated) {
-        hashEnumList(value);
+        hash = _HashUtils._hashObjects(value.map((enm) => enm.value));
       } else {
         ProtobufEnum enm = value;
-        hash = 0x1fffffff & ((53 * hash) + enm.value);
+        hash = _HashUtils._combine(hash, enm.value);
       }
+
+      return hash;
     }
 
-    void hashEachField() {
-      for (var fi in _infosSortedByTag) {
-        var v = _values[fi.index];
-        if (v != null) hashField(fi, v);
-      }
-      if (!_hasExtensions) return;
-      for (int tagNumber in sorted(_extensions._tagNumbers)) {
+    int hashEachField(int hash) {
+      //non-extension fields
+      hash = _infosSortedByTag.where((fi) => _values[fi.index] != null).fold(
+          hash, (int h, FieldInfo fi) => hashField(h, fi, _values[fi.index]));
+
+      if (!_hasExtensions) return hash;
+
+      hash =
+          _sorted(_extensions._tagNumbers).fold(hash, (int h, int tagNumber) {
         var fi = _extensions._getInfoOrNull(tagNumber);
-        hashField(fi, _extensions._getFieldOrNull(fi));
-      }
+        return hashField(h, fi, _extensions._getFieldOrNull(fi));
+      });
+
+      return hash;
     }
 
-    // Generate hash.
-    hash = 41;
     // Hash with descriptor.
-    hash = 0x1fffffff & ((19 * hash) + _meta.hashCode);
+    int hash = _HashUtils._combine(0, _meta.hashCode);
     // Hash with fields.
-    hashEachField();
+    hash = hashEachField(hash);
     // Hash with unknown fields.
     if (_hasUnknownFields) {
-      hash = 0x1fffffff & ((29 * hash) + _unknownFields.hashCode);
+      hash = _HashUtils._combine(hash, _unknownFields.hashCode);
     }
     return hash;
   }
@@ -617,7 +620,7 @@ class _FieldSet {
     if (_hasUnknownFields) {
       out.write(_unknownFields.toString());
     } else {
-      out.write(new UnknownFieldSet().toString());
+      out.write(UnknownFieldSet().toString());
     }
   }
 
@@ -698,8 +701,11 @@ class _FieldSet {
           ? _ensureExtensions()._getFieldOrNull(fi)
           : _values[fi.index];
 
-      fieldValue = currentFi == null ? _cloneMessage(fieldValue) : currentFi
-        ..mergeFromMessage(fieldValue);
+      if (currentFi == null) {
+        fieldValue = _cloneMessage(fieldValue);
+      } else {
+        fieldValue = currentFi..mergeFromMessage(fieldValue);
+      }
     }
 
     if (isExtension) {
@@ -724,7 +730,7 @@ class _FieldSet {
     _ensureWritable();
     var message = _getFieldError(fi.type, newValue);
     if (message != null) {
-      throw new ArgumentError(_setFieldFailedMessage(fi, newValue, message));
+      throw ArgumentError(_setFieldFailedMessage(fi, newValue, message));
     }
   }
 

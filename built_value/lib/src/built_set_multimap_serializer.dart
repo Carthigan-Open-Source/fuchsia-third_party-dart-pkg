@@ -9,26 +9,26 @@ class BuiltSetMultimapSerializer
     implements StructuredSerializer<BuiltSetMultimap> {
   final bool structured = true;
   @override
-  final Iterable<Type> types = new BuiltSet<Type>([BuiltSetMultimap]);
+  final Iterable<Type> types = BuiltSet<Type>([BuiltSetMultimap]);
   @override
   final String wireName = 'setMultimap';
 
   @override
   Iterable serialize(Serializers serializers, BuiltSetMultimap builtSetMultimap,
       {FullType specifiedType = FullType.unspecified}) {
-    final isUnderspecified =
+    var isUnderspecified =
         specifiedType.isUnspecified || specifiedType.parameters.isEmpty;
     if (!isUnderspecified) serializers.expectBuilder(specifiedType);
 
-    final keyType = specifiedType.parameters.isEmpty
+    var keyType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[0];
-    final valueType = specifiedType.parameters.isEmpty
+    var valueType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[1];
 
-    final result = <Object>[];
-    for (final key in builtSetMultimap.keys) {
+    var result = <Object>[];
+    for (var key in builtSetMultimap.keys) {
       result.add(serializers.serialize(key, specifiedType: keyType));
       result.add(builtSetMultimap[key]
           .map(
@@ -41,22 +41,22 @@ class BuiltSetMultimapSerializer
   @override
   BuiltSetMultimap deserialize(Serializers serializers, Iterable serialized,
       {FullType specifiedType = FullType.unspecified}) {
-    final isUnderspecified =
+    var isUnderspecified =
         specifiedType.isUnspecified || specifiedType.parameters.isEmpty;
 
-    final keyType = specifiedType.parameters.isEmpty
+    var keyType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[0];
-    final valueType = specifiedType.parameters.isEmpty
+    var valueType = specifiedType.parameters.isEmpty
         ? FullType.unspecified
         : specifiedType.parameters[1];
 
-    final SetMultimapBuilder result = isUnderspecified
-        ? new SetMultimapBuilder<Object, Object>()
+    SetMultimapBuilder result = isUnderspecified
+        ? SetMultimapBuilder<Object, Object>()
         : serializers.newBuilder(specifiedType) as SetMultimapBuilder;
 
     if (serialized.length % 2 == 1) {
-      throw new ArgumentError('odd length');
+      throw ArgumentError('odd length');
     }
 
     for (int i = 0; i != serialized.length; i += 2) {
@@ -64,7 +64,7 @@ class BuiltSetMultimapSerializer
           specifiedType: keyType);
       final values = serialized.elementAt(i + 1).map(
           (value) => serializers.deserialize(value, specifiedType: valueType));
-      for (final value in values) {
+      for (var value in values) {
         result.add(key, value);
       }
     }

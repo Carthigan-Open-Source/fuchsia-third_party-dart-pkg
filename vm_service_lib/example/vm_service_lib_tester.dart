@@ -5,10 +5,12 @@
 library service_tester;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as path;
+import 'package:test/test.dart';
 import 'package:vm_service_lib/vm_service_lib.dart';
 import 'package:vm_service_lib/vm_service_lib_io.dart';
 
@@ -17,64 +19,131 @@ final int port = 7575;
 
 VmService serviceClient;
 
-void main(List<String> args) async {
-  String sdk = path.dirname(path.dirname(Platform.resolvedExecutable));
+void main() {
+  Process process;
 
-  print('Using sdk at ${sdk}.');
+  tearDown(() {
+    process?.kill();
+  });
 
-  // pause_isolates_on_start, pause_isolates_on_exit
-  Process process = await Process.start('${sdk}/bin/dart', [
-    '--pause_isolates_on_start',
-    '--enable-vm-service=${port}',
-    'example/sample_main.dart'
-  ]);
+  test('integration', () async {
+    String sdk = path.dirname(path.dirname(Platform.resolvedExecutable));
 
-  print('dart process started');
+    print('Using sdk at ${sdk}.');
 
-  // ignore: unawaited_futures
-  process.exitCode.then((code) => print('vm exited: ${code}'));
-  // ignore: strong_mode_down_cast_composite
-  process.stdout.transform(utf8.decoder).listen(print);
-  // ignore: strong_mode_down_cast_composite
-  process.stderr.transform(utf8.decoder).listen(print);
+    // pause_isolates_on_start, pause_isolates_on_exit
+    process = await Process.start('${sdk}/bin/dart', [
+      '--pause_isolates_on_start',
+      '--enable-vm-service=${port}',
+      '--disable-service-auth-codes',
+      'example/sample_main.dart'
+    ]);
 
-  await new Future.delayed(new Duration(milliseconds: 500));
+    print('dart process started');
 
-  serviceClient = await vmServiceConnect(host, port, log: new StdoutLog());
+    // ignore: unawaited_futures
+    process.exitCode.then((code) => print('vm exited: ${code}'));
+    // ignore: strong_mode_down_cast_composite
+    process.stdout.transform(utf8.decoder).listen(print);
+    // ignore: strong_mode_down_cast_composite
+    process.stderr.transform(utf8.decoder).listen(print);
 
-  print('socket connected');
+    await new Future.delayed(new Duration(milliseconds: 500));
 
-  serviceClient.onSend.listen((str) => print('--> ${str}'));
-  serviceClient.onReceive.listen((str) => print('<-- ${str}'));
+    serviceClient = await vmServiceConnect(host, port, log: new StdoutLog());
 
-  serviceClient.onIsolateEvent.listen((e) => print('onIsolateEvent: ${e}'));
-  serviceClient.onDebugEvent.listen((e) => print('onDebugEvent: ${e}'));
-  serviceClient.onGCEvent.listen((e) => print('onGCEvent: ${e}'));
-  serviceClient.onStdoutEvent.listen((e) => print('onStdoutEvent: ${e}'));
-  serviceClient.onStderrEvent.listen((e) => print('onStderrEvent: ${e}'));
+    print('socket connected');
 
-  // ignore: unawaited_futures
-  serviceClient.streamListen('Isolate');
-  // ignore: unawaited_futures
-  serviceClient.streamListen('Debug');
-  // ignore: unawaited_futures
-  serviceClient.streamListen('Stdout');
+    serviceClient.onSend.listen((str) => print('--> ${str}'));
 
-  VM vm = await serviceClient.getVM();
-  print('hostCPU=${vm.hostCPU}');
-  print(await serviceClient.getVersion());
-  List<IsolateRef> isolates = await vm.isolates;
-  print(isolates);
+    // The next listener will bail out if you toggle this to false, which we need
+    // to do for some things like the custom service registration tests.
+    var checkResponseJsonCompatibility = true;
+    serviceClient.onReceive.listen((str) {
+      print('<-- ${str}');
 
-  await testServiceRegistration();
+      if (!checkResponseJsonCompatibility) return;
 
-  await testSourceReport(vm.isolates.first);
+      // For each received event, check that we can deserialize it and
+      // reserialize it back to the same exact representation (minus private
+      // fields).
+      var json = jsonDecode(str);
+      var originalJson = json['result'] as Map<String, dynamic>;
+      if (originalJson == null && json['method'] == 'streamNotify') {
+        originalJson = json['params']['event'];
+      }
+      expect(originalJson, isNotNull, reason: 'Unrecognized event type! $json');
 
-  IsolateRef isolateRef = isolates.first;
-  print(await serviceClient.resume(isolateRef.id));
+      // ignore: invalid_use_of_visible_for_testing_member
+      var instance = createServiceObject(originalJson);
+      expect(instance, isNotNull,
+          reason: 'failed to deserialize object $originalJson!');
 
-  serviceClient.dispose();
-  process.kill();
+      var reserializedJson = (instance as dynamic).toJson();
+
+      forEachNestedMap(originalJson, (obj) {
+        // Private fields that we don't reproduce
+        obj.removeWhere((k, v) => k.startsWith('_'));
+        // Extra fields that aren't specified and we don't reproduce
+        obj.remove('isExport');
+      });
+
+      forEachNestedMap(reserializedJson, (obj) {
+        // We provide explicit defaults for these, need to remove them.
+        obj.remove('valueAsStringIsTruncated');
+      });
+
+      expect(reserializedJson, equals(originalJson));
+    });
+
+    serviceClient.onIsolateEvent.listen((e) => print('onIsolateEvent: ${e}'));
+    serviceClient.onDebugEvent.listen((e) => print('onDebugEvent: ${e}'));
+    serviceClient.onGCEvent.listen((e) => print('onGCEvent: ${e}'));
+    serviceClient.onStdoutEvent.listen((e) => print('onStdoutEvent: ${e}'));
+    serviceClient.onStderrEvent.listen((e) => print('onStderrEvent: ${e}'));
+
+    // ignore: unawaited_futures
+    serviceClient.streamListen('Isolate');
+    // ignore: unawaited_futures
+    serviceClient.streamListen('Debug');
+    // ignore: unawaited_futures
+    serviceClient.streamListen('Stdout');
+
+    VM vm = await serviceClient.getVM();
+    print('hostCPU=${vm.hostCPU}');
+    print(await serviceClient.getVersion());
+    List<IsolateRef> isolates = await vm.isolates;
+    print(isolates);
+
+    // Disable the json reserialization checks since custom services are not
+    // supported.
+    checkResponseJsonCompatibility = false;
+    await testServiceRegistration();
+    checkResponseJsonCompatibility = true;
+
+    await testScriptParse(vm.isolates.first);
+    await testSourceReport(vm.isolates.first);
+
+    IsolateRef isolateRef = isolates.first;
+    print(await serviceClient.resume(isolateRef.id));
+
+    serviceClient.dispose();
+  });
+}
+
+// Deeply traverses a map and calls [cb] with each nested map and the
+// parent map.
+void forEachNestedMap(Map input, Function(Map) cb) {
+  var queue = Queue.from([input]);
+  while (queue.isNotEmpty) {
+    var next = queue.removeFirst();
+    if (next is Map) {
+      cb(next);
+      queue.addAll(next.values);
+    } else if (next is List) {
+      queue.addAll(next);
+    }
+  }
 }
 
 Future testServiceRegistration() async {
@@ -105,6 +174,21 @@ Future testServiceRegistration() async {
   });
   await otherClient.streamListen('_Service');
   await completer.future;
+}
+
+Future testScriptParse(IsolateRef isolateRef) async {
+  final Isolate isolate = await serviceClient.getIsolate(isolateRef.id);
+  final Library rootLibrary =
+      await serviceClient.getObject(isolateRef.id, isolate.rootLib.id);
+  final ScriptRef scriptRef = rootLibrary.scripts.first;
+
+  final Script script =
+      await serviceClient.getObject(isolateRef.id, scriptRef.id);
+  print(script);
+  print(script.uri);
+  print(script.library);
+  print(script.source.length);
+  print(script.tokenPosTable.length);
 }
 
 Future testSourceReport(IsolateRef isolateRef) async {

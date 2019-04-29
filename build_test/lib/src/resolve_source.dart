@@ -204,14 +204,12 @@ Future<T> _resolveAssets<T>(
   return resolveBuilder.onDone.future;
 }
 
-typedef FutureOr<T> _ResolverAction<T>(Resolver resolver);
-
 /// A [Builder] that is only used to retrieve a [Resolver] instance.
 ///
 /// It simulates what a user builder would do in order to resolve a primary
 /// input given a set of dependencies to also use. See `resolveSource`.
 class _ResolveSourceBuilder<T> implements Builder {
-  final _ResolverAction<T> _action;
+  final FutureOr<T> Function(Resolver) _action;
   final Future _tearDown;
   final AssetId _resolverFor;
 
@@ -220,7 +218,7 @@ class _ResolveSourceBuilder<T> implements Builder {
   _ResolveSourceBuilder(this._action, this._resolverFor, this._tearDown);
 
   @override
-  Future<Null> build(BuildStep buildStep) async {
+  Future<void> build(BuildStep buildStep) async {
     if (_resolverFor != buildStep.inputId) return;
     var result = await _action(buildStep.resolver);
     onDone.complete(result);

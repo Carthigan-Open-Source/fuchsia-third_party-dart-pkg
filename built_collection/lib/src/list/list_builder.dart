@@ -97,8 +97,19 @@ class ListBuilder<E> {
 
   /// As [List.addAll].
   void addAll(Iterable<E> iterable) {
-    _checkElements(iterable);
-    _safeList.addAll(iterable);
+    // Add directly to the underlying `List` then check elements there, for
+    // performance. Roll back the changes if validation fails.
+    var safeList = _safeList;
+    var lengthBefore = safeList.length;
+    safeList.addAll(iterable);
+    try {
+      for (var i = lengthBefore; i != safeList.length; ++i) {
+        _checkElement(safeList[i]);
+      }
+    } catch (_) {
+      safeList.removeRange(lengthBefore, safeList.length);
+      rethrow;
+    }
   }
 
   /// As [List.reversed], but updates the builder in place. Returns nothing.
@@ -130,12 +141,26 @@ class ListBuilder<E> {
 
   /// As [List.insertAll].
   void insertAll(int index, Iterable<E> iterable) {
-    _checkElements(iterable);
-    _safeList.insertAll(index, iterable);
+    // Add directly to the underlying `List` then check elements there, for
+    // performance. Roll back the changes if validation fails.
+    var safeList = _safeList;
+    var lengthBefore = safeList.length;
+    safeList.insertAll(index, iterable);
+    var insertedLength = safeList.length - lengthBefore;
+
+    try {
+      for (var i = index; i != index + insertedLength; ++i) {
+        _checkElement(safeList[i]);
+      }
+    } catch (_) {
+      safeList.removeRange(index, index + insertedLength);
+      rethrow;
+    }
   }
 
   /// As [List.setAll].
   void setAll(int index, Iterable<E> iterable) {
+    iterable = evaluateIterable(iterable);
     _checkElements(iterable);
     _safeList.setAll(index, iterable);
   }
@@ -168,6 +193,7 @@ class ListBuilder<E> {
 
   /// As [List.setRange].
   void setRange(int start, int end, Iterable<E> iterable, [int skipCount = 0]) {
+    iterable = evaluateIterable(iterable);
     _checkElements(iterable);
     _safeList.setRange(start, end, iterable, skipCount);
   }
@@ -185,6 +211,7 @@ class ListBuilder<E> {
 
   /// As [List.replaceRange].
   void replaceRange(int start, int end, Iterable<E> iterable) {
+    iterable = evaluateIterable(iterable);
     _checkElements(iterable);
     _safeList.replaceRange(start, end, iterable);
   }
@@ -193,7 +220,7 @@ class ListBuilder<E> {
 
   /// As [Iterable.map], but updates the builder in place. Returns nothing.
   void map(E f(E element)) {
-    final result = _list.map(f).toList(growable: true);
+    var result = _list.map(f).toList(growable: true);
     _checkElements(result);
     _setSafeList(result);
   }
@@ -205,7 +232,7 @@ class ListBuilder<E> {
 
   /// As [Iterable.expand], but updates the builder in place. Returns nothing.
   void expand(Iterable<E> f(E element)) {
-    final result = _list.expand(f).toList(growable: true);
+    var result = _list.expand(f).toList(growable: true);
     _checkElements(result);
     _setSafeList(result);
   }
@@ -268,11 +295,9 @@ class ListBuilder<E> {
     }
   }
 
-  void _checkElements(Iterable elements) {
-    for (final element in elements) {
-      if (element is! E) {
-        throw new ArgumentError('invalid element: $element');
-      }
+  void _checkElements(Iterable<E> elements) {
+    for (var element in elements) {
+      _checkElement(element);
     }
   }
 }
