@@ -206,7 +206,7 @@ abstract class BuiltList<E> implements Iterable<E>, BuiltIterable<E> {
   /// This allows efficient use of APIs that ask for a mutable collection
   /// but don't actually mutate it.
   @override
-  List<E> toList({bool growable: true}) =>
+  List<E> toList({bool growable = true}) =>
       new CopyOnWriteList<E>(_list, growable);
 
   @override
@@ -273,7 +273,7 @@ class _BuiltList<E> extends BuiltList<E> {
 
   _BuiltList.copyAndCheckTypes([Iterable iterable = const []])
       : super._(new List<E>.from(iterable, growable: false)) {
-    for (final element in _list) {
+    for (var element in _list) {
       if (element is! E) {
         throw new ArgumentError('iterable contained invalid element: $element');
       }
@@ -282,7 +282,7 @@ class _BuiltList<E> extends BuiltList<E> {
 
   _BuiltList.copyAndCheckForNull(Iterable<E> iterable)
       : super._(new List<E>.from(iterable, growable: false)) {
-    for (final element in _list) {
+    for (var element in _list) {
       if (identical(element, null)) {
         throw new ArgumentError('iterable contained invalid element: null');
       }

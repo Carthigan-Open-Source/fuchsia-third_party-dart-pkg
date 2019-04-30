@@ -1,5 +1,48 @@
 # Changelog
 
+## 3.15.1+1
+- rename `getVmWsUriFromObservatoryUri` to `convertToWebSocketUrl`
+- fix an assignment issue in `evaluate`
+
+## 3.15.1
+- Add `getVmWsUriFromObservatoryUri`, a helper function to convert observatory URIs
+  into the required WebSocket URI for connecting to the VM service.
+
+## 3.15.0
+- support service protocol version 3.15
+- fix an issue decoding null `Script.tokenPosTable` values
+
+## 3.14.3-dev.4
+- Add support for the `_Service` stream in the `VmServerConnection` directly.
+
+## 3.14.3-dev.3
+- Add support for automatically delegating service extension requests to the
+  client which registered them.
+  - This is only for services that are registered via the vm service protocol,
+    services registered through `dart:developer` should be handled by the
+    `VmServiceInterface` implementation (which should invoke the registered
+    callback directly).
+- Added a `ServiceExtensionRegistry` class, which tracks which clients have
+  registered which service extensions.
+- **breaking**: Renamed `VmServer` to `VmServerConnection`.
+  - One `VmServerConnection` should be created _per client_ connection to the
+    server. These should typically all share the same underlying
+    `VmServiceInterface` instance, as well as the same
+    `ServiceExtensionRegistry` instance.
+
+## 3.14.3-dev.2
+- Add `callServiceExtension` method to the `VmServiceInterface` class.
+  - The `VmServer` will delegate all requests whose methods start with `ext.` to
+    that implementation.
+
+## 3.14.3-dev.1
+- Add `VmServiceInterface` and `VmServer` classes, which can handle routing
+  jsonrpc2 requests to a `VmServiceInterface` instance, and serializing the
+  responses back.
+
+## 3.14.3-dev.0
+- Add `toJson` methods to all classes.
+
 ## 3.14.2
 - fix code generation for the `getSourceReport` call
 
