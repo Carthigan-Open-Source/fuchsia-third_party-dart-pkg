@@ -61,11 +61,6 @@ class SummaryBasedDartSdk implements DartSdk {
       SourceFactory factory = new SourceFactory(
           [new DartUriResolver(this)], null, resourceProvider);
       _analysisContext.sourceFactory = factory;
-      SummaryDataStore dataStore =
-          new SummaryDataStore([], resourceProvider: resourceProvider);
-      dataStore.addBundle(null, _bundle);
-      _analysisContext.resultProvider =
-          new InputPackagesResultProvider(_analysisContext, dataStore);
     }
     return _analysisContext;
   }
@@ -271,6 +266,9 @@ class SummaryTypeProvider extends TypeProviderBase {
   }
 
   @override
+  DartType get neverType => BottomTypeImpl.instance;
+
+  @override
   DartObjectImpl get nullObject {
     if (_nullObject == null) {
       _nullObject = new DartObjectImpl(nullType, NullState.NULL_STATE);
@@ -346,9 +344,6 @@ class SummaryTypeProvider extends TypeProviderBase {
     _typeType ??= _getType(_coreLibrary, "Type");
     return _typeType;
   }
-
-  @override
-  DartType get undefinedType => UndefinedTypeImpl.instance;
 
   /**
    * Initialize the `dart:async` types provided by this type provider.
