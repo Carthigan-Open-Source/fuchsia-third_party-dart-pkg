@@ -13,6 +13,7 @@ export 'src/draw/draw_rect.dart';
 export 'src/draw/draw_string.dart';
 export 'src/draw/fill.dart';
 export 'src/draw/fill_rect.dart';
+export 'src/draw/fill_flood.dart';
 
 export 'src/effects/drop_shadow.dart';
 
@@ -138,6 +139,7 @@ export 'src/hdr/reinhard_tone_map.dart';
 export 'src/transform/bake_orientation.dart';
 export 'src/transform/copy_crop.dart';
 export 'src/transform/copy_into.dart';
+export 'src/transform/copy_rectify.dart';
 export 'src/transform/copy_resize.dart';
 export 'src/transform/copy_rotate.dart';
 export 'src/transform/flip.dart';
@@ -149,6 +151,7 @@ export 'src/util/interpolation.dart';
 export 'src/util/min_max.dart';
 export 'src/util/neural_quantizer.dart';
 export 'src/util/output_buffer.dart';
+export 'src/util/point.dart';
 export 'src/util/random.dart';
 
 export 'src/animation.dart';

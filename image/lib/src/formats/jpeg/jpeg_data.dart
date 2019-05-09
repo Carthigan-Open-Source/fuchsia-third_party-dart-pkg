@@ -18,15 +18,15 @@ class JpegData  {
   JpegAdobe adobe;
   JpegFrame frame;
   int resetInterval;
-  ExifData exif = new ExifData();
-  final List<Int16List> quantizationTables = new List(Jpeg.NUM_QUANT_TBLS);
+  ExifData exif = ExifData();
+  final List<Int16List> quantizationTables = List(Jpeg.NUM_QUANT_TBLS);
   final List<JpegFrame> frames = [];
   final List huffmanTablesAC = [];
   final List huffmanTablesDC = [];
-  final List<Map> components = [];
+  final List<_ComponentData> components = [];
 
   bool validate(List<int> bytes) {
-    input = new InputBuffer(bytes, bigEndian: true);
+    input = InputBuffer(bytes, bigEndian: true);
 
     int marker = _nextMarker();
     if (marker != Jpeg.M_SOI) {
@@ -58,14 +58,14 @@ class JpegData  {
   }
 
   JpegInfo readInfo(List<int> bytes) {
-    input = new InputBuffer(bytes, bigEndian: true);
+    input = InputBuffer(bytes, bigEndian: true);
 
     int marker = _nextMarker();
     if (marker != Jpeg.M_SOI) {
       return null;
     }
 
-    JpegInfo info = new JpegInfo();
+    JpegInfo info = JpegInfo();
 
     bool hasSOF = false;
     bool hasSOS = false;
@@ -102,7 +102,7 @@ class JpegData  {
   }
 
   void read(List<int> bytes) {
-    input = new InputBuffer(bytes, bigEndian: true);
+    input = InputBuffer(bytes, bigEndian: true);
 
     _read();
 
@@ -116,11 +116,9 @@ class JpegData  {
 
     for (int i = 0; i < frame.componentsOrder.length; ++i) {
       JpegComponent component = frame.components[frame.componentsOrder[i]];
-      components.add({
-        'scaleX': component.h / frame.maxH,
-        'scaleY': component.v / frame.maxV,
-        'lines': _buildComponentData(frame, component)
-      });
+      components.add(_ComponentData(component.hSamples, frame.maxHSamples,
+                                    component.vSamples, frame.maxVSamples,
+                                    _buildComponentData(frame, component)));
     }
   }
 
@@ -131,10 +129,10 @@ class JpegData  {
   Uint8List getData(int width, int height) {
     num scaleX = 1;
     num scaleY = 1;
-    Map component1;
-    Map component2;
-    Map component3;
-    Map component4;
+    _ComponentData component1;
+    _ComponentData component2;
+    _ComponentData component3;
+    _ComponentData component4;
     Uint8List component1Line;
     Uint8List component2Line;
     Uint8List component3Line;
@@ -143,18 +141,20 @@ class JpegData  {
     int Y, Cb, Cr, K, C, M, Ye, R, G, B;
     bool colorTransform = false;
     int dataLength = width * height * components.length;
-    Uint8List data = new Uint8List(dataLength);
+    Uint8List data = Uint8List(dataLength);
 
     switch (components.length) {
       case 1:
         component1 = components[0];
-        var lines = component1['lines'];
-        var sy = component1['scaleY'];
-        var sx =  component1['scaleX'];
+        var lines = component1.lines;
+        int hShift1 = component1.hScaleShift;
+        int vShift1 = component1.vScaleShift;
         for (int y = 0; y < height; y++) {
-          component1Line = lines[(y * sy * scaleY).toInt()];
+          int y1 = y >> vShift1;
+          component1Line = lines[y1];
           for (int x = 0; x < width; x++) {
-            Y = component1Line[(x *sx * scaleX).toInt()];
+            int x1 = x >> hShift1;
+            Y = component1Line[x1];
             data[offset++] = Y;
           }
         }
@@ -163,13 +163,25 @@ class JpegData  {
         // PDF might compress two component data in custom color-space
         component1 = components[0];
         component2 = components[1];
+        int hShift1 = component1.hScaleShift;
+        int vShift1 = component1.vScaleShift;
+        int hShift2 = component2.hScaleShift;
+        int vShift2 = component2.vScaleShift;
+
         for (int y = 0; y < height; y++) {
-          component1Line = component1['lines'][(y * component1['scaleY'] * scaleY)];
-          component2Line = component2['lines'][(y * component2['scaleY'] * scaleY)];
+          int y1 = y >> vShift1;
+          int y2 = y >> vShift2;
+          component1Line = component1.lines[y1];
+          component2Line = component2.lines[y2];
+
           for (int x = 0; x < width; x++) {
-            Y = component1Line[(x * component1['scaleX'] * scaleX).toInt()];
+            int x1 = x >> hShift1;
+            int x2 = x >> hShift2;
+
+            Y = component1Line[x1];
             data[offset++] = Y;
-            Y = component2Line[(x * component2['scaleX'] * scaleX).toInt()];
+
+            Y = component2Line[x2];
             data[offset++] = Y;
           }
         }
@@ -182,31 +194,39 @@ class JpegData  {
         component2 = components[1];
         component3 = components[2];
 
-        double sy1 = (component1['scaleY'] * scaleY).toDouble();
-        double sy2 = (component2['scaleY'] * scaleY).toDouble();
-        double sy3 = (component3['scaleY'] * scaleY).toDouble();
-        double sx1 = (component1['scaleX'] * scaleX).toDouble();
-        double sx2 = (component2['scaleX'] * scaleX).toDouble();
-        double sx3 = (component3['scaleX'] * scaleX).toDouble();
+        var lines1 = component1.lines;
+        var lines2 = component2.lines;
+        var lines3 = component3.lines;
 
-        List<Uint8List> lines1 = component1['lines'];
-        List<Uint8List> lines2 = component2['lines'];
-        List<Uint8List> lines3 = component3['lines'];
+        int hShift1 = component1.hScaleShift;
+        int vShift1 = component1.vScaleShift;
+        int hShift2 = component2.hScaleShift;
+        int vShift2 = component2.vScaleShift;
+        int hShift3 = component3.hScaleShift;
+        int vShift3 = component3.vScaleShift;
 
         for (int y = 0; y < height; y++) {
-          component1Line = lines1[(y * sy1).toInt()];
-          component2Line = lines2[(y * sy2).toInt()];
-          component3Line = lines3[(y * sy3).toInt()];
+          int y1 = y >> vShift1;
+          int y2 = y >> vShift2;
+          int y3 = y >> vShift3;
+
+          component1Line = lines1[y1];
+          component2Line = lines2[y2];
+          component3Line = lines3[y3];
 
           for (int x = 0; x < width; x++) {
+            int x1 = x >> hShift1;
+            int x2 = x >> hShift2;
+            int x3 = x >> hShift3;
+
             if (!colorTransform) {
-              data[offset++] = component1Line[(x * sx1).toInt()];
-              data[offset++] = component2Line[(x * sx2).toInt()];
-              data[offset++] = component3Line[(x * sx3).toInt()];
+              data[offset++] = component1Line[x1];
+              data[offset++] = component2Line[x2];
+              data[offset++] = component3Line[x3];
             } else {
-              Y =  component1Line[(x * sx1).toInt()] << 8;
-              Cb = component2Line[(x * sx2).toInt()] - 128;
-              Cr = component3Line[(x * sx3).toInt()] - 128;
+              Y = component1Line[x1] << 8;
+              Cb = component2Line[x2] - 128;
+              Cr = component3Line[x3] - 128;
 
               R = shiftR((Y + 359 * Cr + 128), 8);
               G = shiftR((Y - 88 * Cb - 183 * Cr + 128), 8);
@@ -235,36 +255,44 @@ class JpegData  {
         component3 = components[2];
         component4 = components[3];
 
-        var sx1 = component1['scaleX'] * scaleX;
-        var sx2 = component2['scaleX'] * scaleX;
-        var sx3 = component3['scaleX'] * scaleX;
-        var sx4 = component4['scaleX'] * scaleX;
-        var sy1 = component1['scaleY'] * scaleY;
-        var sy2 = component2['scaleY'] * scaleY;
-        var sy3 = component3['scaleY'] * scaleY;
-        var sy4 = component4['scaleY'] * scaleY;
+        var lines1 = component1.lines;
+        var lines2 = component2.lines;
+        var lines3 = component3.lines;
+        var lines4 = component4.lines;
 
-        var lines1 = component1['lines'];
-        var lines2 = component2['lines'];
-        var lines3 = component3['lines'];
-        var lines4 = component4['lines'];
+        int hShift1 = component1.hScaleShift;
+        int vShift1 = component1.vScaleShift;
+        int hShift2 = component2.hScaleShift;
+        int vShift2 = component2.vScaleShift;
+        int hShift3 = component3.hScaleShift;
+        int vShift3 = component3.vScaleShift;
+        int hShift4 = component4.hScaleShift;
+        int vShift4 = component4.vScaleShift;
 
         for (int y = 0; y < height; y++) {
-          component1Line = lines1[(y * sy1).toInt()];
-          component2Line = lines2[(y * sy2).toInt()];
-          component3Line = lines3[(y * sy3).toInt()];
-          component4Line = lines4[(y * sy4).toInt()];
+          int y1 = y >> vShift1;
+          int y2 = y >> vShift2;
+          int y3 = y >> vShift3;
+          int y4 = y >> vShift4;
+          component1Line = lines1[y1];
+          component2Line = lines2[y2];
+          component3Line = lines3[y3];
+          component4Line = lines4[y4];
           for (int x = 0; x < width; x++) {
+            int x1 = x >> hShift1;
+            int x2 = x >> hShift2;
+            int x3 = x >> hShift3;
+            int x4 = x >> hShift4;
             if (!colorTransform) {
-              C = component1Line[(x * sx1).toInt()];
-              M = component2Line[(x * sx2).toInt()];
-              Ye = component3Line[(x * sx3).toInt()];
-              K = component4Line[(x * sx4).toInt()];
+              C = component1Line[x1];
+              M = component2Line[x2];
+              Ye = component3Line[x3];
+              K = component4Line[x4];
             } else {
-              Y = component1Line[(x * sx1).toInt()];
-              Cb = component2Line[(x * sx2).toInt()];
-              Cr = component3Line[(x * sx3).toInt()];
-              K = component4Line[(x * sx4).toInt()];
+              Y = component1Line[x1];
+              Cb = component2Line[x2];
+              Cr = component3Line[x3];
+              K = component4Line[x4];
 
               C = 255 - _clamp8((Y + 1.402 * (Cr - 128)).toInt());
               M = 255 - _clamp8((Y - 0.3441363 * (Cb - 128) -
@@ -518,10 +546,10 @@ class JpegData  {
 
   void _readExifData(InputBuffer block) {
     if (exif.rawData == null) {
-      exif.rawData = new List<Uint8List>();
+      exif.rawData = List<Uint8List>();
     }
 
-    Uint8List rawData = new Uint8List.fromList(block.toUint8List());
+    Uint8List rawData = Uint8List.fromList(block.toUint8List());
     exif.rawData.add(rawData);
 
     const EXIF_TAG = 0x45786966; // Exif\0\0
@@ -571,7 +599,7 @@ class JpegData  {
       // 'JFIF\0'
       if (appData[0] == 0x4A && appData[1] == 0x46 &&
           appData[2] == 0x49 && appData[3] == 0x46 && appData[4] == 0) {
-        jfif = new JpegJfif();
+        jfif = JpegJfif();
         jfif.majorVersion = appData[5];
         jfif.minorVersion = appData[6];
         jfif.densityUnits = appData[7];
@@ -590,7 +618,7 @@ class JpegData  {
       if (appData[0] == 0x41 && appData[1] == 0x64 &&
           appData[2] == 0x6F && appData[3] == 0x62 &&
           appData[4] == 0x65 && appData[5] == 0) {
-        adobe = new JpegAdobe();
+        adobe = JpegAdobe();
         adobe.version = appData[6];
         adobe.flags0 = shiftL(appData[7], 8) | appData[8];
         adobe.flags1 = shiftL(appData[9], 8) | appData[10];
@@ -612,7 +640,7 @@ class JpegData  {
       }
 
       if (quantizationTables[n] == null) {
-        quantizationTables[n] = new Int16List(64);
+        quantizationTables[n] = Int16List(64);
       }
 
       Int16List tableData = quantizationTables[n];
@@ -638,7 +666,7 @@ class JpegData  {
       throw new ImageException('Duplicate JPG frame data found.');
     }
 
-    frame = new JpegFrame();
+    frame = JpegFrame();
     frame.extended = (marker == Jpeg.M_SOF1);
     frame.progressive = (marker == Jpeg.M_SOF2);
     frame.precision = block.readByte();
@@ -666,14 +694,14 @@ class JpegData  {
     while (!block.isEOS) {
       int index = block.readByte();
 
-      Uint8List bits = new Uint8List(16);
+      Uint8List bits = Uint8List(16);
       int count = 0;
       for (int j = 0; j < 16; j++) {
         bits[j] = block.readByte();
         count += bits[j];
       }
 
-      Uint8List huffmanValues = new Uint8List(count);
+      Uint8List huffmanValues = Uint8List(count);
       for (int j = 0; j < count; j++) {
         huffmanValues[j] = block.readByte();
       }
@@ -704,7 +732,7 @@ class JpegData  {
       throw new ImageException('Invalid SOS block');
     }
 
-    List components = new List(n);
+    List components = List(n);
     for (int i = 0; i < n; i++) {
       int id = block.readByte();
       int c = block.readByte();
@@ -765,7 +793,7 @@ class JpegData  {
         p.index++;
         code.add(p);
         while (code.length <= i) {
-          q = new _JpegHuffman();
+          q = _JpegHuffman();
           code.add(q);
           if (p.children.length <= p.index) {
             p.children.length = p.index + 1;
@@ -778,7 +806,7 @@ class JpegData  {
 
       if ((i + 1) < length) {
         // p here points to last code
-        q = new _JpegHuffman();
+        q = _JpegHuffman();
         code.add(q);
         if (p.children.length <= p.index) {
           p.children.length = p.index + 1;
@@ -796,15 +824,15 @@ class JpegData  {
     final int blocksPerLine = component.blocksPerLine;
     final int blocksPerColumn = component.blocksPerColumn;
     int samplesPerLine = shiftL(blocksPerLine, 3);
-    Int32List R = new Int32List(64);
-    Uint8List r = new Uint8List(64);
-    List<Uint8List> lines = new List(blocksPerColumn * 8);
+    Int32List R = Int32List(64);
+    Uint8List r = Uint8List(64);
+    List<Uint8List> lines = List(blocksPerColumn * 8);
 
     int l = 0;
     for (int blockRow = 0; blockRow < blocksPerColumn; blockRow++) {
       int scanLine = shiftL(blockRow, 3);
       for (int i = 0; i < 8; i++) {
-        lines[l++] = new Uint8List(samplesPerLine);
+        lines[l++] = Uint8List(samplesPerLine);
       }
 
       for (int blockCol = 0; blockCol < blocksPerLine; blockCol++) {
@@ -829,7 +857,6 @@ class JpegData  {
   static int toFix(double val) {
     const int FIXED_POINT = 20;
     const int ONE = 1 << FIXED_POINT;
-
     return (val * ONE).toInt() & 0xffffffff;
   }
 
@@ -854,7 +881,7 @@ class JpegData  {
     const int dctClipOffset = 256;
     const int dctClipLength = 768;
     if (dctClip == null) {
-      dctClip = new Uint8List(dctClipLength);
+      dctClip = Uint8List(dctClipLength);
       int i;
       for (i = -256; i < 0; ++i) {
         dctClip[dctClipOffset + i] = 0;
@@ -1143,10 +1170,16 @@ class _JpegHuffman {
   int index = 0;
 }
 
-/*class _JPEG_HuffTables {
-  bool ac_table = false;
-  Uint32List look_up = new Uint32List(256);
-  Uint32List look_up2 = new Uint32List(256);
-  Uint8List code_size = new Uint8List(256);
-  Uint32List tree = new Uint32List(512);
-}*/
+class _ComponentData {
+  int hSamples;
+  int maxHSamples;
+  int vSamples;
+  int maxVSamples;
+  List<Uint8List> lines;
+  int hScaleShift;
+  int vScaleShift;
+  _ComponentData(this.hSamples, this.maxHSamples, this.vSamples,
+                 this.maxVSamples, this.lines)
+    : hScaleShift = (hSamples == 1 && maxHSamples == 2) ? 1 : 0
+    , vScaleShift = (vSamples == 1 && maxVSamples == 2) ? 1 : 0;
+}
