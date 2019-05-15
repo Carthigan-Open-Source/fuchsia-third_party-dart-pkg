@@ -4,7 +4,6 @@ import 'jpeg.dart';
 import 'jpeg_component.dart';
 import 'jpeg_frame.dart';
 
-
 class JpegScan {
   InputBuffer input;
   JpegFrame frame;
@@ -28,9 +27,15 @@ class JpegScan {
   int successiveACState = 0;
   int successiveACNextValue;
 
-  JpegScan(this.input, this.frame, this.components,
-           this.resetInterval, this.spectralStart, this.spectralEnd,
-           this.successivePrev, this.successive) {
+  JpegScan(
+      this.input,
+      this.frame,
+      this.components,
+      this.resetInterval,
+      this.spectralStart,
+      this.spectralEnd,
+      this.successivePrev,
+      this.successive) {
     precision = frame.precision;
     samplesPerLine = frame.samplesPerLine;
     scanLines = frame.scanLines;
@@ -43,7 +48,7 @@ class JpegScan {
   void decode() {
     int componentsLength = components.length;
     JpegComponent component;
-    var decodeFn;
+    dynamic decodeFn;
 
     if (progressive) {
       if (spectralStart == 0) {
@@ -59,7 +64,8 @@ class JpegScan {
 
     int mcuExpected;
     if (componentsLength == 1) {
-      mcuExpected = (components[0].blocksPerLine * components[0].blocksPerColumn);
+      mcuExpected =
+          (components[0].blocksPerLine * components[0].blocksPerColumn) as int;
     } else {
       mcuExpected = (mcusPerLine * frame.mcusPerColumn);
     }
@@ -77,7 +83,7 @@ class JpegScan {
       eobrun = 0;
 
       if (componentsLength == 1) {
-        component = components[0];
+        component = components[0] as JpegComponent;
         for (int n = 0; n < resetInterval; n++) {
           _decodeBlock(component, decodeFn, mcu);
           mcu++;
@@ -85,7 +91,7 @@ class JpegScan {
       } else {
         for (int n = 0; n < resetInterval; n++) {
           for (int i = 0; i < componentsLength; i++) {
-            component = components[i];
+            component = components[i] as JpegComponent;
             h = component.hSamples;
             v = component.vSamples;
             for (int j = 0; j < v; j++) {
@@ -127,7 +133,7 @@ class JpegScan {
       int nextByte = input.readByte();
       if (nextByte != 0) {
         throw new ImageException('unexpected marker: ' +
-              ((bitsData << 8) | nextByte).toRadixString(16));
+            ((bitsData << 8) | nextByte).toRadixString(16));
       }
     }
 
@@ -135,8 +141,8 @@ class JpegScan {
     return (bitsData >> 7) & 1;
   }
 
-  int _decodeHuffman(tree) {
-    var node = tree;
+  int _decodeHuffman(dynamic tree) {
+    dynamic node = tree;
     int bit;
     while ((bit = _readBit()) != null) {
       node = node[bit];
@@ -149,7 +155,7 @@ class JpegScan {
   }
 
   int _receive(int length) {
-    int  n = 0;
+    int n = 0;
     while (length > 0) {
       int bit = _readBit();
       if (bit == null) {
@@ -238,7 +244,7 @@ class JpegScan {
     }
   }
 
-  void _decodeACSuccessive(JpegComponent component, zz) {
+  void _decodeACSuccessive(JpegComponent component, dynamic zz) {
     int k = spectralStart;
     int e = spectralEnd;
     int s = 0;
@@ -302,20 +308,20 @@ class JpegScan {
     }
   }
 
-  void _decodeMcu(JpegComponent component, decodeFn,
-                  int mcu, int row, int col) {
+  void _decodeMcu(
+      JpegComponent component, dynamic decodeFn, int mcu, int row, int col) {
     int mcuRow = (mcu ~/ mcusPerLine);
     int mcuCol = mcu % mcusPerLine;
     int blockRow = mcuRow * component.vSamples + row;
     int blockCol = mcuCol * component.hSamples + col;
-    if (blockRow >= component.blocks.length ||
-        blockCol >= component.blocks[blockRow].length) {
+    int numCols = component.blocks[blockRow].length as int;
+    if (blockRow >= component.blocks.length || blockCol >= numCols) {
       return;
     }
     decodeFn(component, component.blocks[blockRow][blockCol]);
   }
 
-  void _decodeBlock(JpegComponent component, decodeFn, int mcu) {
+  void _decodeBlock(JpegComponent component, dynamic decodeFn, int mcu) {
     int blockRow = mcu ~/ component.blocksPerLine;
     int blockCol = mcu % component.blocksPerLine;
     decodeFn(component, component.blocks[blockRow][blockCol]);

@@ -9,14 +9,11 @@ import '../image.dart';
 import '../util/output_buffer.dart';
 import 'encoder.dart';
 
-/**
- * Encode an image to the PNG format.
- */
+/// Encode an image to the PNG format.
 class PngEncoder extends Encoder {
-  PngEncoder({this.filter: FILTER_PAETH, this.level});
+  PngEncoder({this.filter = FILTER_PAETH, this.level});
 
   void addFrame(Image image) {
-
     xOffset = image.xOffset;
     yOffset = image.xOffset;
     delay = image.duration;
@@ -40,13 +37,12 @@ class PngEncoder extends Encoder {
     }
 
     // Include room for the filter bytes (1 byte per row).
-    List<int> filteredImage = Uint8List((image.width * image.height *
-        image.format) + image.height);
+    List<int> filteredImage =
+        Uint8List((image.width * image.height * image.format) + image.height);
 
     _filter(image, filteredImage);
 
-    List<int> compressed = ZLibEncoder().encode(filteredImage,
-                                                        level: level);
+    List<int> compressed = ZLibEncoder().encode(filteredImage, level: level);
 
     if (isAnimated) {
       _writeFrameControlChunk();
@@ -82,14 +78,10 @@ class PngEncoder extends Encoder {
     return bytes;
   }
 
-  /**
-   * Does this encoder support animation?
-   */
+  /// Does this encoder support animation?
   bool get supportsAnimation => true;
 
-  /**
-   * Encode an animation.
-   */
+  /// Encode an animation.
   List<int> encodeAnimation(Animation anim) {
     isAnimated = true;
     _frames = anim.frames.length;
@@ -101,9 +93,7 @@ class PngEncoder extends Encoder {
     return finish();
   }
 
-  /**
-   * Encode a single frame image.
-   */
+  /// Encode a single frame image.
   List<int> encodeImage(Image image) {
     isAnimated = false;
     addFrame(image);
@@ -267,7 +257,8 @@ class PngEncoder extends Encoder {
       if (image.format == Image.RGBA) {
         int ba = (row == 0) ? 0 : getAlpha(image.getPixel(x, row - 1));
         int xa = getAlpha(image.getPixel(x, row));
-        out[oi++] = (xa - ba) & 0xff;;
+        out[oi++] = (xa - ba) & 0xff;
+        ;
       }
     }
 
@@ -297,7 +288,8 @@ class PngEncoder extends Encoder {
         int aa = (x == 0) ? 0 : getAlpha(image.getPixel(x - 1, row));
         int ba = (row == 0) ? 0 : getAlpha(image.getPixel(x, row - 1));
         int xa = getAlpha(image.getPixel(x, row));
-        out[oi++] = (xa - ((aa + ba) >> 1)) & 0xff;;
+        out[oi++] = (xa - ((aa + ba) >> 1)) & 0xff;
+        ;
       }
     }
 
@@ -329,9 +321,12 @@ class PngEncoder extends Encoder {
       int bg = (row == 0) ? 0 : getGreen(image.getPixel(x, row - 1));
       int bb = (row == 0) ? 0 : getBlue(image.getPixel(x, row - 1));
 
-      int cr = (row == 0 || x == 0) ? 0 : getRed(image.getPixel(x - 1, row - 1));
-      int cg = (row == 0 || x == 0) ? 0 : getGreen(image.getPixel(x - 1, row - 1));
-      int cb = (row == 0 || x == 0) ? 0 : getBlue(image.getPixel(x - 1, row - 1));
+      int cr =
+          (row == 0 || x == 0) ? 0 : getRed(image.getPixel(x - 1, row - 1));
+      int cg =
+          (row == 0 || x == 0) ? 0 : getGreen(image.getPixel(x - 1, row - 1));
+      int cb =
+          (row == 0 || x == 0) ? 0 : getBlue(image.getPixel(x - 1, row - 1));
 
       int xr = getRed(image.getPixel(x, row));
       int xg = getGreen(image.getPixel(x, row));
@@ -347,19 +342,19 @@ class PngEncoder extends Encoder {
       if (image.format == Image.RGBA) {
         int aa = (x == 0) ? 0 : getAlpha(image.getPixel(x - 1, row));
         int ba = (row == 0) ? 0 : getAlpha(image.getPixel(x, row - 1));
-        int ca = (row == 0 || x == 0) ? 0 : getAlpha(image.getPixel(x - 1, row - 1));
+        int ca =
+            (row == 0 || x == 0) ? 0 : getAlpha(image.getPixel(x - 1, row - 1));
         int xa = getAlpha(image.getPixel(x, row));
         int pa = _paethPredictor(aa, ba, ca);
-        out[oi++] = (xa - pa) & 0xff;;
+        out[oi++] = (xa - pa) & 0xff;
+        ;
       }
     }
 
     return oi;
   }
 
-  /**
-   * Return the CRC of the bytes
-   */
+  /// Return the CRC of the bytes
   int _crc(String type, List<int> bytes) {
     int crc = getCrc32(type.codeUnits);
     return getCrc32(bytes, crc);

@@ -1,7 +1,5 @@
-/**
- * The image library aims to provide server-side programs the ability to load,
- * manipulate, and save various image file formats.
- */
+/// The image library aims to provide server-side programs the ability to load,
+/// manipulate, and save various image file formats.
 library image;
 
 export 'src/draw/draw_char.dart';
@@ -52,7 +50,8 @@ export 'src/formats/exr/exr_huffman.dart';
 export 'src/formats/exr/exr_image.dart';
 export 'src/formats/exr/exr_part.dart' hide InternalExrPart;
 export 'src/formats/exr/exr_piz_compressor.dart' hide InternalExrPizCompressor;
-export 'src/formats/exr/exr_pxr24_compressor.dart' hide InternalExrPxr24Compressor;
+export 'src/formats/exr/exr_pxr24_compressor.dart'
+    hide InternalExrPxr24Compressor;
 export 'src/formats/exr/exr_rle_compressor.dart' hide InternalExrRleCompressor;
 export 'src/formats/exr/exr_wavelet.dart';
 export 'src/formats/exr/exr_zip_compressor.dart' hide InternalExrZipCompressor;
@@ -141,6 +140,7 @@ export 'src/transform/copy_crop.dart';
 export 'src/transform/copy_into.dart';
 export 'src/transform/copy_rectify.dart';
 export 'src/transform/copy_resize.dart';
+export 'src/transform/copy_resize_crop_square.dart';
 export 'src/transform/copy_rotate.dart';
 export 'src/transform/flip.dart';
 export 'src/transform/trim.dart';

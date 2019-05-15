@@ -1,16 +1,16 @@
-import 'dart:html' as Html;
+import 'dart:html';
 import 'package:image/image.dart';
 
-Html.ImageData filterImageData;
-Html.CanvasElement canvas;
-Html.DivElement logDiv;
+ImageData filterImageData;
+CanvasElement canvas;
+DivElement logDiv;
 Image origImage;
 
-void _addControl(String label, String value, Html.DivElement parent,
-                 callback) {
-  Html.LabelElement amountLabel = Html.LabelElement();
+void _addControl(String label, String value, DivElement parent,
+                 dynamic callback) {
+  LabelElement amountLabel = LabelElement();
   amountLabel.text = label + ':';
-  var amountEdit = Html.InputElement();
+  var amountEdit = InputElement();
   amountEdit.value = value;
   amountEdit.id = label + '_edit';
   amountEdit.onChange.listen((e) {
@@ -18,24 +18,24 @@ void _addControl(String label, String value, Html.DivElement parent,
       double d = double.parse(amountEdit.value);
       callback(d);
     } catch (e) {
+      print(e);
     }
   });
   amountLabel.htmlFor = label + '_edit';
   parent.append(amountLabel);
   parent.append(amountEdit);
-  parent.append(new Html.ParagraphElement());
+  parent.append(new ParagraphElement());
 }
 
-
 void testSepia() {
-  Html.DivElement sidebar = Html.document.querySelector('#sidebar');
+  var sidebar = document.querySelector('#sidebar') as DivElement;
   sidebar.children.clear();
 
-  var label = Html.Element.tag('h1');
+  var label = Element.tag('h1');
   label.text = 'Sepia';
   sidebar.children.add(label);
 
-  double amount = 1.0;
+  num amount = 1.0;
 
   void _apply() {
     Stopwatch t = Stopwatch();
@@ -44,8 +44,8 @@ void testSepia() {
     image = sepia(image, amount: amount);
 
     // Fill the buffer with our image data.
-    filterImageData.data.setRange(0, filterImageData.data.length,
-                                  image.getBytes());
+    filterImageData.data
+        .setRange(0, filterImageData.data.length, image.getBytes());
     // Draw the buffer onto the canvas.
     canvas.context2D.clearRect(0, 0, canvas.width, canvas.height);
     canvas.context2D.putImageData(filterImageData, 0, 0);
@@ -53,7 +53,7 @@ void testSepia() {
     print(t.elapsedMilliseconds / 1000.0);
   }
 
-  _addControl('Amount', amount.toString(), sidebar, (v) {
+  _addControl('Amount', amount.toString(), sidebar, (num v) {
     amount = v;
     _apply();
   });
@@ -62,14 +62,14 @@ void testSepia() {
 }
 
 void testSobel() {
-  Html.DivElement sidebar = Html.document.querySelector('#sidebar');
+  var sidebar = document.querySelector('#sidebar') as DivElement;
   sidebar.children.clear();
 
-  var label = Html.Element.tag('h1');
+  var label = Element.tag('h1');
   label.text = 'Sepia';
   sidebar.children.add(label);
 
-  double amount = 1.0;
+  num amount = 1.0;
 
   void _apply() {
     Stopwatch t = Stopwatch();
@@ -78,8 +78,8 @@ void testSobel() {
     image = sobel(image, amount: amount);
 
     // Fill the buffer with our image data.
-    filterImageData.data.setRange(0, filterImageData.data.length,
-                                  image.getBytes());
+    filterImageData.data
+        .setRange(0, filterImageData.data.length, image.getBytes());
     // Draw the buffer onto the canvas.
     canvas.context2D.clearRect(0, 0, canvas.width, canvas.height);
     canvas.context2D.putImageData(filterImageData, 0, 0);
@@ -87,7 +87,7 @@ void testSobel() {
     print(t.elapsedMilliseconds / 1000.0);
   }
 
-  _addControl('Amount', amount.toString(), sidebar, (v) {
+  _addControl('Amount', amount.toString(), sidebar, (num v) {
     amount = v;
     _apply();
   });
@@ -96,10 +96,10 @@ void testSobel() {
 }
 
 void testGaussian() {
-  Html.DivElement sidebar = Html.document.querySelector('#sidebar');
+  var sidebar = document.querySelector('#sidebar') as DivElement;
   sidebar.children.clear();
 
-  var label = Html.Element.tag('h1');
+  var label = Element.tag('h1');
   label.text = 'Gaussian Blur';
   sidebar.children.add(label);
 
@@ -112,8 +112,8 @@ void testGaussian() {
     image = gaussianBlur(image, radius);
 
     // Fill the buffer with our image data.
-    filterImageData.data.setRange(0, filterImageData.data.length,
-                                  image.getBytes());
+    filterImageData.data
+        .setRange(0, filterImageData.data.length, image.getBytes());
     // Draw the buffer onto the canvas.
     canvas.context2D.clearRect(0, 0, canvas.width, canvas.height);
     canvas.context2D.putImageData(filterImageData, 0, 0);
@@ -121,7 +121,7 @@ void testGaussian() {
     print(t.elapsedMilliseconds / 1000.0);
   }
 
-  _addControl('Radius', radius.toString(), sidebar, (v) {
+  _addControl('Radius', radius.toString(), sidebar, (num v) {
     radius = v.toInt();
     _apply();
   });
@@ -130,16 +130,16 @@ void testGaussian() {
 }
 
 void testVignette() {
-  Html.DivElement sidebar = Html.document.querySelector('#sidebar');
+  var sidebar = document.querySelector('#sidebar') as DivElement;
   sidebar.children.clear();
 
-  var label = Html.Element.tag('h1');
+  var label = Element.tag('h1');
   label.text = 'Vignette';
   sidebar.children.add(label);
 
-  double start = 0.3;
-  double end = 0.75;
-  double amount = 1.0;
+  num start = 0.3;
+  num end = 0.75;
+  num amount = 1.0;
 
   void _apply() {
     Stopwatch t = Stopwatch();
@@ -149,7 +149,7 @@ void testVignette() {
 
     // Fill the buffer with our image data.
     filterImageData.data.setRange(0, filterImageData.data.length,
-                                  image.getBytes());
+        image.getBytes());
     // Draw the buffer onto the canvas.
     canvas.context2D.clearRect(0, 0, canvas.width, canvas.height);
     canvas.context2D.putImageData(filterImageData, 0, 0);
@@ -157,29 +157,29 @@ void testVignette() {
     print(t.elapsedMilliseconds / 1000.0);
   }
 
-  _addControl('Start', start.toString(), sidebar, (v) {
+  _addControl('Start', start.toString(), sidebar, (num v) {
     start = v;
     _apply();
   });
 
-  _addControl('End', end.toString(), sidebar, (v) {
-      end = v;
-      _apply();
-    });
+  _addControl('End', end.toString(), sidebar, (num v) {
+    end = v;
+    _apply();
+  });
 
-  _addControl('Amount', amount.toString(), sidebar, (v) {
-      amount = v;
-      _apply();
-    });
+  _addControl('Amount', amount.toString(), sidebar, (num v) {
+    amount = v;
+    _apply();
+  });
 
   _apply();
 }
 
 void testPixelate() {
-  Html.DivElement sidebar = Html.document.querySelector('#sidebar');
+  var sidebar = document.querySelector('#sidebar') as DivElement;
   sidebar.children.clear();
 
-  var label = Html.Element.tag('h1');
+  var label = Element.tag('h1');
   label.text = 'Pixelate';
   sidebar.children.add(label);
 
@@ -193,7 +193,7 @@ void testPixelate() {
 
     // Fill the buffer with our image data.
     filterImageData.data.setRange(0, filterImageData.data.length,
-                                  image.getBytes());
+        image.getBytes());
     // Draw the buffer onto the canvas.
     canvas.context2D.clearRect(0, 0, canvas.width, canvas.height);
     canvas.context2D.putImageData(filterImageData, 0, 0);
@@ -201,7 +201,7 @@ void testPixelate() {
     print(t.elapsedMilliseconds / 1000.0);
   }
 
-  _addControl('blockSize', blockSize.toString(), sidebar, (v) {
+  _addControl('blockSize', blockSize.toString(), sidebar, (num v) {
     blockSize = v.toInt();
     _apply();
   });
@@ -210,10 +210,10 @@ void testPixelate() {
 }
 
 void testColorOffset() {
-  Html.DivElement sidebar = Html.document.querySelector('#sidebar');
+  var sidebar = document.querySelector('#sidebar') as DivElement;
   sidebar.children.clear();
 
-  var label = Html.Element.tag('h1');
+  var label = Element.tag('h1');
   label.text = 'Pixelate';
   sidebar.children.add(label);
 
@@ -230,7 +230,7 @@ void testColorOffset() {
 
     // Fill the buffer with our image data.
     filterImageData.data.setRange(0, filterImageData.data.length,
-                                  image.getBytes());
+        image.getBytes());
     // Draw the buffer onto the canvas.
     canvas.context2D.clearRect(0, 0, canvas.width, canvas.height);
     canvas.context2D.putImageData(filterImageData, 0, 0);
@@ -238,57 +238,62 @@ void testColorOffset() {
     print(t.elapsedMilliseconds / 1000.0);
   }
 
-  _addControl('red', red.toString(), sidebar, (v) {
+  _addControl('red', red.toString(), sidebar, (num v) {
     red = v.toInt();
     _apply();
   });
 
-  _addControl('green', red.toString(), sidebar, (v) {
-      green = v.toInt();
-      _apply();
-    });
+  _addControl('green', red.toString(), sidebar, (num v) {
+    green = v.toInt();
+    _apply();
+  });
 
-  _addControl('blue', red.toString(), sidebar, (v) {
-      blue = v.toInt();
-      _apply();
-    });
+  _addControl('blue', red.toString(), sidebar, (num v) {
+    blue = v.toInt();
+    _apply();
+  });
 
-  _addControl('alpha', red.toString(), sidebar, (v) {
-      alpha = v.toInt();
-      _apply();
-    });
+  _addControl('alpha', red.toString(), sidebar, (num v) {
+    alpha = v.toInt();
+    _apply();
+  });
 
   _apply();
 }
 
 void testAdjustColor() {
-  Html.DivElement sidebar = Html.document.querySelector('#sidebar');
+  var sidebar = document.querySelector('#sidebar') as DivElement;
   sidebar.children.clear();
 
-  var label = Html.Element.tag('h1');
+  var label = Element.tag('h1');
   label.text = 'Adjust Color';
   sidebar.children.add(label);
 
-  double contrast = 1.0;
-  double saturation = 1.0;
-  double brightness = 1.0;
-  double gamma = 0.8;
-  double exposure = 0.3;
-  double hue = 0.0;
-  double amount = 1.0;
+  num contrast = 1.0;
+  num saturation = 1.0;
+  num brightness = 1.0;
+  num gamma = 0.8;
+  num exposure = 0.3;
+  num hue = 0.0;
+  num amount = 1.0;
 
   void _apply() {
     Stopwatch t = Stopwatch();
     t.start();
     Image image = Image.from(origImage);
 
-    image = adjustColor(image, contrast: contrast, saturation: saturation,
-        brightness: brightness, gamma: gamma, exposure: exposure,
-        hue: hue, amount: amount);
+    image = adjustColor(image,
+        contrast: contrast,
+        saturation: saturation,
+        brightness: brightness,
+        gamma: gamma,
+        exposure: exposure,
+        hue: hue,
+        amount: amount);
 
     // Fill the buffer with our image data.
-    filterImageData.data.setRange(0, filterImageData.data.length,
-                                  image.getBytes());
+    filterImageData.data
+        .setRange(0, filterImageData.data.length, image.getBytes());
     // Draw the buffer onto the canvas.
     canvas.context2D.clearRect(0, 0, canvas.width, canvas.height);
     canvas.context2D.putImageData(filterImageData, 0, 0);
@@ -297,37 +302,37 @@ void testAdjustColor() {
     print(t.elapsedMilliseconds / 1000.0);
   }
 
-  _addControl('Contrast', contrast.toString(), sidebar, (v) {
+  _addControl('Contrast', contrast.toString(), sidebar, (num v) {
     contrast = v;
     _apply();
   });
 
-  _addControl('Saturation', saturation.toString(), sidebar, (v) {
-      saturation = v;
-      _apply();
-    });
+  _addControl('Saturation', saturation.toString(), sidebar, (num v) {
+    saturation = v;
+    _apply();
+  });
 
-  _addControl('Brightness', brightness.toString(), sidebar, (v) {
-      brightness = v;
-      _apply();
-    });
+  _addControl('Brightness', brightness.toString(), sidebar, (num v) {
+    brightness = v;
+    _apply();
+  });
 
-  _addControl('Gamma', gamma.toString(), sidebar, (v) {
-      gamma = v;
-      _apply();
-    });
+  _addControl('Gamma', gamma.toString(), sidebar, (num v) {
+    gamma = v;
+    _apply();
+  });
 
-  _addControl('Exposure', exposure.toString(), sidebar, (v) {
-      exposure = v;
-      _apply();
-    });
+  _addControl('Exposure', exposure.toString(), sidebar, (num v) {
+    exposure = v;
+    _apply();
+  });
 
-  _addControl('Hue', hue.toString(), sidebar, (v) {
-      hue = v;
-      _apply();
-    });
+  _addControl('Hue', hue.toString(), sidebar, (num v) {
+    hue = v;
+    _apply();
+  });
 
-  _addControl('Amount', amount.toString(), sidebar, (v) {
+  _addControl('Amount', amount.toString(), sidebar, (num v) {
     amount = v;
     _apply();
   });
@@ -336,10 +341,10 @@ void testAdjustColor() {
 }
 
 void main() {
-  canvas = Html.document.querySelector('#filter_canvas');
-  logDiv = Html.document.querySelector('#log');
+  canvas = document.querySelector('#filter_canvas') as CanvasElement;
+  logDiv = document.querySelector('#log') as DivElement;
 
-  Html.SelectElement menu = Html.document.querySelector('#FilterType');
+  var menu = document.querySelector('#FilterType') as SelectElement;
   menu.onChange.listen((e) {
     if (menu.value == 'Pixelate') {
       testPixelate();
@@ -358,10 +363,10 @@ void main() {
     }
   });
 
-  Html.ImageElement img = Html.ImageElement();
+  ImageElement img = ImageElement();
   img.src = 'res/big_buck_bunny.jpg';
   img.onLoad.listen((e) {
-    var c = Html.CanvasElement();
+    var c = CanvasElement();
     c.width = img.width;
     c.height = img.height;
     c.context2D.drawImage(img, 0, 0);

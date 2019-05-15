@@ -9,10 +9,8 @@ import 'pvrtc_color.dart';
 import 'pvrtc_color_bounding_box.dart';
 import 'pvrtc_packet.dart';
 
-/**
- * Ported from Jeffrey Lim's PVRTC encoder/decoder,
- * https://bitbucket.org/jthlim/pvrtccompressor
- */
+/// Ported from Jeffrey Lim's PVRTC encoder/decoder,
+/// https://bitbucket.org/jthlim/pvrtccompressor
 class PvrtcEncoder {
   // PVR Format
   static const int PVR_AUTO = -1;
@@ -21,12 +19,12 @@ class PvrtcEncoder {
   static const int PVR_RGB_4BPP = 2;
   static const int PVR_RGBA_4BPP = 3;
 
-  Uint8List encodePvr(Image bitmap, {int format: PVR_AUTO}) {
+  Uint8List encodePvr(Image bitmap, {int format = PVR_AUTO}) {
     OutputBuffer output = OutputBuffer();
 
-    var pvrtc;
+    dynamic pvrtc;
     if (format == PVR_AUTO) {
-       if (bitmap.format == Image.RGB) {
+      if (bitmap.format == Image.RGB) {
         pvrtc = encodeRgb4Bpp(bitmap);
         format = PVR_RGB_4BPP;
       } else {
@@ -73,9 +71,9 @@ class PvrtcEncoder {
     output.writeUint32(mipmapCount);
     output.writeUint32(metaDataSize);
 
-    output.writeBytes(pvrtc);
+    output.writeBytes(pvrtc as List<int>);
 
-    return output.getBytes();
+    return output.getBytes() as Uint8List;
   }
 
   Uint8List encodeRgb4Bpp(Image bitmap) {
@@ -106,8 +104,8 @@ class PvrtcEncoder {
         packet.setBlock(x, y);
         packet.usePunchthroughAlpha = 0;
         var cbb = _calculateBoundingBoxRgb(bitmap, x, y);
-        packet.setColorRgbA(cbb.min);
-        packet.setColorRgbB(cbb.max);
+        packet.setColorRgbA(cbb.min as PvrtcColorRgb);
+        packet.setColorRgbB(cbb.max as PvrtcColorRgb);
       }
     }
 
@@ -125,7 +123,7 @@ class PvrtcEncoder {
           final int y0 = (y + yOffset) & blockMask;
           final int y1 = (y0 + 1) & blockMask;
 
-          for(int px = 0; px < 4; ++px) {
+          for (int px = 0; px < 4; ++px) {
             final int xOffset = (px < 2) ? -1 : 0;
             final int x0 = (x + xOffset) & blockMask;
             final int x1 = (x0 + 1) & blockMask;
@@ -136,14 +134,14 @@ class PvrtcEncoder {
             p3.setBlock(x1, y1);
 
             var ca = p0.getColorRgbA() * factors[factorIndex][0] +
-                     p1.getColorRgbA() * factors[factorIndex][1] +
-                     p2.getColorRgbA() * factors[factorIndex][2] +
-                     p3.getColorRgbA() * factors[factorIndex][3];
+                p1.getColorRgbA() * factors[factorIndex][1] +
+                p2.getColorRgbA() * factors[factorIndex][2] +
+                p3.getColorRgbA() * factors[factorIndex][3];
 
             var cb = p0.getColorRgbB() * factors[factorIndex][0] +
-                     p1.getColorRgbB() * factors[factorIndex][1] +
-                     p2.getColorRgbB() * factors[factorIndex][2] +
-                     p3.getColorRgbB() * factors[factorIndex][3];
+                p1.getColorRgbB() * factors[factorIndex][1] +
+                p2.getColorRgbB() * factors[factorIndex][2] +
+                p3.getColorRgbB() * factors[factorIndex][3];
 
             int pi = pixelIndex + ((py * size + px) * 4);
             int r = bitmapData[pi];
@@ -182,7 +180,6 @@ class PvrtcEncoder {
     return outputData;
   }
 
-
   Uint8List encodeRgba4Bpp(Image bitmap) {
     if (bitmap.width != bitmap.height) {
       throw new ImageException('PVRTC requires a square image.');
@@ -211,8 +208,8 @@ class PvrtcEncoder {
         packet.setBlock(x, y);
         packet.usePunchthroughAlpha = 0;
         var cbb = _calculateBoundingBoxRgba(bitmap, x, y);
-        packet.setColorRgbaA(cbb.min);
-        packet.setColorRgbaB(cbb.max);
+        packet.setColorRgbaA(cbb.min as PvrtcColorRgba);
+        packet.setColorRgbaB(cbb.max as PvrtcColorRgba);
       }
     }
 
@@ -230,7 +227,7 @@ class PvrtcEncoder {
           final int y0 = (y + yOffset) & blockMask;
           final int y1 = (y0 + 1) & blockMask;
 
-          for(int px = 0; px < 4; ++px) {
+          for (int px = 0; px < 4; ++px) {
             final int xOffset = (px < 2) ? -1 : 0;
             final int x0 = (x + xOffset) & blockMask;
             final int x1 = (x0 + 1) & blockMask;
@@ -241,14 +238,14 @@ class PvrtcEncoder {
             p3.setBlock(x1, y1);
 
             var ca = p0.getColorRgbaA() * factors[factorIndex][0] +
-                     p1.getColorRgbaA() * factors[factorIndex][1] +
-                     p2.getColorRgbaA() * factors[factorIndex][2] +
-                     p3.getColorRgbaA() * factors[factorIndex][3];
+                p1.getColorRgbaA() * factors[factorIndex][1] +
+                p2.getColorRgbaA() * factors[factorIndex][2] +
+                p3.getColorRgbaA() * factors[factorIndex][3];
 
             var cb = p0.getColorRgbaB() * factors[factorIndex][0] +
-                     p1.getColorRgbaB() * factors[factorIndex][1] +
-                     p2.getColorRgbaB() * factors[factorIndex][2] +
-                     p3.getColorRgbaB() * factors[factorIndex][3];
+                p1.getColorRgbaB() * factors[factorIndex][1] +
+                p2.getColorRgbaB() * factors[factorIndex][2] +
+                p3.getColorRgbaB() * factors[factorIndex][3];
 
             int pi = pixelIndex + ((py * size + px) * 4);
             int r = bitmapData[pi];
@@ -290,12 +287,11 @@ class PvrtcEncoder {
   }
 
   static PvrtcColorBoundingBox _calculateBoundingBoxRgb(Image bitmap,
-                                                        int blockX,
-                                                        int blockY) {
+      int blockX, int blockY) {
     int size = bitmap.width;
     int pi = (blockY * 4 * size + blockX * 4);
 
-    _pixel(i) {
+    _pixel(int i) {
       int c = bitmap[pi + i];
       return new PvrtcColorRgb(getRed(c), getGreen(c), getBlue(c));
     }
@@ -323,15 +319,15 @@ class PvrtcEncoder {
     return cbb;
   }
 
-  static PvrtcColorBoundingBox _calculateBoundingBoxRgba(Image bitmap,
-                                                         int blockX,
-                                                         int blockY) {
+  static PvrtcColorBoundingBox _calculateBoundingBoxRgba(
+      Image bitmap, int blockX, int blockY) {
     int size = bitmap.width;
     int pi = (blockY * 4 * size + blockX * 4);
 
-    _pixel(i) {
+    _pixel(int i) {
       int c = bitmap[pi + i];
-      return new PvrtcColorRgba(getRed(c), getGreen(c), getBlue(c), getAlpha(c));
+      return new PvrtcColorRgba(
+          getRed(c), getGreen(c), getBlue(c), getAlpha(c));
     }
 
     var cbb = PvrtcColorBoundingBox(_pixel(0), _pixel(0));
@@ -357,12 +353,22 @@ class PvrtcEncoder {
     return cbb;
   }
 
-  /*static void _getPacket(packet, packetData, index) {
-    index *= 2;
-    packet.modulationData = packetData[index];
-    packet.colorData = packetData[index + 1];
-  }*/
-
-  static const MODULATION_LUT =
-      const [ 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3 ];
+  static const MODULATION_LUT = const [
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2,
+    2,
+    2,
+    2,
+    2,
+    3,
+    3,
+    3
+  ];
 }

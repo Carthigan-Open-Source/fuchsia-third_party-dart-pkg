@@ -9,7 +9,6 @@ import 'exr_channel.dart';
 import 'exr_compressor.dart';
 import 'exr_part.dart';
 
-
 class ExrImage extends DecodeInfo {
   /// An EXR image has one or more parts, each of which contains a framebuffer.
   List<InternalExrPart> _parts = [];
@@ -29,13 +28,13 @@ class ExrImage extends DecodeInfo {
     flags = input.readUint24();
     if (!_supportsFlags(flags)) {
       throw new ImageException('The file format version number\'s flag field '
-                               'contains unrecognized flags.');
+          'contains unrecognized flags.');
     }
 
     if (!_isMultiPart()) {
       ExrPart part = InternalExrPart(_isTiled(), input);
       if (part.isValid) {
-        _parts.add(part);
+        _parts.add(part as InternalExrPart);
       }
     } else {
       while (true) {
@@ -43,7 +42,7 @@ class ExrImage extends DecodeInfo {
         if (!part.isValid) {
           break;
         }
-        _parts.add(part);
+        _parts.add(part as InternalExrPart);
       }
     }
 
@@ -62,9 +61,7 @@ class ExrImage extends DecodeInfo {
 
   int get numFrames => 1;
 
-  /**
-   * Parse just enough of the file to identify that it's an EXR image.
-   */
+  /// Parse just enough of the file to identify that it's an EXR image.
   static bool isValidFile(List<int> bytes) {
     InputBuffer input = InputBuffer(bytes);
 
@@ -90,7 +87,7 @@ class ExrImage extends DecodeInfo {
 
   ExrPart getPart(int i) => _parts[i];
 
-  bool _isTiled()  {
+  bool _isTiled() {
     return (flags & TILED_FLAG) != 0;
   }
 
@@ -118,8 +115,8 @@ class ExrImage extends DecodeInfo {
         if (!framebuffer.hasChannel(ch.name)) {
           width = part.width;
           height = part.height;
-          framebuffer.addSlice(new HdrSlice(ch.name, part.width, part.height,
-                                            ch.type));
+          framebuffer.addSlice(
+              new HdrSlice(ch.name, part.width, part.height, ch.type));
         }
       }
 
@@ -180,9 +177,8 @@ class ExrImage extends DecodeInfo {
 
             Uint8List uncompressedData;
             if (compressor != null) {
-              uncompressedData = compressor.uncompress(data, tx, ty,
-                                                       part.tileWidth,
-                                                       part.tileHeight);
+              uncompressedData = compressor.uncompress(
+                  data, tx, ty, part.tileWidth, part.tileHeight);
               tileWidth = compressor.decodedWidth;
               tileHeight = compressor.decodedHeight;
             } else {

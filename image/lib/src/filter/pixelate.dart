@@ -4,19 +4,18 @@ import '../draw/fill_rect.dart';
 
 /// Use the top-left pixel of a block for the block color, used by [pixelate].
 const int PIXELATE_UPPERLEFT = 0;
+
 /// Use the average of the pixels within a block for the block color, used by
 /// [pixelate].
 const int PIXELATE_AVERAGE = 1;
 
-/**
- * Pixelate the [src] image.
- *
- * [blockSize] determines the size of the pixelated blocks.
- * If [mode] is [PIXELATE_UPPERLEFT] then the upper-left corner of the block
- * will be used for the block color. Otherwise if [mode] is [PIXELATE_AVERAGE],
- * the average of all the pixels in the block will be used for the block color.
- */
-Image pixelate(Image src, int blockSize, {int mode: PIXELATE_UPPERLEFT}) {
+/// Pixelate the [src] image.
+///
+/// [blockSize] determines the size of the pixelated blocks.
+/// If [mode] is [PIXELATE_UPPERLEFT] then the upper-left corner of the block
+/// will be used for the block color. Otherwise if [mode] is [PIXELATE_AVERAGE],
+/// the average of all the pixels in the block will be used for the block color.
+Image pixelate(Image src, int blockSize, {int mode = PIXELATE_UPPERLEFT}) {
   if (blockSize <= 1) {
     return src;
   }

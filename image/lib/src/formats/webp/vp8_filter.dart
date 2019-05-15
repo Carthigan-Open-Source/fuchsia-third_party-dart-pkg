@@ -46,19 +46,19 @@ class VP8Filter {
   }
 
   // on macroblock edges
-  void vFilter16(InputBuffer p, int stride, int thresh, int ithresh,
-                 int hev_thresh) {
+  void vFilter16(
+      InputBuffer p, int stride, int thresh, int ithresh, int hev_thresh) {
     _filterLoop26(p, stride, 1, 16, thresh, ithresh, hev_thresh);
   }
 
-  void hFilter16(InputBuffer p, int stride, int thresh, int ithresh,
-                 int hev_thresh) {
+  void hFilter16(
+      InputBuffer p, int stride, int thresh, int ithresh, int hev_thresh) {
     _filterLoop26(p, 1, stride, 16, thresh, ithresh, hev_thresh);
   }
 
   // on three inner edges
-  void vFilter16i(InputBuffer p, int stride, int thresh, int ithresh,
-                  int hev_thresh) {
+  void vFilter16i(
+      InputBuffer p, int stride, int thresh, int ithresh, int hev_thresh) {
     InputBuffer p2 = InputBuffer.from(p);
     for (int k = 3; k > 0; --k) {
       p2.offset += 4 * stride;
@@ -66,8 +66,8 @@ class VP8Filter {
     }
   }
 
-  void hFilter16i(InputBuffer p, int stride, int thresh, int ithresh,
-                  int hev_thresh) {
+  void hFilter16i(
+      InputBuffer p, int stride, int thresh, int ithresh, int hev_thresh) {
     InputBuffer p2 = InputBuffer.from(p);
     for (int k = 3; k > 0; --k) {
       p2.offset += 4;
@@ -75,31 +75,29 @@ class VP8Filter {
     }
   }
 
-  /**
-   * 8-pixels wide variant, for chroma filtering
-   */
-  void vFilter8(InputBuffer u, InputBuffer v, int stride, int thresh, int ithresh,
-                int hev_thresh) {
+  /// 8-pixels wide variant, for chroma filtering
+  void vFilter8(InputBuffer u, InputBuffer v, int stride, int thresh,
+      int ithresh, int hev_thresh) {
     _filterLoop26(u, stride, 1, 8, thresh, ithresh, hev_thresh);
     _filterLoop26(v, stride, 1, 8, thresh, ithresh, hev_thresh);
   }
 
-  void hFilter8(InputBuffer u, InputBuffer v, int stride, int thresh, int ithresh,
-                int hev_thresh) {
+  void hFilter8(InputBuffer u, InputBuffer v, int stride, int thresh,
+      int ithresh, int hev_thresh) {
     _filterLoop26(u, 1, stride, 8, thresh, ithresh, hev_thresh);
     _filterLoop26(v, 1, stride, 8, thresh, ithresh, hev_thresh);
   }
 
-  void vFilter8i(InputBuffer u, InputBuffer v, int stride, int thresh, int ithresh,
-                 int hev_thresh) {
+  void vFilter8i(InputBuffer u, InputBuffer v, int stride, int thresh,
+      int ithresh, int hev_thresh) {
     InputBuffer u2 = InputBuffer.from(u, offset: 4 * stride);
     InputBuffer v2 = InputBuffer.from(v, offset: 4 * stride);
     _filterLoop24(u2, stride, 1, 8, thresh, ithresh, hev_thresh);
     _filterLoop24(v2, stride, 1, 8, thresh, ithresh, hev_thresh);
   }
 
-  void hFilter8i(InputBuffer u, InputBuffer v, int stride, int thresh, int ithresh,
-                 int hev_thresh) {
+  void hFilter8i(InputBuffer u, InputBuffer v, int stride, int thresh,
+      int ithresh, int hev_thresh) {
     InputBuffer u2 = InputBuffer.from(u, offset: 4);
     InputBuffer v2 = InputBuffer.from(v, offset: 4);
     _filterLoop24(u2, 1, stride, 8, thresh, ithresh, hev_thresh);
@@ -107,7 +105,7 @@ class VP8Filter {
   }
 
   void _filterLoop26(InputBuffer p, int hstride, int vstride, int size,
-                     int thresh, int ithresh, int hev_thresh) {
+      int thresh, int ithresh, int hev_thresh) {
     InputBuffer p2 = InputBuffer.from(p);
     while (size-- > 0) {
       if (_needsFilter2(p2, hstride, thresh, ithresh)) {
@@ -122,7 +120,7 @@ class VP8Filter {
   }
 
   void _filterLoop24(InputBuffer p, int hstride, int vstride, int size,
-                     int thresh, int ithresh, int hev_thresh) {
+      int thresh, int ithresh, int hev_thresh) {
     InputBuffer p2 = InputBuffer.from(p);
     while (size-- > 0) {
       if (_needsFilter2(p2, hstride, thresh, ithresh)) {
@@ -136,9 +134,7 @@ class VP8Filter {
     }
   }
 
-  /**
-   * 4 pixels in, 2 pixels out
-   */
+  /// 4 pixels in, 2 pixels out
   void _doFilter2(InputBuffer p, int step) {
     final int p1 = p[-2 * step];
     final int p0 = p[-step];
@@ -151,9 +147,7 @@ class VP8Filter {
     p[0] = clip1[255 + q0 - a1];
   }
 
-  /**
-   * 4 pixels in, 4 pixels out
-   */
+  /// 4 pixels in, 4 pixels out
   void _doFilter4(InputBuffer p, int step) {
     final int p1 = p[-2 * step];
     final int p0 = p[-step];
@@ -169,9 +163,7 @@ class VP8Filter {
     p[step] = clip1[255 + q1 - a3];
   }
 
-  /**
-   * 6 pixels in, 6 pixels out
-   */
+  /// 6 pixels in, 6 pixels out
   void _doFilter6(InputBuffer p, int step) {
     final int p2 = p[-3 * step];
     final int p1 = p[-2 * step];
@@ -182,7 +174,7 @@ class VP8Filter {
     final int a = sclip1[1020 + 3 * (q0 - p0) + sclip1[1020 + p1 - q1]];
     final int a1 = shiftR(27 * a + 63, 7); // eq. to ((3 * a + 7) * 9) >> 7
     final int a2 = shiftR(18 * a + 63, 7); // eq. to ((2 * a + 7) * 9) >> 7
-    final int a3 = shiftR(9  * a + 63, 7); // eq. to ((1 * a + 7) * 9) >> 7
+    final int a3 = shiftR(9 * a + 63, 7); // eq. to ((1 * a + 7) * 9) >> 7
     p[-3 * step] = clip1[255 + p2 + a3];
     p[-2 * step] = clip1[255 + p1 + a2];
     p[-step] = clip1[255 + p0 + a1];
@@ -220,9 +212,12 @@ class VP8Filter {
       return false;
     }
 
-    return abs0[255 + p3 - p2] <= it && abs0[255 + p2 - p1] <= it &&
-           abs0[255 + p1 - p0] <= it && abs0[255 + q3 - q2] <= it &&
-           abs0[255 + q2 - q1] <= it && abs0[255 + q1 - q0] <= it;
+    return abs0[255 + p3 - p2] <= it &&
+        abs0[255 + p2 - p1] <= it &&
+        abs0[255 + p1 - p0] <= it &&
+        abs0[255 + q3 - q2] <= it &&
+        abs0[255 + q2 - q1] <= it &&
+        abs0[255 + q1 - q0] <= it;
   }
 
   void transformOne(InputBuffer src, InputBuffer dst) {
@@ -230,15 +225,18 @@ class VP8Filter {
     int si = 0;
     int di = 0;
     int tmp = 0;
-    for (int i = 0; i < 4; ++i) { // vertical pass
+    for (int i = 0; i < 4; ++i) {
+      // vertical pass
       final int a = src[si] + src[si + 8]; // [-4096, 4094]
       final int b = src[si] - src[si + 8]; // [-4095, 4095]
-      final int c = _mul(src[si + 4], kC2) - _mul(src[si + 12], kC1); // [-3783, 3783]
-      final int d = _mul(src[si + 4], kC1) + _mul(src[si + 12], kC2); // [-3785, 3781]
-      C[tmp++] = a + d;   // [-7881, 7875]
-      C[tmp++] = b + c;   // [-7878, 7878]
-      C[tmp++] = b - c;   // [-7878, 7878]
-      C[tmp++] = a - d;   // [-7877, 7879]
+      final int c =
+          _mul(src[si + 4], kC2) - _mul(src[si + 12], kC1); // [-3783, 3783]
+      final int d =
+          _mul(src[si + 4], kC1) + _mul(src[si + 12], kC2); // [-3785, 3781]
+      C[tmp++] = a + d; // [-7881, 7875]
+      C[tmp++] = b + c; // [-7878, 7878]
+      C[tmp++] = b - c; // [-7878, 7878]
+      C[tmp++] = a - d; // [-7877, 7879]
       si++;
     }
 
@@ -250,10 +248,11 @@ class VP8Filter {
     // In the worst case scenario, the input to clip_8b() can be as large as
     // [-60713, 60968].
     tmp = 0;
-    for (int i = 0; i < 4; ++i) { // horizontal pass
+    for (int i = 0; i < 4; ++i) {
+      // horizontal pass
       final int dc = C[tmp] + 4;
-      final int a =  dc +  C[tmp + 8];
-      final int b =  dc -  C[tmp + 8];
+      final int a = dc + C[tmp + 8];
+      final int b = dc - C[tmp + 8];
       final int c = _mul(C[tmp + 4], kC2) - _mul(C[tmp + 12], kC1);
       final int d = _mul(C[tmp + 4], kC1) + _mul(C[tmp + 12], kC2);
       _store(dst, di, 0, 0, a + d);
@@ -265,19 +264,18 @@ class VP8Filter {
     }
   }
 
-
   void transform(InputBuffer src, InputBuffer dst, bool doTwo) {
     transformOne(src, dst);
     if (doTwo) {
       transformOne(new InputBuffer.from(src, offset: 16),
-                   new InputBuffer.from(dst, offset: 4));
+          new InputBuffer.from(dst, offset: 4));
     }
   }
 
   void transformUV(InputBuffer src, InputBuffer dst) {
     transform(src, dst, true);
     transform(new InputBuffer.from(src, offset: 2 * 16),
-              new InputBuffer.from(dst, offset: 4 * VP8.BPS), true);
+        new InputBuffer.from(dst, offset: 4 * VP8.BPS), true);
   }
 
   void transformDC(InputBuffer src, InputBuffer dst) {
@@ -295,21 +293,19 @@ class VP8Filter {
     }
     if (src[1 * 16] != 0) {
       transformDC(new InputBuffer.from(src, offset: 1 * 16),
-                  new InputBuffer.from(dst, offset: 4));
+          new InputBuffer.from(dst, offset: 4));
     }
     if (src[2 * 16] != 0) {
       transformDC(new InputBuffer.from(src, offset: 2 * 16),
-                  new InputBuffer.from(dst, offset: 4 * VP8.BPS));
+          new InputBuffer.from(dst, offset: 4 * VP8.BPS));
     }
     if (src[3 * 16] != 0) {
       transformDC(new InputBuffer.from(src, offset: 3 * 16),
-                  new InputBuffer.from(dst, offset: 4 * VP8.BPS + 4));
+          new InputBuffer.from(dst, offset: 4 * VP8.BPS + 4));
     }
   }
 
-  /**
-   * Simplified transform when only in[0], in[1] and in[4] are non-zero
-   */
+  /// Simplified transform when only in[0], in[1] and in[4] are non-zero
   void transformAC3(InputBuffer src, InputBuffer dst) {
     final int a = src[0] + 4;
     final int c4 = _mul(src[4], kC2);
@@ -322,16 +318,17 @@ class VP8Filter {
     _store2(dst, 3, a - d4, d1, c1);
   }
 
-  static int AVG3(a, b, c) => shiftR(((a) + 2 * (b) + (c) + 2), 2);
-  static int AVG2(a, b) => shiftR(((a) + (b) + 1), 1);
+  static int AVG3(int a, int b, int c) => shiftR(((a) + 2 * (b) + (c) + 2), 2);
+  static int AVG2(int a, int b) => shiftR(((a) + (b) + 1), 1);
 
   static void VE4(InputBuffer dst) {
     int top = -VP8.BPS; // dst +
     final List<int> vals = [
-       AVG3(dst[top - 1], dst[top],     dst[top + 1]),
-       AVG3(dst[top],     dst[top + 1], dst[top + 2]),
-       AVG3(dst[top + 1], dst[top + 2], dst[top + 3]),
-       AVG3(dst[top + 2], dst[top + 3], dst[top + 4])];
+      AVG3(dst[top - 1], dst[top], dst[top + 1]),
+      AVG3(dst[top], dst[top + 1], dst[top + 2]),
+      AVG3(dst[top + 1], dst[top + 2], dst[top + 3]),
+      AVG3(dst[top + 2], dst[top + 3], dst[top + 4])
+    ];
 
     for (int i = 0; i < 4; ++i) {
       dst.memcpy(i * VP8.BPS, 4, vals);
@@ -356,7 +353,8 @@ class VP8Filter {
     d2.toUint32List()[0] = 0x01010101 * AVG3(D, E, E);
   }
 
-  static void DC4(InputBuffer dst) {   // DC
+  static void DC4(InputBuffer dst) {
+    // DC
     int dc = 4;
     for (int i = 0; i < 4; ++i) {
       dc += dst[i - VP8.BPS] + dst[-1 + i * VP8.BPS];
@@ -394,11 +392,9 @@ class VP8Filter {
     trueMotion(dst, 16);
   }
 
-  static int DST(x, y) => x + y * VP8.BPS;
+  static int DST(int x, int y) => x + y * VP8.BPS;
 
-  /**
-   * Down-right
-   */
+  /// Down-right
   static void RD4(InputBuffer dst) {
     final int I = dst[-1 + 0 * VP8.BPS];
     final int J = dst[-1 + 1 * VP8.BPS];
@@ -413,15 +409,14 @@ class VP8Filter {
     dst[DST(0, 3)] = AVG3(J, K, L);
     dst[DST(0, 2)] = dst[DST(1, 3)] = AVG3(I, J, K);
     dst[DST(0, 1)] = dst[DST(1, 2)] = dst[DST(2, 3)] = AVG3(X, I, J);
-    dst[DST(0, 0)] = dst[DST(1, 1)] = dst[DST(2, 2)] = dst[DST(3, 3)] = AVG3(A, X, I);
+    dst[DST(0, 0)] =
+        dst[DST(1, 1)] = dst[DST(2, 2)] = dst[DST(3, 3)] = AVG3(A, X, I);
     dst[DST(1, 0)] = dst[DST(2, 1)] = dst[DST(3, 2)] = AVG3(B, A, X);
     dst[DST(2, 0)] = dst[DST(3, 1)] = AVG3(C, B, A);
     dst[DST(3, 0)] = AVG3(D, C, B);
   }
 
-  /**
-   * Down-Left
-   */
+  /// Down-Left
   static void LD4(InputBuffer dst) {
     final int A = dst[0 - VP8.BPS];
     final int B = dst[1 - VP8.BPS];
@@ -434,15 +429,14 @@ class VP8Filter {
     dst[DST(0, 0)] = AVG3(A, B, C);
     dst[DST(1, 0)] = dst[DST(0, 1)] = AVG3(B, C, D);
     dst[DST(2, 0)] = dst[DST(1, 1)] = dst[DST(0, 2)] = AVG3(C, D, E);
-    dst[DST(3, 0)] = dst[DST(2, 1)] = dst[DST(1, 2)] = dst[DST(0, 3)] = AVG3(D, E, F);
+    dst[DST(3, 0)] =
+        dst[DST(2, 1)] = dst[DST(1, 2)] = dst[DST(0, 3)] = AVG3(D, E, F);
     dst[DST(3, 1)] = dst[DST(2, 2)] = dst[DST(1, 3)] = AVG3(E, F, G);
     dst[DST(3, 2)] = dst[DST(2, 3)] = AVG3(F, G, H);
     dst[DST(3, 3)] = AVG3(G, H, H);
   }
 
-  /**
-   * Vertical-Right
-   */
+  /// Vertical-Right
   static void VR4(InputBuffer dst) {
     final int I = dst[-1 + 0 * VP8.BPS];
     final int J = dst[-1 + 1 * VP8.BPS];
@@ -465,9 +459,7 @@ class VP8Filter {
     dst[DST(3, 1)] = AVG3(B, C, D);
   }
 
-  /**
-   * Vertical-Left
-   */
+  /// Vertical-Left
   static void VL4(InputBuffer dst) {
     final int A = dst[0 - VP8.BPS];
     final int B = dst[1 - VP8.BPS];
@@ -490,9 +482,7 @@ class VP8Filter {
     dst[DST(3, 3)] = AVG3(F, G, H);
   }
 
-  /**
-   * Horizontal-Up
-   */
+  /// Horizontal-Up
   static void HU4(InputBuffer dst) {
     final int I = dst[-1 + 0 * VP8.BPS];
     final int J = dst[-1 + 1 * VP8.BPS];
@@ -504,13 +494,11 @@ class VP8Filter {
     dst[DST(1, 0)] = AVG3(I, J, K);
     dst[DST(3, 0)] = dst[DST(1, 1)] = AVG3(J, K, L);
     dst[DST(3, 1)] = dst[DST(1, 2)] = AVG3(K, L, L);
-    dst[DST(3, 2)] = dst[DST(2, 2)] = dst[DST(0, 3)] = dst[DST(1, 3)] =
-                     dst[DST(2, 3)] = dst[DST(3, 3)] = L;
+    dst[DST(3, 2)] = dst[DST(2, 2)] =
+        dst[DST(0, 3)] = dst[DST(1, 3)] = dst[DST(2, 3)] = dst[DST(3, 3)] = L;
   }
 
-  /**
-   * Horizontal-Down
-   */
+  /// Horizontal-Down
   static void HD4(InputBuffer dst) {
     final int I = dst[-1 + 0 * VP8.BPS];
     final int J = dst[-1 + 1 * VP8.BPS];
@@ -534,13 +522,15 @@ class VP8Filter {
     dst[DST(1, 3)] = AVG3(L, K, J);
   }
 
-  static void VE16(InputBuffer dst) { // vertical
+  static void VE16(InputBuffer dst) {
+    // vertical
     for (int j = 0; j < 16; ++j) {
       dst.memcpy(j * VP8.BPS, 16, dst, -VP8.BPS);
     }
   }
 
-  static void HE16(InputBuffer dst) { // horizontal
+  static void HE16(InputBuffer dst) {
+    // horizontal
     int di = 0;
     for (int j = 16; j > 0; --j) {
       dst.memset(di, 16, dst[di - 1]);
@@ -554,7 +544,8 @@ class VP8Filter {
     }
   }
 
-  static void DC16(InputBuffer dst) { // DC
+  static void DC16(InputBuffer dst) {
+    // DC
     int DC = 16;
     for (int j = 0; j < 16; ++j) {
       DC += dst[-1 + j * VP8.BPS] + dst[j - VP8.BPS];
@@ -562,9 +553,7 @@ class VP8Filter {
     Put16(DC >> 5, dst);
   }
 
-  /**
-   * DC with top samples not available
-   */
+  /// DC with top samples not available
   static void DC16NoTop(InputBuffer dst) {
     int DC = 8;
     for (int j = 0; j < 16; ++j) {
@@ -573,9 +562,7 @@ class VP8Filter {
     Put16(DC >> 4, dst);
   }
 
-  /**
-   * DC with left samples not available
-   */
+  /// DC with left samples not available
   static void DC16NoLeft(InputBuffer dst) {
     int DC = 8;
     for (int i = 0; i < 16; ++i) {
@@ -584,9 +571,7 @@ class VP8Filter {
     Put16(DC >> 4, dst);
   }
 
-  /**
-   * DC with no top and left samples
-   */
+  /// DC with no top and left samples
   static void DC16NoTopLeft(InputBuffer dst) {
     Put16(0x80, dst);
   }
@@ -605,9 +590,7 @@ class VP8Filter {
     }
   }
 
-  /**
-   * helper for chroma-DC predictions
-   */
+  /// helper for chroma-DC predictions
   static void Put8x8uv(int value, InputBuffer dst) {
     for (int j = 0; j < 8; ++j) {
       dst.memset(j * VP8.BPS, 8, value);
@@ -622,9 +605,7 @@ class VP8Filter {
     Put8x8uv(dc0 >> 4, dst);
   }
 
-  /**
-   * DC with no left samples
-   */
+  /// DC with no left samples
   static void DC8uvNoLeft(InputBuffer dst) {
     int dc0 = 4;
     for (int i = 0; i < 8; ++i) {
@@ -633,9 +614,7 @@ class VP8Filter {
     Put8x8uv(dc0 >> 3, dst);
   }
 
-  /**
-   * DC with no top samples
-   */
+  /// DC with no top samples
   static void DC8uvNoTop(InputBuffer dst) {
     int dc0 = 4;
     for (int i = 0; i < 8; ++i) {
@@ -644,22 +623,43 @@ class VP8Filter {
     Put8x8uv(dc0 >> 3, dst);
   }
 
-  /**
-   * DC with nothing
-   */
+  /// DC with nothing
   static void DC8uvNoTopLeft(InputBuffer dst) {
     Put8x8uv(0x80, dst);
   }
 
-  static const List PredLuma4 = const [
-      DC4, TM4, VE4, HE4, RD4, VR4, LD4, VL4, HD4, HU4 ];
+  static const PredLuma4 = [
+    DC4,
+    TM4,
+    VE4,
+    HE4,
+    RD4,
+    VR4,
+    LD4,
+    VL4,
+    HD4,
+    HU4
+  ];
 
-  static const List PredLuma16 = const [
-      DC16, TM16, VE16, HE16, DC16NoTop, DC16NoLeft, DC16NoTopLeft ];
+  static const PredLuma16 = [
+    DC16,
+    TM16,
+    VE16,
+    HE16,
+    DC16NoTop,
+    DC16NoLeft,
+    DC16NoTopLeft
+  ];
 
-  static const List PredChroma8 = const [
-      DC8uv, TM8uv, VE8uv, HE8uv, DC8uvNoTop, DC8uvNoLeft, DC8uvNoTopLeft ];
-
+  static const PredChroma8 = [
+    DC8uv,
+    TM8uv,
+    VE8uv,
+    HE8uv,
+    DC8uvNoTop,
+    DC8uvNoLeft,
+    DC8uvNoTopLeft
+  ];
 
   static const int kC1 = 20091 + (1 << 16);
   static const int kC2 = 35468;
@@ -682,12 +682,16 @@ class VP8Filter {
 
   /// abs(i)
   static Uint8List abs0 = Uint8List(255 + 255 + 1);
+
   /// abs(i)>>1
   static Uint8List abs1 = Uint8List(255 + 255 + 1);
+
   /// clips [-1020, 1020] to [-128, 127]
   static Int8List sclip1 = Int8List(1020 + 1020 + 1);
+
   /// clips [-112, 112] to [-16, 15]
   static Int8List sclip2 = Int8List(112 + 112 + 1);
+
   /// clips [-255,510] to [0,255]
   static Uint8List clip1 = Uint8List(255 + 510 + 1);
 

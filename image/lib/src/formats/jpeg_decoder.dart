@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import '../animation.dart';
 import '../color.dart';
 import '../exif_data.dart';
@@ -11,16 +9,12 @@ import 'decoder.dart';
 import 'jpeg/jpeg_data.dart';
 import 'jpeg/jpeg_info.dart';
 
-/**
- * Decode a jpeg encoded image.
- */
+/// Decode a jpeg encoded image.
 class JpegDecoder extends Decoder {
   JpegInfo info;
   InputBuffer input;
 
-  /**
-   * Is the given file a valid JPEG image?
-   */
+  /// Is the given file a valid JPEG image?
   bool isValidFile(List<int> data) {
     return new JpegData().validate(data);
   }
@@ -51,7 +45,7 @@ class JpegDecoder extends Decoder {
     return image;
   }
 
-  Image decodeImage(List<int> data, {int frame: 0}) {
+  Image decodeImage(List<int> data, {int frame = 0}) {
     JpegData jpeg = JpegData();
     jpeg.read(data);
 

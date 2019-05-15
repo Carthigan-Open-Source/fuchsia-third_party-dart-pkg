@@ -27,16 +27,17 @@ class JpegFrame {
 
     for (int componentId in components.keys) {
       JpegComponent component = components[componentId];
-      int blocksPerLine = ((samplesPerLine / 8).ceil() *
-                           component.hSamples / maxHSamples).ceil();
-      int blocksPerColumn = ((scanLines / 8).ceil() *
-                             component.vSamples / maxVSamples).ceil();
+      int blocksPerLine =
+          ((samplesPerLine / 8).ceil() * component.hSamples / maxHSamples)
+              .ceil();
+      int blocksPerColumn =
+          ((scanLines / 8).ceil() * component.vSamples / maxVSamples).ceil();
       int blocksPerLineForMcu = mcusPerLine * component.hSamples;
       int blocksPerColumnForMcu = mcusPerColumn * component.vSamples;
 
-      List blocks = List(blocksPerColumnForMcu);
+      final blocks = List<dynamic>(blocksPerColumnForMcu);
       for (int i = 0; i < blocksPerColumnForMcu; i++) {
-        List row = List(blocksPerLineForMcu);
+        final row = List<dynamic>(blocksPerLineForMcu);
         for (int j = 0; j < blocksPerLineForMcu; j++) {
           row[j] = Int32List(64);
         }
