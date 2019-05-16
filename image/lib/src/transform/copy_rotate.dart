@@ -4,7 +4,8 @@ import '../image.dart';
 import '../util/interpolation.dart';
 
 /// Returns a copy of the [src] image, rotated by [angle] degrees.
-Image copyRotate(Image src, num angle, {int interpolation = LINEAR}) {
+Image copyRotate(Image src, num angle,
+    {Interpolation interpolation = Interpolation.nearest}) {
   num nangle = angle % 360.0;
 
   // Optimized version for orthogonal angles.
@@ -16,7 +17,8 @@ Image copyRotate(Image src, num angle, {int interpolation = LINEAR}) {
     switch (iangle) {
       case 1: // 90 deg.
         Image dst =
-            Image(src.height, src.width, src.format, src.exif, src.iccProfile);
+            Image(src.height, src.width, channels: src.channels,
+                exif: src.exif, iccp: src.iccProfile);
         for (int y = 0; y < dst.height; ++y) {
           for (int x = 0; x < dst.width; ++x) {
             dst.setPixel(x, y, src.getPixel(y, hm1 - x));
@@ -25,7 +27,8 @@ Image copyRotate(Image src, num angle, {int interpolation = LINEAR}) {
         return dst;
       case 2: // 180 deg.
         Image dst =
-            Image(src.width, src.height, src.format, src.exif, src.iccProfile);
+            Image(src.width, src.height, channels: src.channels, exif: src.exif,
+                iccp: src.iccProfile);
         for (int y = 0; y < dst.height; ++y) {
           for (int x = 0; x < dst.width; ++x) {
             dst.setPixel(x, y, src.getPixel(wm1 - x, hm1 - y));
@@ -34,7 +37,8 @@ Image copyRotate(Image src, num angle, {int interpolation = LINEAR}) {
         return dst;
       case 3: // 270 deg.
         Image dst =
-            Image(src.height, src.width, src.format, src.exif, src.iccProfile);
+            Image(src.height, src.width, channels: src.channels, exif: src.exif,
+                iccp: src.iccProfile);
         for (int y = 0; y < dst.height; ++y) {
           for (int x = 0; x < dst.width; ++x) {
             dst.setPixel(x, y, src.getPixel(wm1 - y, x));
@@ -42,25 +46,25 @@ Image copyRotate(Image src, num angle, {int interpolation = LINEAR}) {
         }
         return dst;
       default: // 0 deg.
-        return new Image.from(src);
+        return Image.from(src);
     }
   }
 
   // Generic angle.
-  double rad = (nangle * pi / 180.0);
-  double ca = cos(rad);
-  double sa = sin(rad);
-  double ux = (src.width * ca).abs();
-  double uy = (src.width * sa).abs();
-  double vx = (src.height * sa).abs();
-  double vy = (src.height * ca).abs();
-  double w2 = 0.5 * src.width;
-  double h2 = 0.5 * src.height;
-  double dw2 = 0.5 * (ux + vx);
-  double dh2 = 0.5 * (uy + vy);
+  num rad = (nangle * pi / 180.0);
+  num ca = cos(rad);
+  num sa = sin(rad);
+  num ux = (src.width * ca).abs();
+  num uy = (src.width * sa).abs();
+  num vx = (src.height * sa).abs();
+  num vy = (src.height * ca).abs();
+  num w2 = 0.5 * src.width;
+  num h2 = 0.5 * src.height;
+  num dw2 = 0.5 * (ux + vx);
+  num dh2 = 0.5 * (uy + vy);
 
-  Image dst = Image((ux + vx).toInt(), (uy + vy).toInt(), Image.RGBA, src.exif,
-      src.iccProfile);
+  Image dst = Image((ux + vx).toInt(), (uy + vy).toInt(),
+      channels: Channels.rgba, exif: src.exif, iccp: src.iccProfile);
 
   for (int y = 0; y < dst.height; ++y) {
     for (int x = 0; x < dst.width; ++x) {

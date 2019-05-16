@@ -13,24 +13,24 @@ class TiffDecoder extends Decoder {
 
   /// Is the given file a valid TIFF image?
   bool isValidFile(List<int> data) {
-    return _readHeader(new InputBuffer(data)) != null;
+    return _readHeader(InputBuffer(data)) != null;
   }
 
   /// Validate the file is a Gif image and get information about it.
   /// If the file is not a valid Gif image, null is returned.
   TiffInfo startDecode(List<int> bytes) {
-    _input = InputBuffer(new Uint8List.fromList(bytes));
+    _input = InputBuffer(Uint8List.fromList(bytes));
     info = _readHeader(_input);
     return info;
   }
 
-  /// How many frames are available to be decoded.  [startDecode] should have
+  /// How many frames are available to be decoded. [startDecode] should have
   /// been called first. Non animated image files will have a single frame.
   int numFrames() => info != null ? info.images.length : 0;
 
   /// Decode a single frame from the data stat was set with [startDecode].
   /// If [frame] is out of the range of available frames, null is returned.
-  /// Non animated image files will only have [frame] 0.  An [AnimationFrame]
+  /// Non animated image files will only have [frame] 0. An [AnimationFrame]
   /// is returned, which provides the image, and top-left coordinates of the
   /// image, as animated frames may only occupy a subset of the canvas.
   Image decodeFrame(int frame) {
@@ -41,11 +41,11 @@ class TiffDecoder extends Decoder {
     return info.images[frame].decode(_input);
   }
 
-  /// Decode the file and extract a single image from it.  If the file is
-  /// animated, the specified [frame] will be decoded.  If there was a problem
+  /// Decode the file and extract a single image from it. If the file is
+  /// animated, the specified [frame] will be decoded. If there was a problem
   /// decoding the file, null is returned.
   Image decodeImage(List<int> data, {int frame = 0}) {
-    InputBuffer ptr = InputBuffer(new Uint8List.fromList(data));
+    InputBuffer ptr = InputBuffer(Uint8List.fromList(data));
 
     TiffInfo info = _readHeader(ptr);
     if (info == null) {
@@ -56,7 +56,7 @@ class TiffDecoder extends Decoder {
   }
 
   HdrImage decodeHdrImage(List<int> data, {int frame = 0}) {
-    InputBuffer ptr = InputBuffer(new Uint8List.fromList(data));
+    InputBuffer ptr = InputBuffer(Uint8List.fromList(data));
 
     TiffInfo info = _readHeader(ptr);
     if (info == null) {
@@ -66,8 +66,8 @@ class TiffDecoder extends Decoder {
     return info.images[frame].decodeHdr(ptr);
   }
 
-  /// Decode all of the frames from an animation.  If the file is not an
-  /// animation, a single frame animation is returned.  If there was a problem
+  /// Decode all of the frames from an animation. If the file is not an
+  /// animation, a single frame animation is returned. If there was a problem
   /// decoding the file, null is returned.
   Animation decodeAnimation(List<int> data) {
     if (startDecode(data) == null) {
@@ -77,7 +77,7 @@ class TiffDecoder extends Decoder {
     Animation anim = Animation();
     anim.width = info.width;
     anim.height = info.height;
-    anim.frameType = Animation.PAGE;
+    anim.frameType = FrameType.page;
     for (int i = 0, len = numFrames(); i < len; ++i) {
       Image image = decodeFrame(i);
       if (i == null) {
@@ -89,7 +89,7 @@ class TiffDecoder extends Decoder {
     return anim;
   }
 
-  /// Read the TIFF header and IFD blocks.
+  // Read the TIFF header and IFD blocks.
   TiffInfo _readHeader(InputBuffer p) {
     TiffInfo info = TiffInfo();
     int byteOrder = p.readUint16();
