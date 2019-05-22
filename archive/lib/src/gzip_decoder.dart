@@ -3,9 +3,7 @@ import 'util/crc32.dart';
 import 'util/input_stream.dart';
 import 'zlib/inflate.dart';
 
-/**
- * Decompress data with the gzip format decoder.
- */
+/// Decompress data with the gzip format decoder.
 class GZipDecoder {
   static const int SIGNATURE = 0x8b1f;
   static const int DEFLATE = 8;
@@ -15,31 +13,31 @@ class GZipDecoder {
   static const int FLAG_NAME = 0x08;
   static const int FLAG_COMMENT = 0x10;
 
-  List<int> decodeBytes(List<int> data, {bool verify: false}) {
-    return decodeBuffer(new InputStream(data), verify: verify);
+  List<int> decodeBytes(List<int> data, {bool verify = false}) {
+    return decodeBuffer(InputStream(data), verify: verify);
   }
 
   void decodeStream(dynamic input, dynamic output) {
     _readHeader(input);
-    new Inflate.stream(input, output);
+    Inflate.stream(input, output);
   }
 
-  List<int> decodeBuffer(dynamic input, {bool verify: false}) {
+  List<int> decodeBuffer(dynamic input, {bool verify = false}) {
     _readHeader(input);
 
     // Inflate
-    List<int> buffer = new Inflate.buffer(input).getBytes();
+    List<int> buffer = Inflate.buffer(input).getBytes();
 
     if (verify) {
       int crc = input.readUint32();
       int computedCrc = getCrc32(buffer);
       if (crc != computedCrc) {
-        throw new ArchiveException('Invalid CRC checksum');
+        throw ArchiveException('Invalid CRC checksum');
       }
 
       int size = input.readUint32();
       if (size != buffer.length) {
-        throw new ArchiveException('Size of decompressed file not correct');
+        throw ArchiveException('Size of decompressed file not correct');
       }
     }
 
@@ -90,12 +88,12 @@ class GZipDecoder {
 
     int signature = input.readUint16();
     if (signature != SIGNATURE) {
-      throw new ArchiveException('Invalid GZip Signature');
+      throw ArchiveException('Invalid GZip Signature');
     }
 
     int compressionMethod = input.readByte();
     if (compressionMethod != DEFLATE) {
-      throw new ArchiveException('Invalid GZip Compression Methos');
+      throw ArchiveException('Invalid GZip Compression Methos');
     }
 
     int flags = input.readByte();
