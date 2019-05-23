@@ -4,7 +4,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:meta/meta.dart';
 import 'package:file/file.dart';
@@ -90,11 +89,11 @@ class RecordingFile extends RecordingFileSystemEntity<File> implements File {
   RandomAccessFile _openSync({FileMode mode: FileMode.read}) =>
       _wrapRandomAccessFile(delegate.openSync(mode: mode));
 
-  StreamReference<Uint8List> _openRead([int start, int end]) {
-    return new _BlobStreamReference<Uint8List>(
+  StreamReference<List<int>> _openRead([int start, int end]) {
+    return new _BlobStreamReference<List<int>>(
       file: _newRecordingFile(),
       stream: delegate.openRead(start, end),
-      writer: (File file, Uint8List bytes) {
+      writer: (File file, List<int> bytes) {
         file.writeAsBytesSync(bytes, mode: FileMode.append, flush: true);
       },
     );
@@ -107,21 +106,21 @@ class RecordingFile extends RecordingFileSystemEntity<File> implements File {
     );
   }
 
-  FutureReference<Uint8List> _readAsBytes() {
-    return new _BlobFutureReference<Uint8List>(
+  FutureReference<List<int>> _readAsBytes() {
+    return new _BlobFutureReference<List<int>>(
       file: _newRecordingFile(),
       future: delegate.readAsBytes(),
-      writer: (File file, Uint8List bytes) async {
+      writer: (File file, List<int> bytes) async {
         await file.writeAsBytes(bytes, flush: true);
       },
     );
   }
 
-  ResultReference<Uint8List> _readAsBytesSync() {
-    return new _BlobReference<Uint8List>(
+  ResultReference<List<int>> _readAsBytesSync() {
+    return new _BlobReference<List<int>>(
       file: _newRecordingFile(),
       value: delegate.readAsBytesSync(),
-      writer: (File file, Uint8List bytes) {
+      writer: (File file, List<int> bytes) {
         file.writeAsBytesSync(bytes, flush: true);
       },
     );

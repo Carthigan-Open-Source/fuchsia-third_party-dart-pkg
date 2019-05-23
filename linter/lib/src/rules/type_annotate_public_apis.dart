@@ -12,9 +12,9 @@ const _desc = r'Type annotate public APIs.';
 
 const _details = r'''
 
-From [effective dart](https://www.dartlang.org/guides/language/effective-dart/design#prefer-type-annotating-public-fields-and-top-level-variables-if-the-type-isnt-obvious):
+From [effective dart](https://www.dartlang.org/effective-dart/design/#do-type-annotate-public-apis):
 
-**PREFER** type annotating public APIs.
+**DO** type annotate public APIs.
 
 Type annotations are important documentation for how a library should be used.
 Annotating the parameter and return types of public methods and functions helps
@@ -138,7 +138,7 @@ class _VisitorHelper extends RecursiveAstVisitor {
 
   @override
   visitVariableDeclaration(VariableDeclaration node) {
-    if (!isPrivate(node.name) && !node.isConst) {
+    if (!isPrivate(node.name)) {
       rule.reportLint(node.name);
     }
   }

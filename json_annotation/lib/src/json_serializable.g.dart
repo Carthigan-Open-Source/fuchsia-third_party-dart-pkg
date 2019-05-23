@@ -1,5 +1,3 @@
-// ignore_for_file: deprecated_member_use,deprecated_member_use_from_same_package
-
 // GENERATED CODE - DO NOT MODIFY BY HAND
 
 part of 'json_serializable.dart';
@@ -98,6 +96,5 @@ T _$enumDecodeNullable<T>(Map<T, dynamic> enumValues, dynamic source) {
 const _$FieldRenameEnumMap = <FieldRename, dynamic>{
   FieldRename.none: 'none',
   FieldRename.kebab: 'kebab',
-  FieldRename.snake: 'snake',
-  FieldRename.pascal: 'pascal'
+  FieldRename.snake: 'snake'
 };

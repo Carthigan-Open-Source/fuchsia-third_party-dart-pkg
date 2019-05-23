@@ -9,11 +9,10 @@ import 'package:xml/src/xml/utils/node_type.dart';
 /// Abstract XML node with actual children.
 abstract class XmlParent extends XmlNode {
   /// Create a node with a list of [children].
-  XmlParent(Set<XmlNodeType> supportedChildrenTypes,
-      Iterable<XmlNode> childrenIterable)
+  XmlParent(Set<XmlNodeType> supportedChildrenTypes, Iterable<XmlNode> children)
       : children = XmlNodeList(supportedChildrenTypes) {
-    children.attachParent(this);
-    children.addAll(childrenIterable);
+    this.children.attachParent(this);
+    this.children.addAll(children);
   }
 
   /// Return the direct children of this node.

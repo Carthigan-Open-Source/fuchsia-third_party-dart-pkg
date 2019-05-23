@@ -28,7 +28,7 @@ class ZipFile {
     if (input != null) {
       signature = input.readUint32();
       if (signature != SIGNATURE) {
-        throw ArchiveException('Invalid Zip Signature');
+        throw new ArchiveException('Invalid Zip Signature');
       }
 
       version = input.readUint16();
@@ -71,9 +71,11 @@ class ZipFile {
     }
   }
 
-  /// This will decompress the data (if necessary) in order to calculate the
-  /// crc32 checksum for the decompressed data and verify it with the value
-  /// stored in the zip.
+  /**
+   * This will decompress the data (if necessary) in order to calculate the
+   * crc32 checksum for the decompressed data and verify it with the value
+   * stored in the zip.
+   */
   bool verifyCrc32() {
     if (_computedCrc32 == null) {
       _computedCrc32 = getCrc32(content);
@@ -81,8 +83,10 @@ class ZipFile {
     return _computedCrc32 == crc32;
   }
 
-  /// Get the decompressed content from the file.  The file isn't decompressed
-  /// until it is requested.
+  /**
+   * Get the decompressed content from the file.  The file isn't decompressed
+   * until it is requested.
+   */
   List<int> get content {
     if (_content == null) {
       if (_isEncrypted) {
@@ -91,7 +95,7 @@ class ZipFile {
       }
 
       if (compressionMethod == DEFLATE) {
-        _content = Inflate.buffer(_rawContent, uncompressedSize).getBytes();
+        _content = new Inflate.buffer(_rawContent, uncompressedSize).getBytes();
         compressionMethod = STORE;
       } else {
         _content = _rawContent.toUint8List();
@@ -147,7 +151,7 @@ class ZipFile {
       _updateKeys(temp);
       bytes[i] = temp;
     }
-    return InputStream(bytes);
+    return new InputStream(bytes);
   }
 
   /// Content of the file.  If compressionMethod is not STORE, then it is

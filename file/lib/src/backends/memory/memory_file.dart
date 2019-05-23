@@ -5,7 +5,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' show min;
-import 'dart:typed_data';
 
 import 'package:file/file.dart';
 import 'package:file/src/common.dart' as common;
@@ -177,18 +176,18 @@ class MemoryFile extends MemoryFileSystemEntity implements File {
       throw new UnimplementedError('TODO');
 
   @override
-  Stream<Uint8List> openRead([int start, int end]) {
+  Stream<List<int>> openRead([int start, int end]) {
     try {
       FileNode node = resolvedBacking;
-      Uint8List content = node.content;
+      List<int> content = node.content;
       if (start != null) {
         content = end == null
             ? content.sublist(start)
             : content.sublist(start, min(end, content.length));
       }
-      return new Stream<Uint8List>.fromIterable(<Uint8List>[content]);
+      return new Stream<List<int>>.fromIterable(<List<int>>[content]);
     } catch (e) {
-      return new Stream<Uint8List>.fromFuture(new Future<Uint8List>.error(e));
+      return new Stream<List<int>>.fromFuture(new Future<List<int>>.error(e));
     }
   }
 
@@ -205,11 +204,10 @@ class MemoryFile extends MemoryFileSystemEntity implements File {
   }
 
   @override
-  Future<Uint8List> readAsBytes() async => readAsBytesSync();
+  Future<List<int>> readAsBytes() async => readAsBytesSync();
 
   @override
-  Uint8List readAsBytesSync() =>
-      Uint8List.fromList((resolvedBacking as FileNode).content);
+  List<int> readAsBytesSync() => (resolvedBacking as FileNode).content;
 
   @override
   Future<String> readAsString({Encoding encoding: utf8}) async =>
@@ -250,7 +248,7 @@ class MemoryFile extends MemoryFileSystemEntity implements File {
     }
     FileNode node = _resolvedBackingOrCreate;
     _truncateIfNecessary(node, mode);
-    node.write(bytes);
+    node.content.addAll(bytes);
     node.touch();
   }
 
@@ -280,7 +278,7 @@ class MemoryFile extends MemoryFileSystemEntity implements File {
 
   void _truncateIfNecessary(FileNode node, io.FileMode mode) {
     if (mode == io.FileMode.write || mode == io.FileMode.writeOnly) {
-      node.clear();
+      node.content.clear();
     }
   }
 
@@ -404,7 +402,7 @@ class _FileSink implements io.IOSink {
 
   void _addData(List<int> data) {
     _pendingWrites = _pendingWrites.then((FileNode node) {
-      node.write(data);
+      node.content.addAll(data);
       return node;
     });
   }

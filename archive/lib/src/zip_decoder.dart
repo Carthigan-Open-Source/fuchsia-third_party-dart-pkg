@@ -7,19 +7,19 @@ import 'zip/zip_file.dart';
 import 'archive.dart';
 import 'archive_file.dart';
 
-/// Decode a zip formatted buffer into an [Archive] object.
+/**
+ * Decode a zip formatted buffer into an [Archive] object.
+ */
 class ZipDecoder {
   ZipDirectory directory;
 
-  Archive decodeBytes(List<int> data, {bool verify = false, String password}) {
-    return decodeBuffer(InputStream(data),
-        verify: verify, password: password);
+  Archive decodeBytes(List<int> data, {bool verify: false, String password}) {
+    return decodeBuffer(new InputStream(data), verify: verify, password: password);
   }
 
-  Archive decodeBuffer(InputStream input,
-      {bool verify = false, String password}) {
-    directory = ZipDirectory.read(input, password: password);
-    Archive archive = Archive();
+  Archive decodeBuffer(InputStream input, {bool verify: false, String password}) {
+    directory = new ZipDirectory.read(input, password: password);
+    Archive archive = new Archive();
 
     for (ZipFileHeader zfh in directory.fileHeaders) {
       ZipFile zf = zfh.file;
@@ -31,13 +31,13 @@ class ZipDecoder {
       if (verify) {
         int computedCrc = getCrc32(zf.content);
         if (computedCrc != zf.crc32) {
-          throw ArchiveException('Invalid CRC for file in archive.');
+          throw new ArchiveException('Invalid CRC for file in archive.');
         }
       }
 
       var content = zf.rawContent;
-      var file = ArchiveFile(
-          zf.filename, zf.uncompressedSize, content, zf.compressionMethod);
+      var file = new ArchiveFile(zf.filename, zf.uncompressedSize,
+          content, zf.compressionMethod);
       file.mode = mode >> 16;
 
       // see https://github.com/brendan-duncan/archive/issues/21

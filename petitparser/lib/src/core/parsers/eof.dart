@@ -12,8 +12,7 @@ Parser endOfInput([String message = 'end of input expected']) =>
 class EndOfInputParser extends Parser<void> {
   final String message;
 
-  EndOfInputParser(this.message)
-      : assert(message != null, 'message must not be null');
+  EndOfInputParser(this.message) : assert(message != null);
 
   @override
   Result parseOn(Context context) => context.position < context.buffer.length

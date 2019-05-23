@@ -5,7 +5,6 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
-import 'package:analyzer/src/dart/element/member.dart'; // ignore: implementation_imports
 import 'package:linter/src/analyzer.dart';
 
 const _desc = r'Prefer putting asserts in initializer list.';
@@ -80,21 +79,15 @@ class _AssertVisitor extends RecursiveAstVisitor {
     needInstance = true;
   }
 
-  PropertyAccessorElement _getBaseElement(PropertyAccessorElement element) =>
-      element is PropertyAccessorMember ? element.baseElement : element;
-
-  bool _hasAccessor(PropertyAccessorElement e) {
-    final element = _getBaseElement(e);
+  bool _hasAccessor(PropertyAccessorElement element) {
     final type = classElement.type;
     final name = element.name;
     if (element.isGetter) {
-      return _getBaseElement(type.lookUpGetter(name, element.library)) ==
-              element ||
-          _getBaseElement(type.lookUpInheritedGetter(name)) == element;
+      return type.lookUpGetter(name, element.library) == element ||
+          type.lookUpInheritedGetter(name) == element;
     } else {
-      return _getBaseElement(type.lookUpSetter(name, element.library)) ==
-              element ||
-          _getBaseElement(type.lookUpInheritedSetter(name)) == element;
+      return type.lookUpSetter(name, element.library) == element ||
+          type.lookUpInheritedSetter(name) == element;
     }
   }
 

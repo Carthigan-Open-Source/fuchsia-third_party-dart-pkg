@@ -4,9 +4,8 @@ import '../archive.dart';
 import '../archive_file.dart';
 import 'input_file_stream.dart';
 
-Archive createArchiveFromDirectory(Directory dir,
-    {bool includeDirName = true}) {
-  Archive archive = Archive();
+Archive createArchiveFromDirectory(Directory dir, {bool includeDirName = true}) {
+  Archive archive = new Archive();
 
   String dir_name = path.basename(dir.path);
   List files = dir.listSync(recursive: true);
@@ -19,10 +18,10 @@ Archive createArchiveFromDirectory(Directory dir,
     String filename = path.relative(f.path, from: dir.path);
     filename = includeDirName ? (dir_name + "/" + filename) : filename;
 
-    InputFileStream file_stream = InputFileStream.file(file);
+    InputFileStream file_stream = new InputFileStream.file(file);
 
-    ArchiveFile af =
-        ArchiveFile.stream(filename, file.lengthSync(), file_stream);
+    ArchiveFile af = new ArchiveFile.stream(filename, file.lengthSync(),
+                                            file_stream);
     af.lastModTime = file.lastModifiedSync().millisecondsSinceEpoch;
     af.mode = file.statSync().mode;
 

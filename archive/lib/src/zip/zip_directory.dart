@@ -42,15 +42,15 @@ class ZipDirectory {
 
     _readZip64Data(input);
 
-    InputStream dirContent =
-        input.subset(centralDirectoryOffset, centralDirectorySize);
+    InputStream dirContent = input.subset(centralDirectoryOffset,
+                                          centralDirectorySize);
 
     while (!dirContent.isEOS) {
       int fileSig = dirContent.readUint32();
       if (fileSig != ZipFileHeader.SIGNATURE) {
         break;
       }
-      fileHeaders.add(ZipFileHeader(dirContent, input, password));
+      fileHeaders.add(new ZipFileHeader(dirContent, input, password));
     }
   }
 
@@ -143,7 +143,6 @@ class ZipDirectory {
       }
     }
 
-    throw ArchiveException(
-        'Could not find End of Central Directory Record');
+    throw new ArchiveException('Could not find End of Central Directory Record');
   }
 }

@@ -2,7 +2,8 @@ import 'dart:typed_data';
 import '../util/input_stream.dart';
 import '../util/output_stream.dart';
 
-/*  File Header (512 bytes)
+/**
+ *  File Header (512 bytes)
  *  Offst Size Field
  *      Pre-POSIX Header
  *  0     100  File name
@@ -64,7 +65,7 @@ class TarFile {
 
   TarFile();
 
-  TarFile.read(dynamic input, {bool storeData = true}) {
+  TarFile.read(dynamic input, {bool storeData: true}) {
     InputStream header = input.readBytes(512);
 
     // The name, linkname, magic, uname, and gname are null-terminated
@@ -108,8 +109,6 @@ class TarFile {
 
   bool get isFile => typeFlag != TYPE_DIRECTORY;
 
-  bool get isSymLink => typeFlag == TYPE_SYMBOLIC_LINK;
-
   InputStream get rawContent => _rawContent;
 
   get content {
@@ -121,9 +120,9 @@ class TarFile {
 
   set content(data) => _content = data;
 
-  int get size => _content != null
-      ? _content.length
-      : _rawContent != null ? _rawContent.length : 0;
+  int get size => _content != null ? _content.length :
+                  _rawContent != null ? _rawContent.length :
+                  0;
 
   String toString() => '[${filename}, ${mode}, ${fileSize}]';
 
@@ -133,7 +132,7 @@ class TarFile {
     // The name, linkname, magic, uname, and gname are null-terminated
     // character strings. All other fields are zero-filled octal numbers in
     // ASCII. Each numeric field of width w contains w minus 1 digits, and a null.
-    OutputStream header = OutputStream();
+    OutputStream header = new OutputStream();
     _writeString(header, filename, 100);
     _writeInt(header, mode, 8);
     _writeInt(header, ownerId, 8);
@@ -144,7 +143,7 @@ class TarFile {
     _writeString(header, typeFlag, 1);
 
     int remainder = 512 - header.length;
-    var nulls = Uint8List(remainder); // typed arrays default to 0.
+    var nulls = new Uint8List(remainder); // typed arrays default to 0.
     header.writeBytes(nulls);
 
     List<int> headerBytes = header.getBytes();
@@ -183,7 +182,7 @@ class TarFile {
       int remainder = fileSize % 512;
       if (remainder != 0) {
         int skiplen = 512 - remainder;
-        nulls = Uint8List(skiplen); // typed arrays default to 0.
+        nulls = new Uint8List(skiplen); // typed arrays default to 0.
         output.writeBytes(nulls);
       }
     }
@@ -197,7 +196,7 @@ class TarFile {
     int x = 0;
     try {
       x = int.parse(s, radix: 8);
-    } catch (e) {
+    } catch(e) {
       // Catch to fix a crash with bad group_id and owner_id values.
       // This occurs for POSIX archives, where some attributes like uid and
       // gid are stored in a separate PaxHeader file.
@@ -210,12 +209,12 @@ class TarFile {
     int r = codes.indexOf(0);
     InputStream s = codes.subset(0, r < 0 ? null : r);
     List<int> b = s.toUint8List();
-    String str = String.fromCharCodes(b).trim();
+    String str = new String.fromCharCodes(b).trim();
     return str;
   }
 
   void _writeString(OutputStream output, String value, int numBytes) {
-    List<int> codes = List<int>.filled(numBytes, 0);
+    List<int> codes = new List<int>.filled(numBytes, 0);
     int end = numBytes < value.length ? numBytes : value.length;
     codes.setRange(0, end, value.codeUnits);
     output.writeBytes(codes);

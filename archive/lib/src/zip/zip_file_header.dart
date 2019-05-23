@@ -82,7 +82,7 @@ class ZipFileHeader {
 
       if (bytes != null) {
         bytes.offset = localHeaderOffset;
-        file = ZipFile(bytes, this, password);
+        file = new ZipFile(bytes, this, password);
       }
     }
   }

@@ -12,7 +12,9 @@ abstract class XmlData extends XmlNode {
 
   /// Update the textual value of this node.
   set text(String text) {
-    ArgumentError.checkNotNull(text, 'text');
+    if (text == null) {
+      throw ArgumentError.notNull('text');
+    }
     _text = text;
   }
 

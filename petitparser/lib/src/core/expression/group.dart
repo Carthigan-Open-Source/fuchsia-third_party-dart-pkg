@@ -7,13 +7,9 @@ import 'package:petitparser/src/core/parser.dart';
 
 /// Models a group of operators of the same precedence.
 class ExpressionGroup {
-  final Parser _loopback;
-
-  ExpressionGroup(this._loopback);
-
   /// Defines a new primitive or literal [parser]. Evaluates the optional
   /// [action].
-  void primitive<V>(Parser<V> parser, [Object Function(V value) action]) {
+  void primitive<T>(Parser<T> parser, [Object Function(T value) action]) {
     _primitives.add(action != null ? parser.map(action) : parser);
   }
 
@@ -23,26 +19,10 @@ class ExpressionGroup {
 
   final List<Parser> _primitives = [];
 
-  /// Defines a new wrapper using [left] and [right] parsers, that are typically
-  /// used for parenthesis. Evaluates the optional [action] with the parsed
-  /// `left` delimiter, the `value` and `right` delimiter.
-  void wrapper<O, V>(Parser<O> left, Parser<O> right,
-      [Object Function(O left, V value, O right) action]) {
-    action ??= (left, value, right) => [left, value, right];
-    _wrappers.add(SequenceParser([left, _loopback, right])
-        .map((value) => action(value[0], value[1], value[2])));
-  }
-
-  Parser _buildWrapper(Parser inner) {
-    return _buildChoice([..._wrappers, inner], inner);
-  }
-
-  final List<Parser> _wrappers = [];
-
   /// Adds a prefix operator [parser]. Evaluates the optional [action] with the
   /// parsed `operator` and `value`.
-  void prefix<O, V>(Parser<O> parser,
-      [Object Function(O operator, V value) action]) {
+  void prefix<T>(Parser<T> parser,
+      [Object Function(T operator, Object value) action]) {
     action ??= (operator, value) => [operator, value];
     _prefix.add(parser.map((operator) => ExpressionResult(operator, action)));
   }
@@ -64,8 +44,8 @@ class ExpressionGroup {
 
   /// Adds a postfix operator [parser]. Evaluates the optional [action] with the
   /// parsed `value` and `operator`.
-  void postfix<O, V>(Parser<O> parser,
-      [Object Function(V value, O operator) action]) {
+  void postfix<T>(Parser<T> parser,
+      [Object Function(Object value, T operator) action]) {
     action ??= (value, operator) => [value, operator];
     _postfix.add(parser.map((operator) => ExpressionResult(operator, action)));
   }
@@ -88,8 +68,8 @@ class ExpressionGroup {
 
   /// Adds a right-associative operator [parser]. Evaluates the optional
   /// [action] with the parsed `left` term, `operator`, and `right` term.
-  void right<O, V>(Parser<O> parser,
-      [Object Function(V left, O operator, V right) action]) {
+  void right<T>(Parser<T> parser,
+      [Object Function(Object left, T operator, Object right) action]) {
     action ??= (left, operator, right) => [left, operator, right];
     _right.add(parser.map((operator) => ExpressionResult(operator, action)));
   }
@@ -114,8 +94,8 @@ class ExpressionGroup {
 
   /// Adds a left-associative operator [parser]. Evaluates the optional [action]
   /// with the parsed `left` term, `operator`, and `right` term.
-  void left<O, V>(Parser<O> parser,
-      [Object Function(V left, O operator, V right) action]) {
+  void left<T>(Parser<T> parser,
+      [Object Function(Object left, T operator, Object right) action]) {
     action ??= (left, operator, right) => [left, operator, right];
     _left.add(parser.map((operator) => ExpressionResult(operator, action)));
   }
@@ -151,7 +131,7 @@ class ExpressionGroup {
 
   // helper to build the group of parsers
   Parser build(Parser inner) {
-    return _buildLeft(_buildRight(
-        _buildPostfix(_buildPrefix(_buildWrapper(_buildPrimitive(inner))))));
+    return _buildLeft(
+        _buildRight(_buildPostfix(_buildPrefix(_buildPrimitive(inner)))));
   }
 }
