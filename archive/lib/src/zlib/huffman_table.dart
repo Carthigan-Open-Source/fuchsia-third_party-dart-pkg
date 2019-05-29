@@ -1,8 +1,6 @@
 import 'dart:typed_data';
 
-/**
- * Build huffman table from length list.
- */
+/// Build huffman table from length list.
 class HuffmanTable {
   Uint32List table;
   int maxCodeLength = 0;
@@ -21,7 +19,7 @@ class HuffmanTable {
     }
 
     int size = 1 << maxCodeLength;
-    table = new Uint32List(size);
+    table = Uint32List(size);
 
     for (int bitLength = 1, code = 0, skip = 2; bitLength <= maxCodeLength;) {
       for (int i = 0; i < listSize; ++i) {
