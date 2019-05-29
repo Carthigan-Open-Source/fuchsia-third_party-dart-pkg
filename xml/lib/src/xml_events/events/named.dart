@@ -3,7 +3,7 @@ library xml_events.events.named;
 import 'package:xml/xml.dart' show XmlToken;
 
 /// Mixin with additional accessors for named objects.
-mixin XmlNamed {
+abstract class XmlNamed {
   /// The fully qualified name.
   String get name;
 

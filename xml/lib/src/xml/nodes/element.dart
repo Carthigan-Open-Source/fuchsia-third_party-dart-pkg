@@ -15,14 +15,14 @@ class XmlElement extends XmlParent implements XmlNamed {
   /// Create an element node with the provided [name], [attributes], and
   /// [children].
   XmlElement(this.name,
-      [Iterable<XmlAttribute> attributesIterable = const [],
+      [Iterable<XmlAttribute> attributes = const [],
       Iterable<XmlNode> children = const [],
       this.isSelfClosing = true])
       : attributes = XmlNodeList(attributeNodeTypes),
         super(childrenNodeTypes, children) {
-    name.attachParent(this);
-    attributes.attachParent(this);
-    attributes.addAll(attributesIterable);
+    this.name.attachParent(this);
+    this.attributes.attachParent(this);
+    this.attributes.addAll(attributes);
   }
 
   /// Return the name of the node.
@@ -37,8 +37,10 @@ class XmlElement extends XmlParent implements XmlNamed {
   bool isSelfClosing;
 
   /// Return the attribute value with the given `name`.
-  String getAttribute(String name, {String namespace}) =>
-      getAttributeNode(name, namespace: namespace)?.value;
+  String getAttribute(String name, {String namespace}) {
+    final attribute = getAttributeNode(name, namespace: namespace);
+    return attribute != null ? attribute.value : null;
+  }
 
   /// Return the attribute node with the given `name`.
   XmlAttribute getAttributeNode(String name, {String namespace}) => attributes

@@ -11,7 +11,7 @@ abstract class LimitedRepeatingParser<T> extends RepeatingParser<T> {
   Parser limit;
 
   LimitedRepeatingParser(Parser delegate, this.limit, int min, int max)
-      : assert(limit != null, 'limit must not be null'),
+      : assert(limit != null),
         super(delegate, min, max);
 
   @override

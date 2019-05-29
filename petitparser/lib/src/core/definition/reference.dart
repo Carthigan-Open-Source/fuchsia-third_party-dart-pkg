@@ -6,11 +6,11 @@ import 'package:petitparser/src/core/parser.dart';
 
 class Reference extends Parser {
   final Function function;
-  final List<Object> arguments;
+  final List arguments;
 
   Reference(this.function, this.arguments)
-      : assert(function != null, 'function must not be null'),
-        assert(arguments != null, 'arguments must not be null');
+      : assert(function != null),
+        assert(arguments != null);
 
   Parser resolve() => Function.apply(function, arguments);
 

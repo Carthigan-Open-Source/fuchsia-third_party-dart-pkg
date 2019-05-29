@@ -19,7 +19,9 @@ class XmlAttribute extends XmlNode implements XmlNamed {
 
   /// Update the value of the attribute.
   set value(String value) {
-    ArgumentError.checkNotNull(value, 'value');
+    if (value == null) {
+      throw ArgumentError.notNull('value');
+    }
     _value = value;
   }
 

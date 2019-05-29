@@ -367,7 +367,7 @@ class DartTypeUtilities {
         // Otherwise, they might be related.
         return false;
       } else {
-        return leftElement.supertype?.isObject == true ||
+        return leftElement.supertype.isObject ||
             leftElement.supertype != rightElement.supertype;
       }
     } else if (leftElement is TypeParameterElement &&

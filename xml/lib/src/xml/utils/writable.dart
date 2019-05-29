@@ -5,7 +5,7 @@ import 'package:xml/src/xml/visitors/visitable.dart';
 import 'package:xml/src/xml/visitors/writer.dart';
 
 /// Mixin to serialize XML to a [StringBuffer].
-mixin XmlWritable implements XmlVisitable {
+abstract class XmlWritable implements XmlVisitable {
   /// Write this object to a `buffer`.
   void writeTo(StringBuffer buffer) {
     XmlWriter(buffer).visit(this);

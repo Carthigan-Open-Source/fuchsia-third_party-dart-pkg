@@ -5,18 +5,22 @@ import '../util/input_stream.dart';
 import 'inflate.dart';
 import 'zlib_decoder_base.dart';
 
-ZLibDecoderBase createZLibDecoder() => _ZLibDecoder();
 
-/// Decompress data with the zlib format decoder.
+ZLibDecoderBase createZLibDecoder() => new _ZLibDecoder();
+
+/**
+ * Decompress data with the zlib format decoder.
+ */
 class _ZLibDecoder extends ZLibDecoderBase {
   static const int DEFLATE = 8;
 
-  List<int> decodeBytes(List<int> data, {bool verify = false}) {
-    return decodeBuffer(InputStream(data, byteOrder: BIG_ENDIAN),
-        verify: verify);
+  List<int> decodeBytes(List<int> data, {bool verify: false}) {
+
+    return decodeBuffer(
+        new InputStream(data, byteOrder: BIG_ENDIAN), verify: verify);
   }
 
-  List<int> decodeBuffer(InputStream input, {bool verify = false}) {
+  List<int> decodeBuffer(InputStream input, {bool verify: false}) {
     /*
      * The zlib format has the following structure:
      * CMF  1 byte
@@ -41,8 +45,7 @@ class _ZLibDecoder extends ZLibDecoderBase {
     int cinfo = (cmf >> 3) & 8; // ignore: unused_local_variable
 
     if (method != DEFLATE) {
-      throw ArchiveException(
-          'Only DEFLATE compression supported: ${method}');
+      throw new ArchiveException('Only DEFLATE compression supported: ${method}');
     }
 
     int fcheck = flg & 16; // ignore: unused_local_variable
@@ -51,24 +54,24 @@ class _ZLibDecoder extends ZLibDecoderBase {
 
     // FCHECK is set such that (cmf * 256 + flag) must be a multiple of 31.
     if (((cmf << 8) + flg) % 31 != 0) {
-      throw ArchiveException('Invalid FCHECK');
+      throw new ArchiveException('Invalid FCHECK');
     }
 
     int dictid; // ignore: unused_local_variable
     if (fdict != 0) {
       dictid = input.readUint32();
-      throw ArchiveException('FDICT Encoding not currently supported');
+      throw new ArchiveException('FDICT Encoding not currently supported');
     }
 
     // Inflate
-    List<int> buffer = Inflate.buffer(input).getBytes();
+    List<int> buffer = new Inflate.buffer(input).getBytes();
 
     // verify adler-32
     int adler32 = input.readUint32();
     if (verify) {
       int a = getAdler32(buffer);
       if (adler32 != a) {
-        throw ArchiveException('Invalid adler-32 checksum');
+        throw new ArchiveException('Invalid adler-32 checksum');
       }
     }
 

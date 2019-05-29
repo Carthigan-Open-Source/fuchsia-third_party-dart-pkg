@@ -36,7 +36,7 @@ void main(List<String> arguments) {
   final files = <File>[];
   final results = argumentParser.parse(arguments);
 
-  for (final argument in results.rest) {
+  for (var argument in results.rest) {
     final file = File(argument);
     if (file.existsSync()) {
       files.add(file);
@@ -49,13 +49,13 @@ void main(List<String> arguments) {
     printUsage();
   }
 
-  for (final file in files) {
+  for (var file in files) {
     final document = xml.parse(file.readAsStringSync());
     final elements = document.findAllElements(
       results['tag'],
       namespace: results['namespace'],
     );
-    for (final element in elements) {
+    for (var element in elements) {
       stdout.writeln(element.toXmlString(pretty: results['pretty']));
     }
   }

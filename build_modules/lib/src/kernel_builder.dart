@@ -58,22 +58,14 @@ class KernelBuilder implements Builder {
   /// directory, which contains the platform kernel files.
   final String platformSdk;
 
-  /// The absolute path to the libraries file for the current platform.
-  ///
-  /// If not provided, defaults to "lib/libraries.json" in the sdk directory.
-  final String librariesPath;
-
   KernelBuilder(
       {@required this.platform,
       @required this.summaryOnly,
       @required this.sdkKernelPath,
       @required this.outputExtension,
-      String librariesPath,
       bool useIncrementalCompiler,
       String platformSdk})
       : platformSdk = platformSdk ?? sdkDir,
-        librariesPath = librariesPath ??
-            p.join(platformSdk ?? sdkDir, 'lib', 'libraries.json'),
         useIncrementalCompiler = useIncrementalCompiler ?? false,
         buildExtensions = {
           moduleExtension(platform): [outputExtension]
@@ -84,13 +76,6 @@ class KernelBuilder implements Builder {
     var module = Module.fromJson(
         json.decode(await buildStep.readAsString(buildStep.inputId))
             as Map<String, dynamic>);
-    // Entrypoints always have a `.module` file for ease of looking them up,
-    // but they might not be the primary source.
-    if (module.primarySource.changeExtension(moduleExtension(platform)) !=
-        buildStep.inputId) {
-      return;
-    }
-
     try {
       await _createKernel(
           module: module,
@@ -100,7 +85,6 @@ class KernelBuilder implements Builder {
           platform: platform,
           dartSdkDir: platformSdk,
           sdkKernelPath: sdkKernelPath,
-          librariesPath: librariesPath,
           useIncrementalCompiler: useIncrementalCompiler);
     } on MissingModulesException catch (e) {
       log.severe(e.toString());
@@ -123,7 +107,6 @@ Future<void> _createKernel(
     @required DartPlatform platform,
     @required String dartSdkDir,
     @required String sdkKernelPath,
-    @required String librariesPath,
     @required bool useIncrementalCompiler}) async {
   var request = WorkRequest();
   var scratchSpace = await buildStep.fetchResource(scratchSpaceResource);
@@ -152,9 +135,8 @@ Future<void> _createKernel(
         module,
         kernelDeps,
         platform,
-        dartSdkDir,
+        sdkDir,
         sdkKernelPath,
-        librariesPath,
         outputFile,
         packagesFile,
         summaryOnly,
@@ -280,7 +262,6 @@ Future<void> _addRequestArguments(
     DartPlatform platform,
     String sdkDir,
     String sdkKernelPath,
-    String librariesPath,
     File outputFile,
     File packagesFile,
     bool summaryOnly,
@@ -298,7 +279,7 @@ Future<void> _addRequestArguments(
     '--exclude-non-sources',
     summaryOnly ? '--summary-only' : '--no-summary-only',
     '--libraries-file',
-    p.toUri(librariesPath).toString(),
+    p.toUri(p.join(sdkDir, 'lib', 'libraries.json')).toString(),
   ]);
   if (useIncrementalCompiler) {
     request.arguments.addAll([

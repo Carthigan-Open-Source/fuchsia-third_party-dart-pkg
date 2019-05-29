@@ -8,24 +8,24 @@ class Inflate {
   dynamic input;
   final dynamic output;
 
-  Inflate(List<int> bytes, [int uncompressedSize])
-      : input = InputStream(bytes),
-        output = OutputStream(size: uncompressedSize) {
+  Inflate(List<int> bytes, [int uncompressedSize]) :
+    input = new InputStream(bytes),
+    output = new OutputStream(size: uncompressedSize) {
     _inflate();
   }
 
-  Inflate.buffer(this.input, [int uncompressedSize])
-      : output = OutputStream(size: uncompressedSize) {
+  Inflate.buffer(this.input, [int uncompressedSize]) :
+    output = new OutputStream(size: uncompressedSize) {
     _inflate();
   }
 
-  Inflate.stream([this.input, dynamic output_stream])
-      : output = output_stream != null ? output_stream : OutputStream() {
+  Inflate.stream([this.input, dynamic output_stream]) :
+    output = output_stream != null ? output_stream : new OutputStream() {
     if (input == null || input is List<int>) {
       _bitBuffer = 0;
       _bitBufferLen = 0;
       if (input != null) {
-        input = InputStream(input);
+        input = new InputStream(input);
       }
       return;
     }
@@ -42,12 +42,12 @@ class Inflate {
     if (newLen < 0) {
       print(newLen);
     }
-    Uint8List newBytes = Uint8List(newLen);
+    Uint8List newBytes = new Uint8List(newLen);
     if (input != null) {
       newBytes.setRange(0, input.length, input.buffer, input.offset);
     }
     newBytes.setRange(inputLen, newLen, bytes, 0);
-    input = InputStream(newBytes);
+    input = new InputStream(newBytes);
   }
 
   List<int> inflateNext() {
@@ -77,7 +77,9 @@ class Inflate {
     return null;
   }
 
-  /// Get the decompressed data.
+  /**
+   * Get the decompressed data.
+   */
   List<int> getBytes() {
     return output.getBytes();
   }
@@ -94,8 +96,10 @@ class Inflate {
     }
   }
 
-  /// Parse deflated block.  Returns true if there is more to read, false
-  /// if we're done.
+  /**
+   * Parse deflated block.  Returns true if there is more to read, false
+   * if we're done.
+   */
   bool _parseBlock() {
     if (input.isEOS) {
       return false;
@@ -121,14 +125,16 @@ class Inflate {
         break;
       default:
         // reserved or other
-        throw ArchiveException('unknown BTYPE: $btype');
+        throw new ArchiveException('unknown BTYPE: $btype');
     }
 
     // Continue while not the final block
     return !bfinal;
   }
 
-  /// Read a number of bits from the input stream.
+  /**
+   * Read a number of bits from the input stream.
+   */
   int _readBits(int length) {
     if (length == 0) {
       return 0;
@@ -137,7 +143,7 @@ class Inflate {
     // not enough buffer
     while (_bitBufferLen < length) {
       if (input.isEOS) {
-        throw ArchiveException('input buffer is broken');
+        throw new ArchiveException('input buffer is broken');
       }
 
       // input byte
@@ -156,7 +162,9 @@ class Inflate {
     return octet;
   }
 
-  /// Read huffman code using [table].
+  /**
+   * Read huffman code using [table].
+   */
   int _readCodeByTable(HuffmanTable table) {
     List<int> codeTable = table.table;
     int maxCodeLength = table.maxCodeLength;
@@ -183,6 +191,9 @@ class Inflate {
     return codeWithLength & 0xffff;
   }
 
+  /**
+   * Parse uncompressed block.
+   */
   void _parseUncompressedBlock() {
     // skip buffered header bits
     _bitBuffer = 0;
@@ -193,21 +204,27 @@ class Inflate {
 
     // Make sure the block size checksum is valid.
     if (len != 0 && len != nlen) {
-      throw ArchiveException('Invalid uncompressed block header');
+      throw new ArchiveException('Invalid uncompressed block header');
     }
 
     // check size
     if (len > input.length) {
-      throw ArchiveException('Input buffer is broken');
+      throw new ArchiveException('Input buffer is broken');
     }
 
     output.writeInputStream(input.readBytes(len));
   }
 
+  /**
+   * Parse a fixed huffman block.
+   */
   void _parseFixedHuffmanBlock() {
     _decodeHuffman(_fixedLiteralLengthTable, _fixedDistanceTable);
   }
 
+  /**
+   * Parse a dynamic huffman block.  Most blocks will be of this type.
+   */
   void _parseDynamicHuffmanBlock() {
     // number of literal and length codes.
     int numLitLengthCodes = _readBits(5) + 257;
@@ -217,25 +234,26 @@ class Inflate {
     int numCodeLengths = _readBits(4) + 4;
 
     // decode code lengths
-    Uint8List codeLengths = Uint8List(_ORDER.length);
+    Uint8List codeLengths = new Uint8List(_ORDER.length);
     for (int i = 0; i < numCodeLengths; ++i) {
       codeLengths[_ORDER[i]] = _readBits(3);
     }
 
-    HuffmanTable codeLengthsTable = HuffmanTable(codeLengths);
+    HuffmanTable codeLengthsTable = new HuffmanTable(codeLengths);
 
     // literal and length code
-    Uint8List litlenLengths = Uint8List(numLitLengthCodes);
+    Uint8List litlenLengths = new Uint8List(numLitLengthCodes);
 
     // distance code
-    Uint8List distLengths = Uint8List(numDistanceCodes);
+    Uint8List distLengths = new Uint8List(numDistanceCodes);
 
     List<int> litlen =
         _decode(numLitLengthCodes, codeLengthsTable, litlenLengths);
 
-    List<int> dist = _decode(numDistanceCodes, codeLengthsTable, distLengths);
+    List<int> dist =
+        _decode(numDistanceCodes, codeLengthsTable, distLengths);
 
-    _decodeHuffman(HuffmanTable(litlen), HuffmanTable(dist));
+    _decodeHuffman(new HuffmanTable(litlen), new HuffmanTable(dist));
   }
 
   void _decodeHuffman(HuffmanTable litlen, HuffmanTable dist) {
@@ -243,7 +261,7 @@ class Inflate {
       int code = _readCodeByTable(litlen);
 
       if (code < 0 || code > 285) {
-        throw ArchiveException('Invalid Huffman Code $code');
+        throw new ArchiveException('Invalid Huffman Code $code');
       }
 
       // 256 - End of Huffman block
@@ -261,14 +279,14 @@ class Inflate {
       // length code
       int ti = code - 257;
 
-      int codeLength =
-          _LENGTH_CODE_TABLE[ti] + _readBits(_LENGTH_EXTRA_TABLE[ti]);
+      int codeLength = _LENGTH_CODE_TABLE[ti] +
+                       _readBits(_LENGTH_EXTRA_TABLE[ti]);
 
       // distance code
       int distCode = _readCodeByTable(dist);
       if (distCode >= 0 && distCode <= 29) {
-        int distance =
-            _DIST_CODE_TABLE[distCode] + _readBits(_DIST_EXTRA_TABLE[distCode]);
+        int distance = _DIST_CODE_TABLE[distCode] +
+                       _readBits(_DIST_EXTRA_TABLE[distCode]);
 
         // lz77 decode
         while (codeLength > distance) {
@@ -282,7 +300,7 @@ class Inflate {
           output.writeBytes(output.subset(-distance, codeLength - distance));
         }
       } else {
-        throw ArchiveException('Illegal unused distance symbol');
+        throw new ArchiveException('Illegal unused distance symbol');
       }
     }
 
@@ -292,6 +310,9 @@ class Inflate {
     }
   }
 
+  /**
+   * decode function
+   */
   List<int> _decode(int num, HuffmanTable table, List<int> lengths) {
     int prev = 0;
     int i = 0;
@@ -324,7 +345,7 @@ class Inflate {
         default: // [0, 15]
           // Literal bitlength for this code.
           if (code < 0 || code > 15) {
-            throw ArchiveException('Invalid Huffman Code: $code');
+            throw new ArchiveException('Invalid Huffman Code: $code');
           }
           lengths[i++] = code;
           prev = code;
@@ -346,333 +367,27 @@ class Inflate {
 
   /// Fixed huffman length code table
   static const List<int> _FIXED_LITERAL_LENGTHS = const [
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    9,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    7,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8,
-    8
-  ];
+      8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+      8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+      8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+      8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+      8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+      8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+      9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+      9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+      9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+      9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+      9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 7, 7, 7, 7, 7, 7, 7, 7,
+      7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8 ];
   final HuffmanTable _fixedLiteralLengthTable =
-      HuffmanTable(_FIXED_LITERAL_LENGTHS);
+      new HuffmanTable(_FIXED_LITERAL_LENGTHS);
 
   /// Fixed huffman distance code table
   static const List<int> _FIXED_DISTANCE_TABLE = const [
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5,
-    5
-  ];
+      5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+      5, 5, 5, 5, 5, 5 ];
   final HuffmanTable _fixedDistanceTable =
-      HuffmanTable(_FIXED_DISTANCE_TABLE);
+      new HuffmanTable(_FIXED_DISTANCE_TABLE);
 
   /// Max backward length for LZ77.
   static const int _MAX_BACKWARD_LENGTH = 32768; // ignore: unused_field
@@ -682,160 +397,26 @@ class Inflate {
 
   /// Huffman order
   static const List<int> _ORDER = const [
-    16,
-    17,
-    18,
-    0,
-    8,
-    7,
-    9,
-    6,
-    10,
-    5,
-    11,
-    4,
-    12,
-    3,
-    13,
-    2,
-    14,
-    1,
-    15
-  ];
+      16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 ];
 
   /// Huffman length code table.
   static const List<int> _LENGTH_CODE_TABLE = const [
-    3,
-    4,
-    5,
-    6,
-    7,
-    8,
-    9,
-    10,
-    11,
-    13,
-    15,
-    17,
-    19,
-    23,
-    27,
-    31,
-    35,
-    43,
-    51,
-    59,
-    67,
-    83,
-    99,
-    115,
-    131,
-    163,
-    195,
-    227,
-    258
-  ];
+      3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
+      35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 ];
 
   /// Huffman length extra-bits table.
   static const List<int> _LENGTH_EXTRA_TABLE = const [
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    0,
-    1,
-    1,
-    1,
-    1,
-    2,
-    2,
-    2,
-    2,
-    3,
-    3,
-    3,
-    3,
-    4,
-    4,
-    4,
-    4,
-    5,
-    5,
-    5,
-    5,
-    0,
-    0,
-    0
-  ];
+      0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3,
+      4, 4, 4, 4, 5, 5, 5, 5, 0, 0, 0 ];
 
   /// Huffman dist code table.
   static const List<int> _DIST_CODE_TABLE = const [
-    1,
-    2,
-    3,
-    4,
-    5,
-    7,
-    9,
-    13,
-    17,
-    25,
-    33,
-    49,
-    65,
-    97,
-    129,
-    193,
-    257,
-    385,
-    513,
-    769,
-    1025,
-    1537,
-    2049,
-    3073,
-    4097,
-    6145,
-    8193,
-    12289,
-    16385,
-    24577
-  ];
+      1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
+      257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145,
+      8193, 12289, 16385, 24577 ];
 
   /// Huffman dist extra-bits table.
   static const List<int> _DIST_EXTRA_TABLE = const [
-    0,
-    0,
-    0,
-    0,
-    1,
-    1,
-    2,
-    2,
-    3,
-    3,
-    4,
-    4,
-    5,
-    5,
-    6,
-    6,
-    7,
-    7,
-    8,
-    8,
-    9,
-    9,
-    10,
-    10,
-    11,
-    11,
-    12,
-    12,
-    13,
-    13
-  ];
+      0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10,
+      11, 11, 12, 12, 13, 13 ];
 }

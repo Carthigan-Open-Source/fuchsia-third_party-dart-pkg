@@ -15,7 +15,7 @@ class _ZipFileData {
   int crc32 = 0;
   int compressedSize = 0;
   int uncompressedSize = 0;
-  InputStreamBase compressedData;
+  InputStreamBase compressedData = null;
   bool compress = true;
   String comment = "";
   int position = 0;
@@ -33,7 +33,7 @@ class _ZipEncoderData {
   List<_ZipFileData> files = [];
 
   _ZipEncoderData(this.level) {
-    DateTime dateTime = DateTime.now();
+    DateTime dateTime = new DateTime.now();
     int t1 = ((dateTime.minute & 0x7) << 5) | (dateTime.second ~/ 2);
     int t2 = (dateTime.hour << 3) | (dateTime.minute >> 3);
     time = ((t2 & 0xff) << 8) | (t1 & 0xff);
@@ -44,15 +44,18 @@ class _ZipEncoderData {
   }
 }
 
-/// Encode an [Archive] object into a Zip formatted buffer.
+
+/**
+ * Encode an [Archive] object into a Zip formatted buffer.
+ */
 class ZipEncoder {
   _ZipEncoderData _data;
   OutputStreamBase _output;
 
-  List<int> encode(Archive archive,
-      {int level = Deflate.BEST_SPEED, OutputStreamBase output}) {
+  List<int> encode(Archive archive, {int level: Deflate.BEST_SPEED,
+                                     OutputStreamBase output}) {
     if (output == null) {
-      output = OutputStream();
+      output = new OutputStream();
     }
 
     startEncode(output, level: level);
@@ -67,8 +70,8 @@ class ZipEncoder {
     return null;
   }
 
-  void startEncode(OutputStreamBase output, {int level = Deflate.BEST_SPEED}) {
-    _data = _ZipEncoderData(level);
+  void startEncode(OutputStreamBase output, {int level: Deflate.BEST_SPEED}) {
+    _data = new _ZipEncoderData(level);
     _output = output;
   }
 
@@ -84,7 +87,7 @@ class ZipEncoder {
   }
 
   void addFile(ArchiveFile file) {
-    _ZipFileData fileData = _ZipFileData();
+    _ZipFileData fileData = new _ZipFileData();
     _data.files.add(fileData);
 
     fileData.name = file.name;
@@ -103,9 +106,9 @@ class ZipEncoder {
         file.decompress();
       }
 
-      compressedData = (file.content is InputStreamBase)
-          ? file.content
-          : InputStream(file.content);
+      compressedData = (file.content is InputStreamBase) ?
+                       file.content :
+                       new InputStream(file.content);
 
       if (file.crc32 != null) {
         crc32 = file.crc32;
@@ -131,14 +134,13 @@ class ZipEncoder {
       if (bytes is InputStreamBase) {
         bytes = bytes.toUint8List();
       }
-      bytes = Deflate(bytes, level: _data.level).getBytes();
-      compressedData = InputStream(bytes);
+      bytes = new Deflate(bytes, level: _data.level).getBytes();
+      compressedData = new InputStream(bytes);
     }
 
     _data.localFileSize += 30 + file.name.length + compressedData.length;
 
-    _data.centralDirectorySize += 46 +
-        file.name.length +
+    _data.centralDirectorySize += 46 + file.name.length +
         (file.comment != null ? file.comment.length : 0);
 
     fileData.crc32 = crc32;
@@ -154,7 +156,7 @@ class ZipEncoder {
     fileData.compressedData = null;
   }
 
-  void endEncode({String comment = ""}) {
+  void endEncode({String comment: ""}) {
     // Write Central Directory and End Of Central Directory
     _writeCentralDirectory(_data.files, comment, _output);
   }
@@ -192,8 +194,8 @@ class ZipEncoder {
     output.writeInputStream(compressedData);
   }
 
-  void _writeCentralDirectory(
-      List<_ZipFileData> files, String comment, OutputStreamBase output) {
+  void _writeCentralDirectory(List<_ZipFileData> files, String comment,
+                              OutputStreamBase output) {
     if (comment == null) {
       comment = "";
     }
@@ -206,8 +208,7 @@ class ZipEncoder {
       int versionMadeBy = (os << 8) | version;
       int versionNeededToExtract = version;
       int generalPurposeBitFlag = 0;
-      int compressionMethod =
-          fileData.compress ? ZipFile.DEFLATE : ZipFile.STORE;
+      int compressionMethod = fileData.compress ? ZipFile.DEFLATE : ZipFile.STORE;
       int lastModifiedFileTime = fileData.time;
       int lastModifiedFileDate = fileData.date;
       int crc32 = fileData.crc32;

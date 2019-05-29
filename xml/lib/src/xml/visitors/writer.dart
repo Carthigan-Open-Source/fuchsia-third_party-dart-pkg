@@ -16,7 +16,7 @@ import 'package:xml/src/xml/utils/token.dart';
 import 'package:xml/src/xml/visitors/visitor.dart';
 
 /// A visitor that writes XML nodes exactly as they were parsed.
-class XmlWriter with XmlVisitor {
+class XmlWriter extends XmlVisitor {
   final StringBuffer buffer;
 
   XmlWriter(this.buffer);
@@ -99,7 +99,7 @@ class XmlWriter with XmlVisitor {
   }
 
   void writeAttributes(XmlNode node) {
-    for (final attribute in node.attributes) {
+    for (var attribute in node.attributes) {
       buffer.write(XmlToken.whitespace);
       visit(attribute);
     }

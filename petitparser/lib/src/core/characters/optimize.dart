@@ -23,7 +23,7 @@ CharacterPredicate optimizedRanges(Iterable<RangeCharPredicate> ranges) {
 
   // 2. merge adjacent or overlapping ranges
   final mergedRanges = <RangeCharPredicate>[];
-  for (final thisRange in sortedRanges) {
+  for (var thisRange in sortedRanges) {
     if (mergedRanges.isEmpty) {
       mergedRanges.add(thisRange);
     } else {

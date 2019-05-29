@@ -89,7 +89,6 @@ import 'package:linter/src/rules/prefer_const_declarations.dart';
 import 'package:linter/src/rules/prefer_const_literals_to_create_immutables.dart';
 import 'package:linter/src/rules/prefer_constructors_over_static_methods.dart';
 import 'package:linter/src/rules/prefer_contains.dart';
-import 'package:linter/src/rules/prefer_double_quotes.dart';
 import 'package:linter/src/rules/prefer_equal_for_default_values.dart';
 import 'package:linter/src/rules/prefer_expression_function_bodies.dart';
 import 'package:linter/src/rules/prefer_final_fields.dart';
@@ -100,7 +99,6 @@ import 'package:linter/src/rules/prefer_foreach.dart';
 import 'package:linter/src/rules/prefer_function_declarations_over_variables.dart';
 import 'package:linter/src/rules/prefer_generic_function_type_aliases.dart';
 import 'package:linter/src/rules/prefer_if_elements_to_conditional_expressions.dart';
-import 'package:linter/src/rules/prefer_if_null_operators.dart';
 import 'package:linter/src/rules/prefer_initializing_formals.dart';
 import 'package:linter/src/rules/prefer_inlined_adds.dart';
 import 'package:linter/src/rules/prefer_int_literals.dart';
@@ -120,7 +118,6 @@ import 'package:linter/src/rules/pub/sort_pub_dependencies.dart';
 import 'package:linter/src/rules/public_member_api_docs.dart';
 import 'package:linter/src/rules/recursive_getters.dart';
 import 'package:linter/src/rules/slash_for_doc_comments.dart';
-import 'package:linter/src/rules/sort_child_properties_last.dart';
 import 'package:linter/src/rules/sort_constructors_first.dart';
 import 'package:linter/src/rules/sort_unnamed_constructors_first.dart';
 import 'package:linter/src/rules/super_goes_last.dart';
@@ -142,7 +139,6 @@ import 'package:linter/src/rules/unnecessary_parenthesis.dart';
 import 'package:linter/src/rules/unnecessary_statements.dart';
 import 'package:linter/src/rules/unnecessary_this.dart';
 import 'package:linter/src/rules/unrelated_type_equality_checks.dart';
-import 'package:linter/src/rules/unsafe_html.dart';
 import 'package:linter/src/rules/use_full_hex_values_for_flutter_colors.dart';
 import 'package:linter/src/rules/use_function_type_syntax_for_parameters.dart';
 import 'package:linter/src/rules/use_rethrow_when_possible.dart';
@@ -241,7 +237,6 @@ void registerLintRules() {
     ..register(new PreferAssertsInInitializerLists())
     ..register(new PreferConstructorsInsteadOfStaticMethods())
     ..register(new PreferContainsOverIndexOf())
-    ..register(new PreferDoubleQuotes())
     ..register(new PreferEqualForDefaultValues())
     ..register(new PreferExpressionFunctionBodies())
     ..register(new PreferFinalFields())
@@ -252,7 +247,6 @@ void registerLintRules() {
     ..register(new PreferFunctionDeclarationsOverVariables())
     ..register(new PreferGenericFunctionTypeAliases())
     ..register(new PreferIfElementsToConditionalExpressions())
-    ..register(new PreferIfNullOperators())
     ..register(new PreferInitializingFormals())
     ..register(new PreferInlinedAdds())
     ..register(new PreferIntLiterals())
@@ -271,7 +265,6 @@ void registerLintRules() {
     ..register(new PubPackageNames())
     ..register(new RecursiveGetters())
     ..register(new SlashForDocComments())
-    ..register(new SortChildPropertiesLast())
     ..register(new SortConstructorsFirst())
     ..register(new SortPubDependencies())
     ..register(new SortUnnamedConstructorsFirst())
@@ -296,7 +289,6 @@ void registerLintRules() {
     ..register(new UnnecessaryStatements())
     ..register(new UnnecessaryThis())
     ..register(new UnrelatedTypeEqualityChecks())
-    ..register(new UnsafeHtml())
     ..register(new UseFullHexValuesForFlutterColors())
     ..register(new UseFunctionTypeSyntaxForParameters())
     ..register(new UseRethrowWhenPossible())

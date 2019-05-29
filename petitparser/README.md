@@ -19,8 +19,6 @@ The package is hosted on [dart packages](https://pub.dartlang.org/packages/petit
 Tutorial
 --------
 
-Below are step by step instructions of how to write your first parser. More elaborate examples (JSON parser, LISP parser and evaluator, Prolog parser and evaluator) are included in the [example repository](https://github.com/petitparser/dart-petitparser/tree/master/example).
-
 ### Installation
 
 Follow the installation instructions on [dart packages](https://pub.dartlang.org/packages/petitparser#-installing-tab-).
@@ -161,7 +159,7 @@ term.set(prod.seq(char('+').trim()).seq(term).map((values) {
 prod.set(prim.seq(char('*').trim()).seq(prod).map((values) {
   return values[0] * values[2];
 }).or(prim));
-prim.set(char('(').trim().seq(term).seq(char(')').trim()).map((values) {
+prim.set(char('(').trim().seq(term).seq(char(')'.trim())).map((values) {
   return values[1];
 }).or(number));
 ```
@@ -189,14 +187,13 @@ The following code creates the empty expression builder:
 final builder = new ExpressionBuilder();
 ```
 
-Then we define the operator-groups in descending precedence. The highest precedence are the literal numbers themselves. This time we accept floating point numbers, not just integers. In the same group we add support for parenthesis:
+Then we define the operator-groups in descending precedence. The highest precedence are the literal numbers themselves. This time we floating point numbers, not just integers:
 
 ```dart
 builder.group()
   ..primitive(digit().plus()
     .seq(char('.').seq(digit().plus()).optional())
-    .flatten().trim().map((a) => num.tryParse(a)))
-  ..wrapper(char('(').trim(), char(')').trim(), (l, a, r) => a);
+    .flatten().trim().map((a) => num.tryParse(a)));
 ```
 
 Then come the normal arithmetic operators. Note, that the action blocks receive both, the terms and the parsed operator in the order they appear in the parsed input:
@@ -232,7 +229,7 @@ evaluates expressions like:
 parser.parse('-8');      // -8
 parser.parse('1+2*3');   // 7
 parser.parse('1*2+3');   // 5
-parser.parse('8/4/2');   // 1
+parser.parse('8/4/2');   // 2
 parser.parse('2^2^3');   // 256
 ```
 
@@ -245,8 +242,9 @@ The package comes with a large collection of example grammars and language exper
 
 - `example/lib/dart` contains an experimental Dart grammar.
 - `example/lib/json` contains a complete JSON grammar and parser.
-- `example/lib/lisp` contains a complete LISP grammar, parser and evaluator.
-- `example/lib/prolog` contains a basic Prolog grammar, parser and evaluator.
+- `example/lib/lisp` contains a complete Lisp grammar, parser and evaluator:
+- `example/bin/lisphell` contains a command line lisp interpreter.
+- `example/bin/lispweb` contains a web based lisp interpreter.
 - `example/lib/smalltalk` contains a complete Smalltalk grammar.
 
 Furthermore, there are numerous open source projects using PetitParser:
