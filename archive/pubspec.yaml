@@ -1,5 +1,5 @@
 name: archive
-version: 2.0.8
+version: 2.0.9
 author: Brendan Duncan <brendanduncan@gmail.com>
 description: Provides encoders and decoders for various archive and compression formats such as zip, tar, bzip2, gzip, and zlib.
 homepage: https://github.com/brendan-duncan/archive
@@ -14,3 +14,4 @@ dev_dependencies:
   test: '>=0.12.13 <2.0.0'
   build_web_compilers: '>=0.3.6 <2.0.0'
   build_runner: '>=0.8.10 <2.0.0'
+  pedantic: ^1.0.0

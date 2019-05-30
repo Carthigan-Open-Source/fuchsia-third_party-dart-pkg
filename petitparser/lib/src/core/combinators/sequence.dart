@@ -26,7 +26,7 @@ class SequenceParser extends ListParser<List> {
 
   @override
   int fastParseOn(String buffer, int position) {
-    for (var parser in children) {
+    for (final parser in children) {
       position = parser.fastParseOn(buffer, position);
       if (position < 0) {
         return position;
@@ -36,9 +36,7 @@ class SequenceParser extends ListParser<List> {
   }
 
   @override
-  Parser<List> seq(Parser other) => SequenceParser([]
-    ..addAll(children)
-    ..add(other));
+  Parser<List> seq(Parser other) => SequenceParser([...children, other]);
 
   @override
   SequenceParser copy() => SequenceParser(children);

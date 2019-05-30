@@ -14,8 +14,7 @@ class TarFileEncoder {
   static const int STORE = 0;
   static const int GZIP = 1;
 
-  void tarDirectory(Directory dir, {int compression: STORE,
-                    String filename}) {
+  void tarDirectory(Directory dir, {int compression = STORE, String filename}) {
     String dirPath = dir.path;
     String tar_path = filename != null ? filename : '${dirPath}.tar';
     String tgz_path = filename != null ? filename : '${dirPath}.tar.gz';
@@ -28,15 +27,15 @@ class TarFileEncoder {
 
     // Encode a directory from disk to disk, no memory
     open(tar_path);
-    addDirectory(new Directory(dirPath));
+    addDirectory(Directory(dirPath));
     close();
 
     if (compression == GZIP) {
-      InputFileStream input = new InputFileStream(tar_path);
-      OutputFileStream output = new OutputFileStream(tgz_path);
-      new GZipEncoder().encode(input, output: output);
+      InputFileStream input = InputFileStream(tar_path);
+      OutputFileStream output = OutputFileStream(tgz_path);
+      GZipEncoder().encode(input, output: output);
       input.close();
-      new File(input.path).deleteSync();
+      File(input.path).deleteSync();
     }
   }
 
@@ -44,13 +43,13 @@ class TarFileEncoder {
 
   void create(String tar_path) {
     this.tar_path = tar_path;
-    _output = new OutputFileStream(tar_path);
-    _encoder = new TarEncoder();
+    _output = OutputFileStream(tar_path);
+    _encoder = TarEncoder();
     _encoder.start(_output);
   }
 
   void addDirectory(Directory dir) {
-    List files = dir.listSync(recursive:true);
+    List files = dir.listSync(recursive: true);
 
     for (var fe in files) {
       if (fe is! File) {
@@ -64,9 +63,11 @@ class TarFileEncoder {
   }
 
   void addFile(File file, [String filename]) {
-    InputFileStream file_stream = new InputFileStream.file(file);
-    ArchiveFile f = new ArchiveFile.stream(filename == null ? file.path : filename,
-        file.lengthSync(), file_stream);
+    InputFileStream file_stream = InputFileStream.file(file);
+    ArchiveFile f = ArchiveFile.stream(
+        filename == null ? file.path : filename,
+        file.lengthSync(),
+        file_stream);
     f.lastModTime = file.lastModifiedSync().millisecondsSinceEpoch;
     f.mode = file.statSync().mode;
     _encoder.add(f);
