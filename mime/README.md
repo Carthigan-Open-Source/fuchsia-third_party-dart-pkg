@@ -1,3 +1,4 @@
+[![Pub Package](https://img.shields.io/pub/v/mime.svg)](https://pub.dev/packages/mime)
 [![Build Status](https://travis-ci.org/dart-lang/mime.svg?branch=master)](https://travis-ci.org/dart-lang/mime)
 
 Package for working with MIME type definitions and for processing
@@ -14,9 +15,18 @@ the top level function `lookupMimeType`. This builtin instance has
 the most common file name extensions and magic bytes registered.
 
 ```dart
-print(lookupMimeType('test.html'));  // Will print text/html
-print(lookupMimeType('test', [0xFF, 0xD8]));  // Will print image/jpeg
-print(lookupMimeType('test.html', [0xFF, 0xD8]));  // Will print image/jpeg
+import 'package:mime/mime.dart';
+
+void main() {
+  print(lookupMimeType('test.html'));
+  // text/html
+
+  print(lookupMimeType('test', headerBytes: [0xFF, 0xD8]));
+  // image/jpeg
+
+  print(lookupMimeType('test.html', headerBytes: [0xFF, 0xD8]));
+  // image/jpeg
+}
 ```
 
 You can build you own resolver by creating an instance of
@@ -54,5 +64,5 @@ package for handling different content types in an HTTP request.
 
 Please file feature requests and bugs at the [issue tracker][tracker].
 
-[tracker]: https://github.com/dart-lang/sample/issues
-[http_server]: https://pub.dartlang.org/packages/http_server
+[tracker]: https://github.com/dart-lang/mime/issues
+[http_server]: https://pub.dev/packages/http_server
