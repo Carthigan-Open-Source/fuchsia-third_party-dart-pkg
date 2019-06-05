@@ -80,7 +80,7 @@ class _Visitor extends SimpleAstVisitor {
   }
 
   @override
-  void visitForStatement(ForStatement node) {
+  void visitForStatement2(ForStatement node) {
     _check(node.body);
   }
 

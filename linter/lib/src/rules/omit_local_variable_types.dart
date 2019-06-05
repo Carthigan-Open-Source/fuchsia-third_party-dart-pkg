@@ -66,14 +66,13 @@ class _Visitor extends SimpleAstVisitor<void> {
   _Visitor(this.rule);
 
   @override
-  void visitForStatement(ForStatement node) {
+  void visitForStatement2(ForStatement node) {
     final loopParts = node.forLoopParts;
     if (loopParts is ForPartsWithDeclarations) {
       _visitVariableDeclarationList(loopParts.variables);
     } else if (loopParts is ForEachPartsWithDeclaration) {
-      final loopVariableType = loopParts.loopVariable.type;
-      final staticType = loopVariableType?.type;
-      if (staticType == null || staticType.isDynamic) {
+      final staticType = loopParts.loopVariable.type;
+      if (staticType == null) {
         return;
       }
       final iterableType = loopParts.iterable.staticType;
@@ -83,8 +82,8 @@ class _Visitor extends SimpleAstVisitor<void> {
             .where((type) =>
                 DartTypeUtilities.isInterface(type, 'Iterable', 'dart.core'));
         if (iterableInterfaces.length == 1 &&
-            iterableInterfaces.first.typeArguments.first == staticType) {
-          rule.reportLint(loopVariableType);
+            iterableInterfaces.first.typeArguments.first == staticType.type) {
+          rule.reportLint(staticType);
         }
       }
     }
@@ -97,7 +96,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   _visitVariableDeclarationList(VariableDeclarationList node) {
     final staticType = node?.type?.type;
-    if (staticType == null || staticType.isDynamic) {
+    if (staticType == null) {
       return;
     }
     for (final child in node.variables) {

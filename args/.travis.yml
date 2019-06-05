@@ -1,12 +1,11 @@
 language: dart
-
+sudo: false
 dart:
-- 2.0.0
-- dev
-
+  - stable
+  - dev
 dart_task:
-- test: -p vm
-- dartanalyzer: --fatal-infos --fatal-warnings .
+  - test: -p vm
+  - dartanalyzer
 
 matrix:
   include:
@@ -19,4 +18,4 @@ branches:
 
 cache:
   directories:
-  - $HOME/.pub-cache
+    - $HOME/.pub-cache
