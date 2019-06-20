@@ -18,25 +18,25 @@ class WipLog extends WipDomain {
 class LogEntry extends WrappedWipEvent {
   LogEntry(WipEvent event) : super(event);
 
-  Map<String, dynamic> get _entry => params['entry'] as Map<String, dynamic>;
+  Map<String, dynamic> get _entry => params['entry'];
 
   /// Log entry source. Allowed values: xml, javascript, network, storage,
   /// appcache, rendering, security, deprecation, worker, violation,
   /// intervention, other.
-  String get source => _entry['source'] as String;
+  String get source => _entry['source'];
 
   /// Log entry severity. Allowed values: verbose, info, warning, error.
-  String get level => _entry['level'] as String;
+  String get level => _entry['level'];
 
   /// Logged text.
-  String get text => _entry['text'] as String;
+  String get text => _entry['text'];
 
   /// URL of the resource if known.
   @optional
-  String get url => _entry['url'] as String;
+  String get url => _entry['url'];
 
   /// Timestamp when this entry was added.
-  num get timestamp => _entry['timestamp'] as num;
+  num get timestamp => _entry['timestamp'];
 
   String toString() => text;
 }

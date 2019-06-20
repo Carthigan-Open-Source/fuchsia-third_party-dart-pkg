@@ -14,16 +14,15 @@ class WipDom extends WipDomain {
   Future<Map<String, String>> getAttributes(int nodeId) async {
     WipResponse resp =
         await sendCommand('DOM.getAttributes', params: {'nodeId': nodeId});
-    return _attributeListToMap((resp.result['attributes'] as List).cast());
+    return _attributeListToMap(resp.result['attributes']);
   }
 
   Future<Node> getDocument() async =>
-      new Node((await sendCommand('DOM.getDocument')).result['root']
-          as Map<String, dynamic>);
+      new Node((await sendCommand('DOM.getDocument')).result['root']);
 
   Future<String> getOuterHtml(int nodeId) async =>
       (await sendCommand('DOM.getOuterHTML', params: {'nodeId': nodeId}))
-          .result['root'] as String;
+          .result['root'];
 
   Future hideHighlight() => sendCommand('DOM.hideHighlight');
 
@@ -87,19 +86,19 @@ class WipDom extends WipDomain {
     }
 
     var resp = await sendCommand('DOM.moveTo', params: params);
-    return resp.result['nodeId'] as int;
+    return resp.result['nodeId'];
   }
 
   Future<int> querySelector(int nodeId, String selector) async {
     var resp = await sendCommand('DOM.querySelector',
         params: {'nodeId': nodeId, 'selector': selector});
-    return resp.result['nodeId'] as int;
+    return resp.result['nodeId'];
   }
 
   Future<List<int>> querySelectorAll(int nodeId, String selector) async {
     var resp = await sendCommand('DOM.querySelectorAll',
         params: {'nodeId': nodeId, 'selector': selector});
-    return (resp.result['nodeIds'] as List).cast();
+    return resp.result['nodeIds'];
   }
 
   Future removeAttribute(int nodeId, String name) =>
@@ -115,7 +114,7 @@ class WipDom extends WipDomain {
   Future<int> requestNode(String objectId) async {
     var resp =
         await sendCommand('DOM.requestNode', params: {'objectId': objectId});
-    return resp.result['nodeId'] as int;
+    return resp.result['nodeId'];
   }
 
   Future<WipRemoteObject> resolveNode(int nodeId, {String objectGroup}) async {
@@ -125,7 +124,7 @@ class WipDom extends WipDomain {
     }
 
     var resp = await sendCommand('DOM.resolveNode', params: params);
-    return new WipRemoteObject(resp.result['object'] as Map<String, dynamic>);
+    return new WipRemoteObject(resp.result['object']);
   }
 
   Future setAttributeValue(int nodeId, String name, String value) =>
@@ -143,7 +142,7 @@ class WipDom extends WipDomain {
   Future<int> setNodeName(int nodeId, String name) async {
     var resp = await sendCommand('DOM.setNodeName',
         params: {'nodeId': nodeId, 'name': name});
-    return resp.result['nodeId'] as int;
+    return resp.result['nodeId'];
   }
 
   Future setNodeValue(int nodeId, String value) =>
@@ -182,41 +181,41 @@ class WipDom extends WipDomain {
 class AttributeModifiedEvent extends WrappedWipEvent {
   AttributeModifiedEvent(WipEvent event) : super(event);
 
-  int get nodeId => params['nodeId'] as int;
-  String get name => params['name'] as String;
-  String get value => params['value'] as String;
+  int get nodeId => params['nodeId'];
+  String get name => params['name'];
+  String get value => params['value'];
 }
 
 class AttributeRemovedEvent extends WrappedWipEvent {
   AttributeRemovedEvent(WipEvent event) : super(event);
 
-  int get nodeId => params['nodeId'] as int;
-  String get name => params['name'] as String;
+  int get nodeId => params['nodeId'];
+  String get name => params['name'];
 }
 
 class CharacterDataModifiedEvent extends WrappedWipEvent {
   CharacterDataModifiedEvent(WipEvent event) : super(event);
 
-  int get nodeId => params['nodeId'] as int;
-  String get characterData => params['characterData'] as String;
+  int get nodeId => params['nodeId'];
+  String get characterData => params['characterData'];
 }
 
 class ChildNodeCountUpdatedEvent extends WrappedWipEvent {
   ChildNodeCountUpdatedEvent(WipEvent event) : super(event);
 
-  int get nodeId => params['nodeId'] as int;
-  int get childNodeCount => params['childNodeCount'] as int;
+  int get nodeId => params['nodeId'];
+  int get childNodeCount => params['childNodeCount'];
 }
 
 class ChildNodeInsertedEvent extends WrappedWipEvent {
   ChildNodeInsertedEvent(WipEvent event) : super(event);
 
-  int get parentNodeId => params['parentNodeId'] as int;
-  int get previousNodeId => params['previousNodeId'] as int;
+  int get parentNodeId => params['parentNodeId'];
+  int get previousNodeId => params['previousNodeId'];
   Node _node;
   Node get node {
     if (_node == null) {
-      _node = new Node(params['node'] as Map<String, dynamic>);
+      _node = new Node(params['node']);
     }
     return _node;
   }
@@ -225,8 +224,8 @@ class ChildNodeInsertedEvent extends WrappedWipEvent {
 class ChildNodeRemovedEvent extends WrappedWipEvent {
   ChildNodeRemovedEvent(WipEvent event) : super(event);
 
-  int get parentNodeId => params['parentNodeId'] as int;
-  int get nodeId => params['nodeId'] as int;
+  int get parentNodeId => params['parentNodeId'];
+  int get nodeId => params['nodeId'];
 }
 
 class DocumentUpdatedEvent extends WrappedWipEvent {
@@ -236,10 +235,10 @@ class DocumentUpdatedEvent extends WrappedWipEvent {
 class SetChildNodesEvent extends WrappedWipEvent {
   SetChildNodesEvent(WipEvent event) : super(event);
 
-  int get nodeId => params['parentId'] as int;
+  int get nodeId => params['parentId'];
   Iterable<Node> get nodes sync* {
     for (Map node in params['nodes']) {
-      yield new Node(node as Map<String, dynamic>);
+      yield new Node(node);
     }
   }
 
@@ -254,55 +253,55 @@ class Node {
 
   Node(this._map);
 
-  Map<String, String> _attributes;
+  var _attributes;
   Map<String, String> get attributes {
     if (_attributes == null && _map.containsKey('attributes')) {
-      _attributes = _attributeListToMap((_map['attributes'] as List).cast());
+      _attributes = _attributeListToMap(_map['attributes']);
     }
     return _attributes;
   }
 
-  int get childNodeCount => _map['childNodeCount'] as int;
+  int get childNodeCount => _map['childNodeCount'];
 
-  List<Node> _children;
+  var _children;
   List<Node> get children {
     if (_children == null && _map.containsKey('children')) {
-      _children = new UnmodifiableListView((_map['children'] as List)
-          .map((c) => new Node(c as Map<String, dynamic>)));
+      _children =
+          new UnmodifiableListView(_map['children'].map((c) => new Node(c)));
     }
     return _children;
   }
 
   Node get contentDocument {
     if (_map.containsKey('contentDocument')) {
-      return new Node(_map['contentDocument'] as Map<String, dynamic>);
+      return new Node(_map['contentDocument']);
     }
     return null;
   }
 
-  String get documentUrl => _map['documentURL'] as String;
+  String get documentUrl => _map['documentURL'];
 
-  String get internalSubset => _map['internalSubset'] as String;
+  String get internalSubset => _map['internalSubset'];
 
-  String get localName => _map['localName'] as String;
+  String get localName => _map['localName'];
 
-  String get name => _map['name'] as String;
+  String get name => _map['name'];
 
-  int get nodeId => _map['nodeId'] as int;
+  int get nodeId => _map['nodeId'];
 
-  String get nodeName => _map['nodeName'] as String;
+  String get nodeName => _map['nodeName'];
 
-  int get nodeType => _map['nodeType'] as int;
+  int get nodeType => _map['nodeType'];
 
-  String get nodeValue => _map['nodeValue'] as String;
+  String get nodeValue => _map['nodeValue'];
 
-  String get publicId => _map['publicId'] as String;
+  String get publicId => _map['publicId'];
 
-  String get systemId => _map['systemId'] as String;
+  String get systemId => _map['systemId'];
 
-  String get value => _map['value'] as String;
+  String get value => _map['value'];
 
-  String get xmlVersion => _map['xmlVersion'] as String;
+  String get xmlVersion => _map['xmlVersion'];
 
   String toString() => '$nodeName: $nodeId $attributes';
 }
@@ -325,7 +324,7 @@ class Rgba {
 }
 
 Map<String, String> _attributeListToMap(List<String> attrList) {
-  var attributes = <String, String>{};
+  var attributes = {};
   for (int i = 0; i < attrList.length; i += 2) {
     attributes[attrList[i]] = attrList[i + 1];
   }

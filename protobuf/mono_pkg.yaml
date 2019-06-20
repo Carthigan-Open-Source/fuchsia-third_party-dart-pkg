@@ -1,13 +1,18 @@
 # See https://github.com/dart-lang/mono_repo for details
+dart:
+  - stable
+
 stages:
   - format_analyzer_tests:
     - group:
       - dartanalyzer: --fatal-infos --fatal-warnings .
-      - dartfmt
       dart: [dev]
     - group:
+      - dartfmt
+      dart: [stable]
+    - group:
       - dartanalyzer: --fatal-warnings .
-      dart: [2.0.0]
+      dart: [stable]
     - group:
       - test
-      dart: [2.0.0, dev]
+      dart: [stable, dev]

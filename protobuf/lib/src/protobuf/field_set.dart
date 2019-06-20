@@ -594,11 +594,11 @@ class _FieldSet {
         // TODO(skybrian): possibly unused. Delete?
         final value = fieldValue.getUint64(0, Endian.little);
         renderValue(name, value);
-      } else if (fieldValue is PbListBase) {
+      } else if (fieldValue is List) {
         for (var value in fieldValue) {
           renderValue(name, value);
         }
-      } else if (fieldValue is PbMap) {
+      } else if (fieldValue is Map) {
         for (var entry in fieldValue.entries) {
           renderValue(name, entry);
         }

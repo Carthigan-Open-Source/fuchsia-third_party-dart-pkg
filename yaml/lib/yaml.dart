@@ -47,16 +47,18 @@ YamlNode loadYamlNode(String yaml, {sourceUrl}) =>
 /// normal Dart value this returns a [YamlDocument] instead. This allows the
 /// caller to access document metadata.
 YamlDocument loadYamlDocument(String yaml, {sourceUrl}) {
-  var loader = Loader(yaml, sourceUrl: sourceUrl);
+  var loader = new Loader(yaml, sourceUrl: sourceUrl);
   var document = loader.load();
   if (document == null) {
-    return YamlDocument.internal(YamlScalar.internalWithSpan(null, loader.span),
-        loader.span, null, const []);
+    return new YamlDocument.internal(
+        new YamlScalar.internalWithSpan(null, loader.span),
+        loader.span,
+        null, const []);
   }
 
   var nextDocument = loader.load();
   if (nextDocument != null) {
-    throw YamlException("Only expected one document.", nextDocument.span);
+    throw new YamlException("Only expected one document.", nextDocument.span);
   }
 
   return document;
@@ -76,7 +78,7 @@ YamlDocument loadYamlDocument(String yaml, {sourceUrl}) {
 /// If [sourceUrl] is passed, it's used as the URL from which the YAML
 /// originated for error reporting. It can be a [String], a [Uri], or `null`.
 YamlList loadYamlStream(String yaml, {sourceUrl}) {
-  var loader = Loader(yaml, sourceUrl: sourceUrl);
+  var loader = new Loader(yaml, sourceUrl: sourceUrl);
 
   var documents = <YamlDocument>[];
   var document = loader.load();
@@ -87,7 +89,7 @@ YamlList loadYamlStream(String yaml, {sourceUrl}) {
 
   // TODO(jmesserly): the type on the `document` parameter is a workaround for:
   // https://github.com/dart-lang/dev_compiler/issues/203
-  return YamlList.internal(
+  return new YamlList.internal(
       documents.map((YamlDocument document) => document.contents).toList(),
       loader.span,
       CollectionStyle.ANY);
@@ -98,7 +100,7 @@ YamlList loadYamlStream(String yaml, {sourceUrl}) {
 /// This is like [loadYamlStream], except that it returns [YamlDocument]s with
 /// metadata wrapping the document contents.
 List<YamlDocument> loadYamlDocuments(String yaml, {sourceUrl}) {
-  var loader = Loader(yaml, sourceUrl: sourceUrl);
+  var loader = new Loader(yaml, sourceUrl: sourceUrl);
 
   var documents = <YamlDocument>[];
   var document = loader.load();

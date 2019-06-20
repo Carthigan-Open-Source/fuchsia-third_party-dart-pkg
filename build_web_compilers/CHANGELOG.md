@@ -1,9 +1,3 @@
-## 2.1.1
-
-- Prepare for source map change from dartdevc, don't modify relative paths in
-  source maps.
-- Fix hot reload bootstrap logic for app entrypoints under lib.
-
 ## 2.1.0
 
 - Make `platformSdk`, `sdkKernelPath`, and `platform` configurable in
@@ -115,10 +109,6 @@ global_options:
 [front_end]: https://pub.dartlang.org/packages/front_end
 [issue tracker]: https://github.com/dart-lang/build/issues/new
 [TestOn]: https://pub.dartlang.org/documentation/test/latest/#restricting-tests-to-certain-platforms
-
-## 1.2.2
-
-- Allow build_config 0.4.x.
 
 ## 1.2.1
 

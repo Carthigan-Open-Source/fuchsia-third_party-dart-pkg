@@ -20,11 +20,9 @@ class WipRuntime extends WipDomain {
     });
 
     if (response.result.containsKey('exceptionDetails')) {
-      throw new ExceptionDetails(
-          response.result['exceptionDetails'] as Map<String, dynamic>);
+      throw new ExceptionDetails(response.result['exceptionDetails']);
     } else {
-      return new RemoteObject(
-          response.result['result'] as Map<String, dynamic>);
+      return new RemoteObject(response.result['result']);
     }
   }
 
@@ -59,11 +57,9 @@ class WipRuntime extends WipDomain {
         await sendCommand('Runtime.callFunctionOn', params: params);
 
     if (response.result.containsKey('exceptionDetails')) {
-      throw new ExceptionDetails(
-          response.result['exceptionDetails'] as Map<String, dynamic>);
+      throw new ExceptionDetails(response.result['exceptionDetails']);
     } else {
-      return new RemoteObject(
-          response.result['result'] as Map<String, dynamic>);
+      return new RemoteObject(response.result['result']);
     }
   }
 
@@ -82,15 +78,14 @@ class ConsoleAPIEvent extends WrappedWipEvent {
   /// Type of the call. Allowed values: log, debug, info, error, warning, dir,
   /// dirxml, table, trace, clear, startGroup, startGroupCollapsed, endGroup,
   /// assert, profile, profileEnd.
-  String get type => params['type'] as String;
+  String get type => params['type'];
 
   // Call timestamp.
-  num get timestamp => params['timestamp'] as num;
+  num get timestamp => params['timestamp'];
 
   /// Call arguments.
-  List<RemoteObject> get args => (params['args'] as List)
-      .map((m) => new RemoteObject(m as Map<String, dynamic>))
-      .toList();
+  List<RemoteObject> get args =>
+      (params['args'] as List).map((m) => new RemoteObject(m)).toList();
 
 // TODO: stackTrace, StackTrace, Stack trace captured when the call was made.
 }
@@ -99,10 +94,10 @@ class ExceptionThrownEvent extends WrappedWipEvent {
   ExceptionThrownEvent(WipEvent event) : super(event);
 
   /// Timestamp of the exception.
-  int get timestamp => params['timestamp'] as int;
+  int get timestamp => params['timestamp'];
 
   ExceptionDetails get exceptionDetails =>
-      new ExceptionDetails(params['exceptionDetails'] as Map<String, dynamic>);
+      new ExceptionDetails(params['exceptionDetails']);
 }
 
 class ExceptionDetails {
@@ -111,38 +106,36 @@ class ExceptionDetails {
   ExceptionDetails(this._map);
 
   /// Exception id.
-  int get exceptionId => _map['exceptionId'] as int;
+  int get exceptionId => _map['exceptionId'];
 
   /// Exception text, which should be used together with exception object when
   /// available.
-  String get text => _map['text'] as String;
+  String get text => _map['text'];
 
   /// Line number of the exception location (0-based).
-  int get lineNumber => _map['lineNumber'] as int;
+  int get lineNumber => _map['lineNumber'];
 
   /// Column number of the exception location (0-based).
-  int get columnNumber => _map['columnNumber'] as int;
+  int get columnNumber => _map['columnNumber'];
 
   /// URL of the exception location, to be used when the script was not
   /// reported.
   @optional
-  String get url => _map['url'] as String;
+  String get url => _map['url'];
 
   /// Script ID of the exception location.
   @optional
-  String get scriptId => _map['scriptId'] as String;
+  String get scriptId => _map['scriptId'];
 
   /// JavaScript stack trace if available.
   @optional
-  StackTrace get stackTrace => _map['stackTrace'] == null
-      ? null
-      : new StackTrace(_map['stackTrace'] as Map<String, dynamic>);
+  StackTrace get stackTrace =>
+      _map['stackTrace'] == null ? null : new StackTrace(_map['stackTrace']);
 
   /// Exception object if available.
   @optional
-  RemoteObject get exception => _map['exception'] == null
-      ? null
-      : new RemoteObject(_map['exception'] as Map<String, dynamic>);
+  RemoteObject get exception =>
+      _map['exception'] == null ? null : new RemoteObject(_map['exception']);
 
   String toString() => '$text, $url, $scriptId, $lineNumber, $exception';
 }
@@ -155,11 +148,10 @@ class StackTrace {
   /// String label of this stack trace. For async traces this may be a name of
   /// the function that initiated the async call.
   @optional
-  String get description => _map['description'] as String;
+  String get description => _map['description'];
 
-  List<CallFrame> get callFrames => (_map['callFrames'] as List)
-      .map((m) => new CallFrame(m as Map<String, dynamic>))
-      .toList();
+  List<CallFrame> get callFrames =>
+      (_map['callFrames'] as List).map((m) => new CallFrame(m)).toList();
 
   // TODO: parent, StackTrace, Asynchronous JavaScript stack trace that preceded
   // this stack, if available.
@@ -186,19 +178,19 @@ class CallFrame {
   CallFrame(this._map);
 
   /// JavaScript function name.
-  String get functionName => _map['functionName'] as String;
+  String get functionName => _map['functionName'];
 
   /// JavaScript script id.
-  String get scriptId => _map['scriptId'] as String;
+  String get scriptId => _map['scriptId'];
 
   /// JavaScript script name or url.
-  String get url => _map['url'] as String;
+  String get url => _map['url'];
 
   /// JavaScript script line number (0-based).
-  int get lineNumber => _map['lineNumber'] as int;
+  int get lineNumber => _map['lineNumber'];
 
   /// JavaScript script column number (0-based).
-  int get columnNumber => _map['columnNumber'] as int;
+  int get columnNumber => _map['columnNumber'];
 
   String toString() => '$functionName() ($url $lineNumber:$columnNumber)';
 }
@@ -211,17 +203,17 @@ class RemoteObject {
 
   /// Object type.object, function, undefined, string, number, boolean, symbol,
   /// bigint.
-  String get type => _map['type'] as String;
+  String get type => _map['type'];
 
   /// Remote object value in case of primitive values or JSON values (if it was
   /// requested). (optional)
   Object get value => _map['value'];
 
   /// String representation of the object. (optional)
-  String get description => _map['description'] as String;
+  String get description => _map['description'];
 
   /// Unique object identifier (for non-primitive values). (optional)
-  String get objectId => _map['objectId'] as String;
+  String get objectId => _map['objectId'];
 
   String toString() => '$type $value';
 }

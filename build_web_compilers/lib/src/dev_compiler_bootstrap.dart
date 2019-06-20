@@ -29,9 +29,9 @@ Future<void> bootstrapDdc(BuildStep buildStep, {DartPlatform platform}) async {
       .decode(await buildStep.readAsString(moduleId)) as Map<String, dynamic>);
 
   // First, ensure all transitive modules are built.
-  List<AssetId> transitiveJsModules;
+  List<Module> transitiveDeps;
   try {
-    transitiveJsModules = await _ensureTransitiveJsModules(module, buildStep);
+    transitiveDeps = await _ensureTransitiveModules(module, buildStep);
   } on UnsupportedModules catch (e) {
     var librariesString = (await e.exactLibraries(buildStep).toList())
         .map((lib) => AssetId(lib.id.package,
@@ -68,6 +68,8 @@ https://github.com/dart-lang/build/blob/master/docs/faq.md#how-can-i-resolve-ski
   // Map from module name to module path for custom modules.
   var modulePaths = SplayTreeMap.of(
       {'dart_sdk': r'packages/build_web_compilers/src/dev_compiler/dart_sdk'});
+  var transitiveJsModules = [jsId]..addAll(transitiveDeps
+      .map((dep) => dep.primarySource.changeExtension(jsModuleExtension)));
   for (var jsId in transitiveJsModules) {
     // Strip out the top level dir from the path for any module, and set it to
     // `packages/` for lib modules. We set baseUrl to `/` to simplify things,
@@ -84,14 +86,9 @@ https://github.com/dart-lang/build/blob/master/docs/faq.md#how-can-i-resolve-ski
       bootstrapId.path,
       from: _context.dirname(dartEntrypointId.path)));
 
-  var primarySourceParts = _context.split(module.primarySource.path);
-  var appModuleUri = _context.joinAll([
-    // Convert to a package: uri for files under lib.
-    if (primarySourceParts.first == 'lib')
-      'package:${module.primarySource.package}',
-    // Strip top-level directory from the path.
-    ...primarySourceParts.skip(1),
-  ]);
+  // Strip top-level directory
+  var appModuleSource =
+      _context.joinAll(_context.split(module.primarySource.path).sublist(1));
 
   var bootstrapContent =
       StringBuffer('$_entrypointExtensionMarker\n(function() {\n')
@@ -100,8 +97,8 @@ https://github.com/dart-lang/build/blob/master/docs/faq.md#how-can-i-resolve-ski
             _p.url.relative(appDigestsOutput.path,
                 from: _p.url.dirname(bootstrapId.path))))
         ..write(_requireJsConfig)
-        ..write(_appBootstrap(
-            bootstrapModuleName, appModuleName, appModuleScope, appModuleUri));
+        ..write(_appBootstrap(bootstrapModuleName, appModuleName,
+            appModuleScope, appModuleSource));
 
   await buildStep.writeAsString(bootstrapId, bootstrapContent.toString());
 
@@ -112,15 +109,16 @@ https://github.com/dart-lang/build/blob/master/docs/faq.md#how-can-i-resolve-ski
 
   // Output the digests for transitive modules.
   // These can be consumed for hot reloads.
-  var moduleDigests = <String, String>{
-    for (var jsId in transitiveJsModules)
-      _moduleDigestKey(jsId): '${await buildStep.digest(jsId)}',
-  };
+  var moduleDigests = <String, String>{};
+  for (var dep in transitiveDeps.followedBy([module])) {
+    var assetId = dep.primarySource.changeExtension(jsModuleExtension);
+    moduleDigests[
+            assetId.path.replaceFirst('lib/', 'packages/${assetId.package}/')] =
+        (await buildStep.digest(assetId)).toString();
+  }
+
   await buildStep.writeAsString(appDigestsOutput, jsonEncode(moduleDigests));
 }
-
-String _moduleDigestKey(AssetId jsId) =>
-    '${ddcModuleName(jsId)}$jsModuleExtension';
 
 final _lazyBuildPool = Pool(16);
 
@@ -128,17 +126,15 @@ final _lazyBuildPool = Pool(16);
 ///
 /// Throws an [UnsupportedModules] exception if there are any
 /// unsupported modules.
-Future<List<AssetId>> _ensureTransitiveJsModules(
+Future<List<Module>> _ensureTransitiveModules(
     Module module, BuildStep buildStep) async {
   // Collect all the modules this module depends on, plus this module.
   var transitiveDeps = await module.computeTransitiveDependencies(buildStep,
       throwIfUnsupported: true);
-
-  var jsModules = [
-    module.primarySource.changeExtension(jsModuleExtension),
-    for (var dep in transitiveDeps)
-      dep.primarySource.changeExtension(jsModuleExtension),
-  ];
+  var jsModules = transitiveDeps
+      .map((module) => module.primarySource.changeExtension(jsModuleExtension))
+      .toList()
+        ..add(module.primarySource.changeExtension(jsModuleExtension));
   // Check that each module is readable, and warn otherwise.
   await Future.wait(jsModules.map((jsId) async {
     if (await _lazyBuildPool.withResource(() => buildStep.canRead(jsId))) {
@@ -150,7 +146,7 @@ Future<List<AssetId>> _ensureTransitiveJsModules(
         '`.dart_tool/build/generated/${errorsId.package}/${errorsId.path}` '
         'log file.');
   }));
-  return jsModules;
+  return transitiveDeps;
 }
 
 /// Code that actually imports the [moduleName] module, and calls the
@@ -158,7 +154,7 @@ Future<List<AssetId>> _ensureTransitiveJsModules(
 ///
 /// Also performs other necessary initialization.
 String _appBootstrap(String bootstrapModuleName, String moduleName,
-        String moduleScope, String appModuleUri) =>
+        String moduleScope, String appModuleSource) =>
     '''
 define("$bootstrapModuleName", ["$moduleName", "dart_sdk"], function(app, dart_sdk) {
   dart_sdk.dart.setStartAsyncSynchronously(true);
@@ -177,7 +173,7 @@ define("$bootstrapModuleName", ["$moduleName", "dart_sdk"], function(app, dart_s
           if (firstSlash == -1) return false;
           childName = childName.substring(firstSlash + 1);
         }
-        if (childName === "$appModuleUri") {
+        if (childName === "$appModuleSource") {
           // Clear static caches.
           dart_sdk.dart.hotRestart();
           child.main();

@@ -84,12 +84,9 @@ class ServeHandler implements BuildState {
       {bool logRequests, BuildUpdatesOption buildUpdates}) {
     buildUpdates ??= BuildUpdatesOption.none;
     logRequests ??= false;
-    if (p.url.split(rootDir).length != 1 || rootDir == '.') {
+    if (p.url.split(rootDir).length != 1) {
       throw ArgumentError.value(
-        rootDir,
-        'directory',
-        'Only top level directories such as `web` or `test` can be served, got',
-      );
+          rootDir, 'rootDir', 'Only top level directories are supported');
     }
     _state.currentBuild.then((_) {
       // If the first build fails with a handled exception, we might not have

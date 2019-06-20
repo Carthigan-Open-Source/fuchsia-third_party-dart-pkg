@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:build/build.dart';
 import 'package:build_daemon/daemon_builder.dart';
@@ -10,7 +11,6 @@ import 'package:build_daemon/data/build_status.dart';
 import 'package:build_daemon/data/build_target.dart' hide OutputLocation;
 import 'package:build_daemon/data/server_log.dart';
 import 'package:build_runner/src/entrypoint/options.dart';
-import 'package:build_runner/src/generate/directory_watcher_factory.dart';
 import 'package:build_runner/src/package_graph/build_config_overrides.dart';
 import 'package:build_runner/src/watcher/asset_change.dart';
 import 'package:build_runner/src/watcher/change_filter.dart';
@@ -23,6 +23,7 @@ import 'package:build_runner_core/build_runner_core.dart'
 import 'package:build_runner_core/build_runner_core.dart' as core
     show BuildStatus;
 import 'package:build_runner_core/src/generate/build_impl.dart';
+import 'package:logging/logging.dart';
 import 'package:watcher/watcher.dart';
 
 /// A Daemon Builder that uses build_runner_core for building.
@@ -121,9 +122,7 @@ class BuildRunnerDaemonBuilder implements DaemonBuilder {
 
   void _logMessage(Level level, String message) =>
       _outputStreamController.add(ServerLog(
-        (b) => b
-          ..message = message
-          ..level = level,
+        (b) => b.log = '[$level] $message',
       ));
 
   void _signalEnd(Iterable<BuildResult> results) {
@@ -154,7 +153,7 @@ class BuildRunnerDaemonBuilder implements DaemonBuilder {
         IOEnvironment(packageGraph,
             outputSymlinksOnly: sharedOptions.outputSymlinksOnly),
         onLog: (record) {
-      outputStreamController.add(ServerLog.fromLogRecord(record));
+      outputStreamController.add(ServerLog((b) => b.log = record.toString()));
     });
 
     var daemonEnvironment = OverrideableEnvironment(environment,
@@ -182,8 +181,10 @@ class BuildRunnerDaemonBuilder implements DaemonBuilder {
         isReleaseBuild: sharedOptions.isReleaseBuild);
 
     var graphEvents = PackageGraphWatcher(packageGraph,
-            watch: (node) =>
-                PackageNodeWatcher(node, watch: defaultDirectoryWatcherFactory))
+            watch: (node) => PackageNodeWatcher(node,
+                watch: (path) => Platform.isWindows
+                    ? PollingDirectoryWatcher(path)
+                    : DirectoryWatcher(path)))
         .watch()
         .where((change) => shouldProcess(
               change,
