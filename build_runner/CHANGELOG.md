@@ -1,3 +1,16 @@
+## 1.5.2
+
+- Use a polling directory watcher by default on windows again.
+
+## 1.5.1
+
+- Fix an issue where exit codes were not set correctly when running the
+  generated build script directly.
+
+## 1.5.0
+
+- Update to the latest `build_daemon`.
+
 ## 1.4.0
 
 - Add a `run` command to execute VM entrypoints with generated sources.
