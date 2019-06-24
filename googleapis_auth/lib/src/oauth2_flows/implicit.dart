@@ -14,6 +14,10 @@ import '../utils.dart';
 // This will be overridden by tests.
 String gapiUrl = 'https://apis.google.com/js/client.js';
 
+// According to the CSP3 spec a nonce must be a valid base64 string.
+// https://w3c.github.io/webappsec-csp/#grammardef-base64-value
+final _noncePattern = new RegExp('^[\\w+\/_-]+[=]{0,2}\$');
+
 /// This class performs the implicit browser-based oauth2 flow.
 ///
 /// It has to be used in two steps:
@@ -39,12 +43,28 @@ class ImplicitFlow {
   final String _clientId;
   final List<String> _scopes;
 
+  /// The pending result of an earlier call to [initialize], if any.
+  ///
+  /// There can be multiple [ImplicitFlow] objects in an application,
+  /// but the gapi JS library should only ever be loaded once. If
+  /// it's called again while a previous initialization is still pending,
+  /// this will be returned.
+  static Future<void> _pendingInitialization;
+
   ImplicitFlow(this._clientId, this._scopes);
 
-  Future initialize() {
+  /// Readies the flow for calls to [login] by loading the 'gapi'
+  /// JavaScript library, or returning the [Future] of a pending
+  /// initialization if any object has called this method already.
+  Future<void> initialize() {
+    if (_pendingInitialization != null) {
+      return _pendingInitialization;
+    }
+
     var completer = new Completer();
 
     var timeout = new Timer(CallbackTimeout, () {
+      _pendingInitialization = null;
       completer.completeError(new Exception(
           'Timed out while waiting for the gapi.auth library to load.'));
     });
@@ -63,14 +83,16 @@ class ImplicitFlow {
           throw new StateError('gapi.auth not loaded.');
         }
       } catch (error, stack) {
+        _pendingInitialization = null;
         completer.completeError(error, stack);
       }
     };
 
-    var script = new html.ScriptElement();
+    var script = _createScript();
     script.src = '${gapiUrl}?onload=dartGapiLoaded';
     script.onError.first.then((errorEvent) {
       timeout.cancel();
+      _pendingInitialization = null;
       if (!completer.isCompleted) {
         // script loading errors can still happen after timeouts
         completer.completeError(new Exception('Failed to load gapi library.'));
@@ -78,6 +100,7 @@ class ImplicitFlow {
     });
     html.document.body.append(script);
 
+    _pendingInitialization = completer.future;
     return completer.future;
   }
 
@@ -207,4 +230,30 @@ String _responseTypeToString(ResponseType responseType) {
   }
 
   return result;
+}
+
+/// Creates a script that will run properly when strict CSP is enforced.
+///
+/// More specifically, the script has the correct `nonce` value set.
+final _ScriptFactory _createScript = (() {
+  final nonce = _getNonce();
+  if (nonce == null) return () => new html.ScriptElement();
+
+  return () => new html.ScriptElement()..nonce = nonce;
+})();
+
+typedef html.ScriptElement _ScriptFactory();
+
+/// Returns CSP nonce, if set for any script tag.
+String _getNonce({html.Window window}) {
+  final currentWindow = window ?? html.window;
+  final elements = currentWindow.document.querySelectorAll('script');
+  for (final element in elements) {
+    final nonceValue =
+        (element as html.HtmlElement).nonce ?? element.attributes['nonce'];
+    if (nonceValue != null && _noncePattern.hasMatch(nonceValue)) {
+      return nonceValue;
+    }
+  }
+  return null;
 }
