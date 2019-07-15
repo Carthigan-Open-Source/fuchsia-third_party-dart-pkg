@@ -34,8 +34,6 @@ import '../builder/builder.dart'
 
 import '../combinator.dart' show Combinator;
 
-import '../configuration.dart' show Configuration;
-
 import '../export.dart' show Export;
 
 import '../fasta_codes.dart'
@@ -71,7 +69,7 @@ import '../fasta_codes.dart'
 
 import '../import.dart' show Import;
 
-import '../modifier.dart' show constMask;
+import '../configuration.dart' show Configuration;
 
 import '../problems.dart' show unexpected, unhandled;
 
@@ -392,29 +390,32 @@ abstract class SourceLibraryBuilder<T extends TypeBuilder, R>
       String name,
       int charOffset,
       int charEndOffset,
-      Token initializerToken,
-      bool hasInitializer,
-      {Token constInitializerToken});
+      Token initializerTokenForInference,
+      bool hasInitializer);
 
   void addFields(String documentationComment, List<MetadataBuilder> metadata,
       int modifiers, T type, List<FieldInfo> fieldInfos) {
     for (FieldInfo info in fieldInfos) {
-      bool isConst = modifiers & constMask != 0;
-      Token startToken;
-      if (isConst || (type == null && !legacyMode)) {
-        startToken = info.initializerToken;
+      String name = info.name;
+      int charOffset = info.charOffset;
+      int charEndOffset = info.charEndOffset;
+      bool hasInitializer = info.initializerTokenForInference != null;
+      Token initializerTokenForInference =
+          type != null || legacyMode ? null : info.initializerTokenForInference;
+      if (initializerTokenForInference != null) {
+        Token beforeLast = info.beforeLast;
+        beforeLast.setNext(new Token.eof(beforeLast.next.offset));
       }
-      if (startToken != null) {
-        // Extract only the tokens for the initializer expression from the
-        // token stream.
-        Token endToken = info.beforeLast;
-        endToken.setNext(new Token.eof(endToken.next.offset));
-        new Token.eof(startToken.previous.offset).setNext(startToken);
-      }
-      bool hasInitializer = info.initializerToken != null;
-      addField(documentationComment, metadata, modifiers, type, info.name,
-          info.charOffset, info.charEndOffset, startToken, hasInitializer,
-          constInitializerToken: isConst ? startToken : null);
+      addField(
+          documentationComment,
+          metadata,
+          modifiers,
+          type,
+          name,
+          charOffset,
+          charEndOffset,
+          initializerTokenForInference,
+          hasInitializer);
     }
   }
 
@@ -617,12 +618,7 @@ abstract class SourceLibraryBuilder<T extends TypeBuilder, R>
 
     scope.setters.forEach((String name, Declaration setter) {
       Declaration member = scopeBuilder[name];
-      if (member == null ||
-          !member.isField ||
-          member.isFinal ||
-          member.isConst) {
-        return;
-      }
+      if (member == null || !member.isField || member.isFinal) return;
       addProblem(templateConflictsWithMember.withArguments(name),
           setter.charOffset, noLength, fileUri);
       // TODO(ahe): Context to previous message?
@@ -703,7 +699,7 @@ abstract class SourceLibraryBuilder<T extends TypeBuilder, R>
     }
   }
 
-  bool includePart(
+  void includePart(
       SourceLibraryBuilder<T, R> part, Set<Uri> usedParts, int partOffset) {
     if (part.partOfUri != null) {
       if (uriIsValid(part.partOfUri) && part.partOfUri != uri) {
@@ -715,7 +711,7 @@ abstract class SourceLibraryBuilder<T extends TypeBuilder, R>
             partOffset,
             noLength,
             fileUri);
-        return false;
+        return;
       }
     } else if (part.partOfName != null) {
       if (name != null) {
@@ -728,7 +724,7 @@ abstract class SourceLibraryBuilder<T extends TypeBuilder, R>
               partOffset,
               noLength,
               fileUri);
-          return false;
+          return;
         }
       } else {
         // This is an error, but the part is not removed from the list of parts,
@@ -739,7 +735,7 @@ abstract class SourceLibraryBuilder<T extends TypeBuilder, R>
             partOffset,
             noLength,
             fileUri);
-        return false;
+        return;
       }
     } else {
       // This is an error, but the part is not removed from the list of parts,
@@ -749,7 +745,7 @@ abstract class SourceLibraryBuilder<T extends TypeBuilder, R>
         addProblem(templateMissingPartOf.withArguments(part.fileUri),
             partOffset, noLength, fileUri);
       }
-      return false;
+      return;
     }
     part.validatePart(this, usedParts);
     NameIterator partDeclarations = part.nameIterator;
@@ -798,7 +794,6 @@ abstract class SourceLibraryBuilder<T extends TypeBuilder, R>
     part.partOfLibrary = this;
     part.scope.becomePartOf(scope);
     // TODO(ahe): Include metadata from part?
-    return true;
   }
 
   void buildInitialScopes() {
@@ -854,7 +849,7 @@ abstract class SourceLibraryBuilder<T extends TypeBuilder, R>
     for (UnresolvedType<T> t in types) {
       t.resolveIn(scope, this);
       if (!loader.target.legacyMode) {
-        t.checkType(this);
+        t.checkType();
       } else {
         t.normalizeType();
       }
@@ -995,16 +990,14 @@ class DeclarationBuilder<T extends TypeBuilder> {
         parent.addType(type);
       } else if (nameOrQualified is QualifiedName) {
         // Attempt to use a member or type variable as a prefix.
-        Message message = templateNotAPrefixInTypeAnnotation.withArguments(
-            flattenName(
-                nameOrQualified.qualifier, type.charOffset, type.fileUri),
-            nameOrQualified.name);
-        library.addProblem(message, type.charOffset,
-            nameOrQualified.endCharOffset - type.charOffset, type.fileUri);
-        type.builder.bind(type.builder.buildInvalidType(message.withLocation(
-            type.fileUri,
-            type.charOffset,
-            nameOrQualified.endCharOffset - type.charOffset)));
+        type.builder.bind(type.builder.buildInvalidType(
+            templateNotAPrefixInTypeAnnotation
+                .withArguments(
+                    flattenName(nameOrQualified.qualifier, type.charOffset,
+                        type.fileUri),
+                    nameOrQualified.name)
+                .withLocation(type.fileUri, type.charOffset,
+                    nameOrQualified.endCharOffset - type.charOffset)));
       } else {
         scope ??= toScope(null).withTypeVariables(typeVariables);
         type.resolveIn(scope, library);
@@ -1021,10 +1014,10 @@ class DeclarationBuilder<T extends TypeBuilder> {
 class FieldInfo {
   final String name;
   final int charOffset;
-  final Token initializerToken;
+  final Token initializerTokenForInference;
   final Token beforeLast;
   final int charEndOffset;
 
-  const FieldInfo(this.name, this.charOffset, this.initializerToken,
+  const FieldInfo(this.name, this.charOffset, this.initializerTokenForInference,
       this.beforeLast, this.charEndOffset);
 }

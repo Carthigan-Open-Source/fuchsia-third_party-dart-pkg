@@ -29,7 +29,6 @@ import 'package:analyzer/src/dart/analysis/search.dart';
 import 'package:analyzer/src/dart/analysis/session.dart';
 import 'package:analyzer/src/dart/analysis/status.dart';
 import 'package:analyzer/src/dart/analysis/top_level_declaration.dart';
-import 'package:analyzer/src/diagnostic/diagnostic.dart';
 import 'package:analyzer/src/error/codes.dart';
 import 'package:analyzer/src/generated/engine.dart'
     show
@@ -95,7 +94,7 @@ class AnalysisDriver implements AnalysisDriverGeneric {
   /**
    * The version of data format, should be incremented on every format change.
    */
-  static const int DATA_VERSION = 85;
+  static const int DATA_VERSION = 80;
 
   /**
    * The number of exception contexts allowed to write. Once this field is
@@ -106,7 +105,7 @@ class AnalysisDriver implements AnalysisDriverGeneric {
   /**
    * Whether summary2 should be used to resynthesize elements.
    */
-  static bool useSummary2 = false;
+  static final bool useSummary2 = false;
 
   /**
    * The scheduler that schedules analysis work in this, and possibly other
@@ -174,13 +173,13 @@ class AnalysisDriver implements AnalysisDriverGeneric {
    * The salt to mix into all hashes used as keys for unlinked data.
    */
   final Uint32List _unlinkedSalt =
-      new Uint32List(3 + AnalysisOptionsImpl.unlinkedSignatureLength);
+      new Uint32List(2 + AnalysisOptionsImpl.unlinkedSignatureLength);
 
   /**
    * The salt to mix into all hashes used as keys for linked data.
    */
   final Uint32List _linkedSalt =
-      new Uint32List(3 + AnalysisOptions.signatureLength);
+      new Uint32List(2 + AnalysisOptions.signatureLength);
 
   /**
    * The set of priority files, that should be analyzed sooner.
@@ -1608,6 +1607,7 @@ class AnalysisDriver implements AnalysisDriverGeneric {
       _unlinkedSalt,
       _linkedSalt,
       externalSummaries: _externalSummaries,
+      useSummary2: useSummary2,
     );
     _fileTracker = new FileTracker(_logger, _fsState, _changeHook);
   }
@@ -1622,7 +1622,7 @@ class AnalysisDriver implements AnalysisDriverGeneric {
       }
     }
 
-    if (_libraryContext == null) {
+    if (_libraryContext == null || useSummary2) {
       _libraryContext = new LibraryContext(
         session: currentSession,
         logger: _logger,
@@ -1635,8 +1635,6 @@ class AnalysisDriver implements AnalysisDriverGeneric {
         targetLibrary: library,
         useSummary2: useSummary2,
       );
-    } else if (useSummary2) {
-      _libraryContext.load2(library);
     } else {
       _libraryContext.load(library);
     }
@@ -1667,13 +1665,11 @@ class AnalysisDriver implements AnalysisDriverGeneric {
   void _fillSalt() {
     _unlinkedSalt[0] = DATA_VERSION;
     _unlinkedSalt[1] = enableIndex ? 1 : 0;
-    _unlinkedSalt[2] = useSummary2 ? 1 : 0;
-    _unlinkedSalt.setAll(3, _analysisOptions.unlinkedSignature);
+    _unlinkedSalt.setAll(2, _analysisOptions.unlinkedSignature);
 
     _linkedSalt[0] = DATA_VERSION;
     _linkedSalt[1] = enableIndex ? 1 : 0;
-    _linkedSalt[2] = useSummary2 ? 1 : 0;
-    _linkedSalt.setAll(3, _analysisOptions.signature);
+    _linkedSalt.setAll(2, _analysisOptions.signature);
   }
 
   /**
@@ -1718,25 +1714,13 @@ class AnalysisDriver implements AnalysisDriverGeneric {
         AnalysisEngine.instance.instrumentationService
             .logError('No error code for "$error" in "$file"');
       } else {
-        List<DiagnosticMessageImpl> contextMessages;
-        if (error.contextMessages.isNotEmpty) {
-          contextMessages = <DiagnosticMessageImpl>[];
-          for (var message in error.contextMessages) {
-            contextMessages.add(DiagnosticMessageImpl(
-                filePath: message.filePath,
-                length: message.length,
-                message: message.message,
-                offset: message.offset));
-          }
-        }
         errors.add(new AnalysisError.forValues(
             file.source,
             error.offset,
             error.length,
             errorCode,
             error.message,
-            error.correction.isEmpty ? null : error.correction,
-            contextMessages: contextMessages ?? const []));
+            error.correction.isEmpty ? null : error.correction));
       }
     }
     return errors;
@@ -1827,26 +1811,14 @@ class AnalysisDriver implements AnalysisDriverGeneric {
         ? indexUnit(resolvedUnit)
         : new AnalysisDriverUnitIndexBuilder();
     return new AnalysisDriverResolvedUnitBuilder(
-            errors: errors.map((error) {
-              List<DiagnosticMessageBuilder> contextMessages;
-              if (error.contextMessages != null) {
-                contextMessages = <DiagnosticMessageBuilder>[];
-                for (var message in error.contextMessages) {
-                  contextMessages.add(DiagnosticMessageBuilder(
-                      filePath: message.filePath,
-                      length: message.length,
-                      message: message.message,
-                      offset: message.offset));
-                }
-              }
-              return new AnalysisDriverUnitErrorBuilder(
-                  offset: error.offset,
-                  length: error.length,
-                  uniqueName: error.errorCode.uniqueName,
-                  message: error.message,
-                  correction: error.correction,
-                  contextMessages: contextMessages);
-            }).toList(),
+            errors: errors
+                .map((error) => new AnalysisDriverUnitErrorBuilder(
+                    offset: error.offset,
+                    length: error.length,
+                    uniqueName: error.errorCode.uniqueName,
+                    message: error.message,
+                    correction: error.correction))
+                .toList(),
             index: index)
         .toBuffer();
   }

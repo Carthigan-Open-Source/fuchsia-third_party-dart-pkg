@@ -5,7 +5,6 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
-import 'package:analyzer/src/dart/element/builder.dart';
 import 'package:analyzer/src/dart/element/element.dart';
 import 'package:analyzer/src/generated/resolver.dart';
 import 'package:analyzer/src/summary2/ast_resolver.dart';
@@ -14,21 +13,17 @@ import 'package:analyzer/src/summary2/link.dart';
 class MetadataResolver extends ThrowingAstVisitor<void> {
   final Linker _linker;
   final LibraryElement _libraryElement;
-  final Scope _libraryScope;
   final CompilationUnitElement _unitElement;
 
-  MetadataResolver(this._linker, this._libraryElement, this._libraryScope,
-      this._unitElement);
+  Scope scope;
+
+  MetadataResolver(this._linker, this._libraryElement, this._unitElement);
 
   @override
   void visitAnnotation(Annotation node) {
     node.elementAnnotation = ElementAnnotationImpl(_unitElement);
 
-    var holder = ElementHolder();
-    node.accept(LocalElementBuilder(holder, null));
-
-    var astResolver = AstResolver(_linker, _libraryElement, _libraryScope);
-    astResolver.rewriteAst(node);
+    var astResolver = AstResolver(_linker, _libraryElement, scope);
     astResolver.resolve(node);
   }
 

@@ -44,7 +44,7 @@ class KernelTypeAliasBuilder
   DartType thisType;
 
   KernelTypeAliasBuilder(
-      List<MetadataBuilder> metadata,
+      List<MetadataBuilder<KernelTypeBuilder>> metadata,
       String name,
       List<TypeVariableBuilder<KernelTypeBuilder, DartType>> typeVariables,
       KernelFunctionTypeBuilder type,

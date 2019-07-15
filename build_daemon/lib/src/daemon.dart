@@ -53,8 +53,7 @@ class Daemon {
 
   Future<void> get onDone => _doneCompleter.future;
 
-  Future<void> stop({String message, int failureType}) =>
-      _server.stop(message: message, failureType: failureType);
+  Future<void> stop({String message}) => _server.stop(message: message);
 
   /// Starts the daemon.
   ///

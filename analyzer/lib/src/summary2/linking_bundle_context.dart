@@ -32,16 +32,14 @@ class LinkingBundleContext {
   final Map<TypeParameterElement, int> _typeParameters = Map.identity();
   int _nextSyntheticTypeParameterId = 0x10000;
 
+  final Map<GenericFunctionTypeElement, int> _genericFunctionTypes =
+      Map.identity();
+  int _nextGenericFunctionTypeId = 1;
+
   LinkingBundleContext(this.dynamicReference);
 
-  /// We need indexes for references during linking, but once we are done,
-  /// we must clear indexes to make references ready for linking a next bundle.
-  void clearIndexes() {
-    for (var reference in references) {
-      if (reference != null) {
-        reference.index = null;
-      }
-    }
+  int idOfGenericFunctionType(GenericFunctionTypeElement element) {
+    return _genericFunctionTypes[element];
   }
 
   int idOfTypeParameter(TypeParameterElement element) {
@@ -72,6 +70,10 @@ class LinkingBundleContext {
     reference.index = references.length;
     references.add(reference);
     return reference.index;
+  }
+
+  int nextGenericFunctionTypeId() {
+    return _nextGenericFunctionTypeId++;
   }
 
   LinkedNodeTypeBuilder writeType(DartType type) {
@@ -167,19 +169,6 @@ class LinkingBundleContext {
       typeParameterBuilders[i].bound = writeType(typeParameter.bound);
     }
 
-    Element typedefElement;
-    List<DartType> typedefTypeArguments = const <DartType>[];
-    if (type.element is GenericTypeAliasElement) {
-      typedefElement = type.element;
-      typedefTypeArguments = type.typeArguments;
-    }
-    // TODO(scheglov) Cleanup to always use GenericTypeAliasElement.
-    if (type.element is GenericFunctionTypeElement &&
-        type.element.enclosingElement is GenericTypeAliasElement) {
-      typedefElement = type.element.enclosingElement;
-      typedefTypeArguments = type.typeArguments;
-    }
-
     var result = LinkedNodeTypeBuilder(
       kind: LinkedNodeTypeKind.function,
       functionFormalParameters: type.parameters
@@ -191,9 +180,6 @@ class LinkingBundleContext {
           .toList(),
       functionReturnType: writeType(type.returnType),
       functionTypeParameters: typeParameterBuilders,
-      functionTypedef: indexOfElement(typedefElement),
-      functionTypedefTypeArguments:
-          typedefTypeArguments.map(writeType).toList(),
       nullabilitySuffix: _nullabilitySuffix(type),
     );
 

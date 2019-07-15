@@ -11,7 +11,7 @@ const _desc =
 
 const _details = r'''
 
-From the [style guide](https://dart.dev/guides/language/effective-dart/style/):
+From the [style guide](https://www.dartlang.org/articles/style-guide/):
 
 **DO** place the `super` call last in a constructor initialization list.
 

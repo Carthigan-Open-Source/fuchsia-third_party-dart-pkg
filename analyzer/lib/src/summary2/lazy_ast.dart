@@ -7,9 +7,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/src/dart/ast/ast.dart';
 import 'package:analyzer/src/summary/format.dart';
 import 'package:analyzer/src/summary/idl.dart';
-import 'package:analyzer/src/summary2/ast_binary_flags.dart';
 import 'package:analyzer/src/summary2/ast_binary_reader.dart';
-import 'package:analyzer/src/summary2/linked_unit_context.dart';
 
 /// Accessor for reading AST lazily, or read data that is stored in IDL, but
 /// cannot be stored in AST, like inferred types.
@@ -111,35 +109,15 @@ class LazyClassDeclaration {
     return node.getProperty(_key);
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    ClassDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    ClassDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     ClassDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyClassDeclaration.get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -161,7 +139,7 @@ class LazyClassDeclaration {
     AstBinaryReader reader,
     ClassDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyClassDeclaration.get(node);
     if (lazy != null && !lazy._hasImplementsClause) {
       node.implementsClause = reader.readNode(
         lazy.data.classOrMixinDeclaration_implementsClause,
@@ -174,7 +152,7 @@ class LazyClassDeclaration {
     AstBinaryReader reader,
     ClassDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyClassDeclaration.get(node);
     if (lazy != null && !lazy._hasMembers) {
       var dataList = lazy.data.classOrMixinDeclaration_members;
       for (var i = 0; i < dataList.length; ++i) {
@@ -189,7 +167,7 @@ class LazyClassDeclaration {
     AstBinaryReader reader,
     ClassDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyClassDeclaration.get(node);
     if (lazy != null && !lazy._hasMetadata) {
       var dataList = lazy.data.annotatedNode_metadata;
       for (var i = 0; i < dataList.length; ++i) {
@@ -204,7 +182,7 @@ class LazyClassDeclaration {
     AstBinaryReader reader,
     ClassDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyClassDeclaration.get(node);
     if (lazy != null && !lazy._hasWithClause) {
       node.withClause = reader.readNode(
         lazy.data.classDeclaration_withClause,
@@ -236,35 +214,15 @@ class LazyClassTypeAlias {
     return node.getProperty(_key);
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    ClassTypeAlias node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    ClassTypeAlias node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     ClassTypeAlias node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyClassTypeAlias.get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -273,7 +231,7 @@ class LazyClassTypeAlias {
     AstBinaryReader reader,
     ClassTypeAlias node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyClassTypeAlias.get(node);
     if (lazy != null && !lazy._hasImplementsClause) {
       node.implementsClause = reader.readNode(
         lazy.data.classTypeAlias_implementsClause,
@@ -301,12 +259,14 @@ class LazyClassTypeAlias {
     AstBinaryReader reader,
     ClassTypeAlias node,
   ) {
-    var lazy = get(node);
-    if (lazy != null && !lazy._hasSuperclass) {
-      node.superclass = reader.readNode(
-        lazy.data.classTypeAlias_superclass,
-      );
-      lazy._hasSuperclass = true;
+    if (reader.isLazy) {
+      var lazy = get(node);
+      if (!lazy._hasSuperclass) {
+        node.superclass = reader.readNode(
+          lazy.data.classTypeAlias_superclass,
+        );
+        lazy._hasSuperclass = true;
+      }
     }
   }
 
@@ -314,7 +274,7 @@ class LazyClassTypeAlias {
     AstBinaryReader reader,
     ClassTypeAlias node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyClassTypeAlias.get(node);
     if (lazy != null && !lazy._hasWithClause) {
       node.withClause = reader.readNode(
         lazy.data.classTypeAlias_withClause,
@@ -326,44 +286,6 @@ class LazyClassTypeAlias {
   static void setData(ClassTypeAlias node, LinkedNode data) {
     node.setProperty(_key, LazyClassTypeAlias(data));
     LazyAst.setSimplyBounded(node, data.simplyBoundable_isSimplyBounded);
-  }
-}
-
-class LazyCompilationUnit {
-  static const _key = 'lazyAst';
-
-  final LinkedNode data;
-
-  LazyCompilationUnit(this.data);
-
-  static LazyCompilationUnit get(CompilationUnit node) {
-    return node.getProperty(_key);
-  }
-
-  static int getCodeLength(
-    LinkedUnitContext context,
-    CompilationUnit node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    CompilationUnit node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
-  static void setData(CompilationUnit node, LinkedNode data) {
-    node.setProperty(_key, LazyCompilationUnit(data));
   }
 }
 
@@ -385,28 +307,6 @@ class LazyConstructorDeclaration {
     return node.getProperty(_key);
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    ConstructorDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    ConstructorDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
   static void readBody(
     AstBinaryReader reader,
     ConstructorDeclaration node,
@@ -421,12 +321,14 @@ class LazyConstructorDeclaration {
   }
 
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     ConstructorDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyConstructorDeclaration.get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -435,7 +337,7 @@ class LazyConstructorDeclaration {
     AstBinaryReader reader,
     ConstructorDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyConstructorDeclaration.get(node);
     if (lazy != null && !lazy._hasFormalParameters) {
       node.parameters = reader.readNode(
         lazy.data.constructorDeclaration_parameters,
@@ -549,12 +451,14 @@ class LazyEnumConstantDeclaration {
   }
 
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     EnumConstantDeclaration node,
   ) {
     var lazy = get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -594,28 +498,6 @@ class LazyEnumDeclaration {
     return node.getProperty(_key);
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    EnumDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    EnumDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
   static void readConstants(
     AstBinaryReader reader,
     EnumDeclaration node,
@@ -632,12 +514,14 @@ class LazyEnumDeclaration {
   }
 
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     EnumDeclaration node,
   ) {
     var lazy = get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -677,12 +561,14 @@ class LazyFieldDeclaration {
   }
 
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     FieldDeclaration node,
   ) {
     var lazy = get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -725,44 +611,24 @@ class LazyFormalParameter {
     return node.getProperty(_key);
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    FormalParameter node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    FormalParameter node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
   static DartType getType(
     AstBinaryReader reader,
     FormalParameter node,
   ) {
-    var lazy = get(node);
-    if (lazy != null && !lazy._hasType) {
-      var type = reader.readType(lazy.data.actualType);
-      LazyAst.setType(node, type);
-      lazy._hasType = true;
+    if (reader.isLazy) {
+      var lazy = get(node);
+      if (!lazy._hasType) {
+        var type = reader.readType(lazy.data.actualType);
+        LazyAst.setType(node, type);
+        lazy._hasType = true;
+      }
     }
     return LazyAst.getType(node);
   }
 
   static TopLevelInferenceError getTypeInferenceError(FormalParameter node) {
     var lazy = get(node);
-    if (lazy != null && !lazy._hasTypeInferenceError) {
+    if (!lazy._hasTypeInferenceError) {
       var error = lazy.data.topLevelTypeInferenceError;
       LazyAst.setTypeInferenceError(node, error);
       lazy._hasTypeInferenceError = true;
@@ -770,25 +636,18 @@ class LazyFormalParameter {
     return LazyAst.getTypeInferenceError(node);
   }
 
-  static bool hasDefaultValue(DefaultFormalParameter node) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return AstBinaryFlags.hasInitializer(lazy.data.flags);
-    } else {
-      return node.defaultValue != null;
-    }
-  }
-
   static void readDefaultValue(
     AstBinaryReader reader,
     DefaultFormalParameter node,
   ) {
-    var lazy = get(node);
-    if (lazy != null && !lazy._hasDefaultValue) {
-      node.defaultValue = reader.readNode(
-        lazy.data.defaultFormalParameter_defaultValue,
-      );
-      lazy._hasDefaultValue = true;
+    if (reader.isLazy) {
+      var lazy = LazyFormalParameter.get(node);
+      if (lazy != null && !lazy._hasDefaultValue) {
+        node.defaultValue = reader.readNode(
+          lazy.data.defaultFormalParameter_defaultValue,
+        );
+        lazy._hasDefaultValue = true;
+      }
     }
   }
 
@@ -830,14 +689,16 @@ class LazyFormalParameter {
     AstBinaryReader reader,
     FormalParameter node,
   ) {
-    var lazy = get(node);
-    if (lazy != null && !lazy._hasTypeNode) {
-      if (node is SimpleFormalParameter) {
-        node.type = reader.readNode(
-          lazy.data.simpleFormalParameter_type,
-        );
+    if (reader.isLazy) {
+      var lazy = get(node);
+      if (lazy != null && !lazy._hasTypeNode) {
+        if (node is SimpleFormalParameter) {
+          node.type = reader.readNode(
+            lazy.data.simpleFormalParameter_type,
+          );
+        }
+        lazy._hasTypeNode = true;
       }
-      lazy._hasTypeNode = true;
     }
   }
 
@@ -862,51 +723,31 @@ class LazyFunctionDeclaration {
     return node.getProperty(_key);
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    FunctionDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    FunctionDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
   static DartType getReturnType(
     AstBinaryReader reader,
     FunctionDeclaration node,
   ) {
     readFunctionExpression(reader, node);
-
-    var lazy = get(node);
-    if (lazy != null && !lazy._hasReturnType) {
-      var type = reader.readType(lazy.data.actualReturnType);
-      LazyAst.setReturnType(node, type);
-      lazy._hasReturnType = true;
+    if (reader.isLazy) {
+      var lazy = get(node);
+      if (!lazy._hasReturnType) {
+        var type = reader.readType(lazy.data.actualReturnType);
+        LazyAst.setReturnType(node, type);
+        lazy._hasReturnType = true;
+      }
     }
-
     return LazyAst.getReturnType(node);
   }
 
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     FunctionDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyFunctionDeclaration.get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -916,7 +757,7 @@ class LazyFunctionDeclaration {
     FunctionDeclaration node,
   ) {
     if (node.functionExpression == null) {
-      var lazy = get(node);
+      var lazy = LazyFunctionDeclaration.get(node);
       node.functionExpression = reader.readNode(
         lazy.data.functionDeclaration_functionExpression,
       );
@@ -970,24 +811,6 @@ class LazyFunctionExpression {
     return node.getProperty(_key);
   }
 
-  static bool isAsynchronous(FunctionExpression node) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return AstBinaryFlags.isAsync(lazy.data.flags);
-    } else {
-      return node.body.isAsynchronous;
-    }
-  }
-
-  static bool isGenerator(FunctionExpression node) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return AstBinaryFlags.isGenerator(lazy.data.flags);
-    } else {
-      return node.body.isGenerator;
-    }
-  }
-
   static void readBody(
     AstBinaryReader reader,
     FunctionExpression node,
@@ -1037,28 +860,6 @@ class LazyFunctionTypeAlias {
     return node.getProperty(_key);
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    FunctionTypeAlias node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    FunctionTypeAlias node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
   static bool getHasSelfReference(FunctionTypeAlias node) {
     return node.getProperty(_hasSelfReferenceKey);
   }
@@ -1067,22 +868,26 @@ class LazyFunctionTypeAlias {
     AstBinaryReader reader,
     FunctionTypeAlias node,
   ) {
-    var lazy = get(node);
-    if (lazy != null && !lazy._hasReturnType) {
-      var type = reader.readType(lazy.data.actualReturnType);
-      LazyAst.setReturnType(node, type);
-      lazy._hasReturnType = true;
+    if (reader.isLazy) {
+      var lazy = get(node);
+      if (!lazy._hasReturnType) {
+        var type = reader.readType(lazy.data.actualReturnType);
+        LazyAst.setReturnType(node, type);
+        lazy._hasReturnType = true;
+      }
     }
     return LazyAst.getReturnType(node);
   }
 
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     FunctionTypeAlias node,
   ) {
     var lazy = get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -1091,7 +896,7 @@ class LazyFunctionTypeAlias {
     AstBinaryReader reader,
     FunctionTypeAlias node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyFunctionTypeAlias.get(node);
     if (lazy != null && !lazy._hasFormalParameters) {
       node.parameters = reader.readNode(
         lazy.data.functionTypeAlias_formalParameters,
@@ -1138,6 +943,67 @@ class LazyFunctionTypeAlias {
   }
 }
 
+class LazyGenericFunctionType {
+  static const _key = 'lazyAst';
+
+  final LinkedNode data;
+
+  bool _hasFormalParameters = false;
+  bool _hasReturnType = false;
+  bool _hasReturnTypeNode = false;
+
+  LazyGenericFunctionType(this.data);
+
+  static LazyGenericFunctionType get(GenericFunctionType node) {
+    return node.getProperty(_key);
+  }
+
+  static DartType getReturnType(
+    AstBinaryReader reader,
+    GenericFunctionType node,
+  ) {
+    if (reader.isLazy) {
+      var lazy = get(node);
+      if (!lazy._hasReturnType) {
+        var type = reader.readType(lazy.data.actualReturnType);
+        LazyAst.setReturnType(node, type);
+        lazy._hasReturnType = true;
+      }
+    }
+    return LazyAst.getReturnType(node);
+  }
+
+  static void readFormalParameters(
+    AstBinaryReader reader,
+    GenericFunctionType node,
+  ) {
+    var lazy = get(node);
+    if (lazy != null && !lazy._hasFormalParameters) {
+      node.parameters = reader.readNode(
+        lazy.data.genericFunctionType_formalParameters,
+      );
+      lazy._hasFormalParameters = true;
+    }
+  }
+
+  static void readReturnTypeNode(
+    AstBinaryReader reader,
+    GenericFunctionType node,
+  ) {
+    var lazy = get(node);
+    if (lazy != null && !lazy._hasReturnTypeNode) {
+      node.returnType = reader.readNode(
+        lazy.data.genericFunctionType_returnType,
+      );
+      lazy._hasReturnTypeNode = true;
+    }
+  }
+
+  static void setData(GenericFunctionType node, LinkedNode data) {
+    node.setProperty(_key, LazyGenericFunctionType(data));
+  }
+}
+
 class LazyGenericTypeAlias {
   static const _key = 'lazyAst';
   static const _hasSelfReferenceKey = 'lazyAst_hasSelfReferenceKey';
@@ -1154,39 +1020,19 @@ class LazyGenericTypeAlias {
     return node.getProperty(_key);
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    GenericTypeAlias node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    GenericTypeAlias node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
   static bool getHasSelfReference(GenericTypeAlias node) {
     return node.getProperty(_hasSelfReferenceKey);
   }
 
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     GenericTypeAlias node,
   ) {
     var lazy = get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -1247,37 +1093,17 @@ class LazyMethodDeclaration {
     return node.getProperty(_key);
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    MethodDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    MethodDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
   static DartType getReturnType(
     AstBinaryReader reader,
     MethodDeclaration node,
   ) {
-    var lazy = get(node);
-    if (lazy != null && !lazy._hasReturnType) {
-      var type = reader.readType(lazy.data.actualReturnType);
-      LazyAst.setReturnType(node, type);
-      lazy._hasReturnType = true;
+    if (reader.isLazy) {
+      var lazy = get(node);
+      if (!lazy._hasReturnType) {
+        var type = reader.readType(lazy.data.actualReturnType);
+        LazyAst.setReturnType(node, type);
+        lazy._hasReturnType = true;
+      }
     }
     return LazyAst.getReturnType(node);
   }
@@ -1285,27 +1111,10 @@ class LazyMethodDeclaration {
   static bool isAbstract(MethodDeclaration node) {
     var lazy = get(node);
     if (lazy != null) {
-      return AstBinaryFlags.isAbstract(lazy.data.flags);
+      return lazy.data.methodDeclaration_body.kind ==
+          LinkedNodeKind.emptyFunctionBody;
     } else {
       return node.isAbstract;
-    }
-  }
-
-  static bool isAsynchronous(MethodDeclaration node) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return AstBinaryFlags.isAsync(lazy.data.flags);
-    } else {
-      return node.body.isAsynchronous;
-    }
-  }
-
-  static bool isGenerator(MethodDeclaration node) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return AstBinaryFlags.isGenerator(lazy.data.flags);
-    } else {
-      return node.body.isGenerator;
     }
   }
 
@@ -1323,12 +1132,14 @@ class LazyMethodDeclaration {
   }
 
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     MethodDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyMethodDeclaration.get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -1337,7 +1148,7 @@ class LazyMethodDeclaration {
     AstBinaryReader reader,
     MethodDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyMethodDeclaration.get(node);
     if (lazy != null && !lazy._hasFormalParameters) {
       node.parameters = reader.readNode(
         lazy.data.methodDeclaration_formalParameters,
@@ -1419,35 +1230,15 @@ class LazyMixinDeclaration {
     return lazy;
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    MixinDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    MixinDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
-  }
-
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     MixinDeclaration node,
   ) {
     var lazy = get(node);
     if (lazy.data != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -1484,7 +1275,7 @@ class LazyMixinDeclaration {
     AstBinaryReader reader,
     MixinDeclaration node,
   ) {
-    var lazy = get(node);
+    var lazy = LazyMixinDeclaration.get(node);
     if (lazy.data != null && !lazy._hasMetadata) {
       var dataList = lazy.data.annotatedNode_metadata;
       for (var i = 0; i < dataList.length; ++i) {
@@ -1524,12 +1315,14 @@ class LazyTopLevelVariableDeclaration {
   }
 
   static void readDocumentationComment(
-    LinkedUnitContext context,
+    AstBinaryReader reader,
     TopLevelVariableDeclaration node,
   ) {
     var lazy = get(node);
     if (lazy != null && !lazy._hasDocumentationComment) {
-      node.documentationComment = context.createComment(lazy.data);
+      node.documentationComment = reader.readNode(
+        lazy.data.annotatedNode_comment,
+      );
       lazy._hasDocumentationComment = true;
     }
   }
@@ -1567,28 +1360,6 @@ class LazyTypeParameter {
 
   static LazyTypeParameter get(TypeParameter node) {
     return node.getProperty(_key);
-  }
-
-  static int getCodeLength(
-    LinkedUnitContext context,
-    TypeParameter node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    return node.length;
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    TypeParameter node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    return node.offset;
   }
 
   static DartType getDefaultType(AstBinaryReader reader, TypeParameter node) {
@@ -1645,47 +1416,17 @@ class LazyVariableDeclaration {
     return node.getProperty(_key);
   }
 
-  static int getCodeLength(
-    LinkedUnitContext context,
-    VariableDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeLength ?? 0;
-    }
-    VariableDeclarationList parent = node.parent;
-    if (parent.variables[0] == node) {
-      return node.end - parent.offset;
-    } else {
-      return node.end - node.offset;
-    }
-  }
-
-  static int getCodeOffset(
-    LinkedUnitContext context,
-    VariableDeclaration node,
-  ) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return context.getInformativeData(lazy.data)?.codeOffset ?? 0;
-    }
-    VariableDeclarationList parent = node.parent;
-    if (parent.variables[0] == node) {
-      return parent.offset;
-    } else {
-      return node.offset;
-    }
-  }
-
   static DartType getType(
     AstBinaryReader reader,
     VariableDeclaration node,
   ) {
-    var lazy = get(node);
-    if (lazy != null && !lazy._hasType) {
-      var type = reader.readType(lazy.data.actualType);
-      LazyAst.setType(node, type);
-      lazy._hasType = true;
+    if (reader.isLazy) {
+      var lazy = get(node);
+      if (!lazy._hasType) {
+        var type = reader.readType(lazy.data.actualType);
+        LazyAst.setType(node, type);
+        lazy._hasType = true;
+      }
     }
     return LazyAst.getType(node);
   }
@@ -1693,7 +1434,7 @@ class LazyVariableDeclaration {
   static TopLevelInferenceError getTypeInferenceError(
       VariableDeclaration node) {
     var lazy = get(node);
-    if (lazy != null && !lazy._hasTypeInferenceError) {
+    if (!lazy._hasTypeInferenceError) {
       var error = lazy.data.topLevelTypeInferenceError;
       LazyAst.setTypeInferenceError(node, error);
       lazy._hasTypeInferenceError = true;
@@ -1701,25 +1442,18 @@ class LazyVariableDeclaration {
     return LazyAst.getTypeInferenceError(node);
   }
 
-  static bool hasInitializer(VariableDeclaration node) {
-    var lazy = get(node);
-    if (lazy != null) {
-      return AstBinaryFlags.hasInitializer(lazy.data.flags);
-    } else {
-      return node.initializer != null;
-    }
-  }
-
   static void readInitializer(
     AstBinaryReader reader,
     VariableDeclaration node,
   ) {
-    var lazy = get(node);
-    if (lazy != null && !lazy._hasInitializer) {
-      node.initializer = reader.readNode(
-        lazy.data.variableDeclaration_initializer,
-      );
-      lazy._hasInitializer = true;
+    if (reader.isLazy) {
+      var lazy = get(node);
+      if (lazy != null && !lazy._hasInitializer) {
+        node.initializer = reader.readNode(
+          lazy.data.variableDeclaration_initializer,
+        );
+        lazy._hasInitializer = true;
+      }
     }
   }
 
@@ -1745,12 +1479,14 @@ class LazyVariableDeclarationList {
     AstBinaryReader reader,
     VariableDeclarationList node,
   ) {
-    var lazy = get(node);
-    if (lazy != null && !lazy._hasTypeNode) {
-      node.type = reader.readNode(
-        lazy.data.variableDeclarationList_type,
-      );
-      lazy._hasTypeNode = true;
+    if (reader.isLazy) {
+      var lazy = get(node);
+      if (!lazy._hasTypeNode) {
+        node.type = reader.readNode(
+          lazy.data.variableDeclarationList_type,
+        );
+        lazy._hasTypeNode = true;
+      }
     }
   }
 

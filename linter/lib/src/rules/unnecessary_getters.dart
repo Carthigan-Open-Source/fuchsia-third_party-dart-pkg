@@ -13,7 +13,7 @@ const _desc =
 
 const _details = r'''
 
-From the [style guide](https://dart.dev/guides/language/effective-dart/style/):
+From the [style guide](https://www.dartlang.org/articles/style-guide/):
 
 **PREFER** using a public final field instead of a private field with a public
 getter.

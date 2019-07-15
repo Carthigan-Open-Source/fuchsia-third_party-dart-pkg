@@ -148,7 +148,7 @@ class SummaryTypeProvider extends TypeProviderBase {
   }
 
   @override
-  DartType get bottomType => BottomTypeImpl.instanceLegacy;
+  DartType get bottomType => BottomTypeImpl.instance;
 
   @override
   InterfaceType get deprecatedType {

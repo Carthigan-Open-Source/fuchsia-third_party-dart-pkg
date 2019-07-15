@@ -9,22 +9,10 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/src/dart/ast/ast.dart';
 import 'package:analyzer/src/dart/element/member.dart';
-import 'package:analyzer/src/generated/testing/ast_test_factory.dart';
-import 'package:analyzer/src/generated/testing/token_factory.dart';
 import 'package:analyzer/src/generated/utilities_dart.dart';
 import 'package:analyzer/src/summary/idl.dart';
-import 'package:analyzer/src/summary2/ast_binary_flags.dart';
 import 'package:analyzer/src/summary2/lazy_ast.dart';
 import 'package:analyzer/src/summary2/linked_unit_context.dart';
-import 'package:analyzer/src/summary2/tokens_context.dart';
-
-var timerAstBinaryReader = Stopwatch();
-var timerAstBinaryReaderClass = Stopwatch();
-var timerAstBinaryReaderDirective = Stopwatch();
-var timerAstBinaryReaderFunctionBody = Stopwatch();
-var timerAstBinaryReaderFunctionDeclaration = Stopwatch();
-var timerAstBinaryReaderMixin = Stopwatch();
-var timerAstBinaryReaderTopLevelVar = Stopwatch();
 
 /// Deserializer of fully resolved ASTs from flat buffers.
 class AstBinaryReader {
@@ -33,54 +21,21 @@ class AstBinaryReader {
   /// Set to `true` when this reader is used to lazily read its unit.
   bool isLazy = false;
 
-  /// Whether we are reading a directive.
-  ///
-  /// [StringLiteral]s in directives are not actual expressions, and don't need
-  /// a type. Moreover, when we are reading `dart:core` imports, the type
-  /// provider is not ready yet, so we cannot access type `String`.
-  bool _isReadingDirective = false;
-
   AstBinaryReader(this._unitContext);
 
-  InterfaceType get _boolType => _unitContext.typeProvider.boolType;
-
-  InterfaceType get _doubleType => _unitContext.typeProvider.doubleType;
-
-  InterfaceType get _intType => _unitContext.typeProvider.intType;
-
-  DartType get _nullType => _unitContext.typeProvider.nullType;
-
-  InterfaceType get _stringType => _unitContext.typeProvider.stringType;
-
   AstNode readNode(LinkedNode data) {
-    timerAstBinaryReader.start();
-    try {
-      return _readNode(data);
-    } finally {
-      timerAstBinaryReader.stop();
+    var node = _readNode(data);
+    if (node == null) return null;
+
+    if (!isLazy) {
+      _unitContext.tokensContext.linkTokens(node.beginToken, node.endToken);
     }
+
+    return node;
   }
 
   DartType readType(LinkedNodeType data) {
     return _readType(data);
-  }
-
-  SimpleIdentifier _declaredIdentifier(LinkedNode data) {
-    var informativeData = _unitContext.getInformativeData(data);
-    var offset = informativeData?.nameOffset ?? 0;
-    return astFactory.simpleIdentifier(
-      TokenFactory.tokenFromString(data.name)..offset = offset,
-      isDeclaration: true,
-    );
-  }
-
-  Token _directiveKeyword(LinkedNode data, Keyword keyword, Token def) {
-    var informativeData = _unitContext.getInformativeData(data);
-    if (informativeData != null) {
-      return TokenFactory.tokenFromKeyword(keyword)
-        ..offset = informativeData.directiveKeywordOffset;
-    }
-    return def;
   }
 
   Element _elementOfComponents(
@@ -107,21 +62,30 @@ class AstBinaryReader {
     return bundleContext.elementOfIndex(index);
   }
 
-  AdjacentStrings _read_adjacentStrings(LinkedNode data) {
-    var node = astFactory.adjacentStrings(
-      _readNodeList(data.adjacentStrings_strings),
-    );
-    if (!_isReadingDirective) {
-      node.staticType = _stringType;
+  Token _getToken(int index) {
+    return _unitContext.tokensContext.tokenOfIndex(index);
+  }
+
+  List<Token> _getTokens(List<int> indexList) {
+    var result = List<Token>(indexList.length);
+    for (var i = 0; i < indexList.length; ++i) {
+      var index = indexList[i];
+      result[i] = _getToken(index);
     }
-    return node;
+    return result;
+  }
+
+  AdjacentStrings _read_adjacentStrings(LinkedNode data) {
+    return astFactory.adjacentStrings(
+      _readNodeList(data.adjacentStrings_strings),
+    )..staticType = _readType(data.expression_type);
   }
 
   Annotation _read_annotation(LinkedNode data) {
     return astFactory.annotation(
-      _Tokens.AT,
+      _getToken(data.annotation_atSign),
       _readNode(data.annotation_name),
-      _Tokens.PERIOD,
+      _getToken(data.annotation_period),
       _readNode(data.annotation_constructorName),
       _readNode(data.annotation_arguments),
     )..element = _elementOfComponents(
@@ -132,47 +96,47 @@ class AstBinaryReader {
 
   ArgumentList _read_argumentList(LinkedNode data) {
     return astFactory.argumentList(
-      _Tokens.OPEN_PAREN,
+      _getToken(data.argumentList_leftParenthesis),
       _readNodeList(data.argumentList_arguments),
-      _Tokens.CLOSE_PAREN,
+      _getToken(data.argumentList_rightParenthesis),
     );
   }
 
   AsExpression _read_asExpression(LinkedNode data) {
     return astFactory.asExpression(
       _readNode(data.asExpression_expression),
-      _Tokens.AS,
+      _getToken(data.asExpression_asOperator),
       _readNode(data.asExpression_type),
     )..staticType = _readType(data.expression_type);
   }
 
   AssertInitializer _read_assertInitializer(LinkedNode data) {
     return astFactory.assertInitializer(
-      _Tokens.ASSERT,
-      _Tokens.OPEN_PAREN,
+      _getToken(data.assertInitializer_assertKeyword),
+      _getToken(data.assertInitializer_leftParenthesis),
       _readNode(data.assertInitializer_condition),
-      _Tokens.COMMA,
+      _getToken(data.assertInitializer_comma),
       _readNode(data.assertInitializer_message),
-      _Tokens.CLOSE_PAREN,
+      _getToken(data.assertInitializer_rightParenthesis),
     );
   }
 
   AssertStatement _read_assertStatement(LinkedNode data) {
     return astFactory.assertStatement(
-      _Tokens.AS,
-      _Tokens.OPEN_PAREN,
+      _getToken(data.assertStatement_assertKeyword),
+      _getToken(data.assertStatement_leftParenthesis),
       _readNode(data.assertStatement_condition),
-      _Tokens.COMMA,
+      _getToken(data.assertStatement_comma),
       _readNode(data.assertStatement_message),
-      _Tokens.CLOSE_PAREN,
-      _Tokens.SEMICOLON,
+      _getToken(data.assertStatement_rightParenthesis),
+      _getToken(data.assertStatement_semicolon),
     );
   }
 
   AssignmentExpression _read_assignmentExpression(LinkedNode data) {
     return astFactory.assignmentExpression(
       _readNode(data.assignmentExpression_leftHandSide),
-      _Tokens.fromType(data.assignmentExpression_operator),
+      _getToken(data.assignmentExpression_operator),
       _readNode(data.assignmentExpression_rightHandSide),
     )
       ..staticElement = _elementOfComponents(
@@ -184,7 +148,7 @@ class AstBinaryReader {
 
   AwaitExpression _read_awaitExpression(LinkedNode data) {
     return astFactory.awaitExpression(
-      _Tokens.AWAIT,
+      _getToken(data.awaitExpression_awaitKeyword),
       _readNode(data.awaitExpression_expression),
     )..staticType = _readType(data.expression_type);
   }
@@ -192,7 +156,7 @@ class AstBinaryReader {
   BinaryExpression _read_binaryExpression(LinkedNode data) {
     return astFactory.binaryExpression(
       _readNode(data.binaryExpression_leftOperand),
-      _Tokens.fromType(data.binaryExpression_operator),
+      _getToken(data.binaryExpression_operator),
       _readNode(data.binaryExpression_rightOperand),
     )
       ..staticElement = _elementOfComponents(
@@ -204,40 +168,32 @@ class AstBinaryReader {
 
   Block _read_block(LinkedNode data) {
     return astFactory.block(
-      _Tokens.OPEN_CURLY_BRACKET,
+      _getToken(data.block_leftBracket),
       _readNodeList(data.block_statements),
-      _Tokens.CLOSE_CURLY_BRACKET,
+      _getToken(data.block_rightBracket),
     );
   }
 
   BlockFunctionBody _read_blockFunctionBody(LinkedNode data) {
-    timerAstBinaryReaderFunctionBody.start();
-    try {
-      return astFactory.blockFunctionBody(
-        _Tokens.choose(
-          AstBinaryFlags.isAsync(data.flags),
-          _Tokens.ASYNC,
-          AstBinaryFlags.isSync(data.flags),
-          _Tokens.SYNC,
-        ),
-        AstBinaryFlags.isStar(data.flags) ? _Tokens.STAR : null,
-        _readNode(data.blockFunctionBody_block),
-      );
-    } finally {
-      timerAstBinaryReaderFunctionBody.stop();
-    }
+    return astFactory.blockFunctionBody(
+      _getToken(data.blockFunctionBody_keyword),
+      _getToken(data.blockFunctionBody_star),
+      _readNode(data.blockFunctionBody_block),
+    );
   }
 
   BooleanLiteral _read_booleanLiteral(LinkedNode data) {
-    return AstTestFactory.booleanLiteral(data.booleanLiteral_value)
-      ..staticType = _boolType;
+    return astFactory.booleanLiteral(
+      _getToken(data.booleanLiteral_literal),
+      data.booleanLiteral_value,
+    )..staticType = _readType(data.expression_type);
   }
 
   BreakStatement _read_breakStatement(LinkedNode data) {
     return astFactory.breakStatement(
-      _Tokens.BREAK,
+      _getToken(data.breakStatement_breakKeyword),
       _readNode(data.breakStatement_label),
-      _Tokens.SEMICOLON,
+      _getToken(data.breakStatement_semicolon),
     );
   }
 
@@ -249,74 +205,59 @@ class AstBinaryReader {
   }
 
   CatchClause _read_catchClause(LinkedNode data) {
-    var exceptionType = _readNode(data.catchClause_exceptionType);
-    var exceptionParameter = _readNode(data.catchClause_exceptionParameter);
-    var stackTraceParameter = _readNode(data.catchClause_stackTraceParameter);
     return astFactory.catchClause(
-      exceptionType != null ? _Tokens.ON : null,
-      exceptionType,
-      exceptionParameter != null ? _Tokens.CATCH : null,
-      exceptionParameter != null ? _Tokens.OPEN_PAREN : null,
-      exceptionParameter,
-      stackTraceParameter != null ? _Tokens.COMMA : null,
-      stackTraceParameter,
-      exceptionParameter != null ? _Tokens.CLOSE_PAREN : null,
+      _getToken(data.catchClause_onKeyword),
+      _readNode(data.catchClause_exceptionType),
+      _getToken(data.catchClause_catchKeyword),
+      _getToken(data.catchClause_leftParenthesis),
+      _readNode(data.catchClause_exceptionParameter),
+      _getToken(data.catchClause_comma),
+      _readNode(data.catchClause_stackTraceParameter),
+      _getToken(data.catchClause_rightParenthesis),
       _readNode(data.catchClause_body),
     );
   }
 
   ClassDeclaration _read_classDeclaration(LinkedNode data) {
-    timerAstBinaryReaderClass.start();
-    try {
-      var node = astFactory.classDeclaration(
-        _readDocumentationComment(data),
-        _readNodeListLazy(data.annotatedNode_metadata),
-        AstBinaryFlags.isAbstract(data.flags) ? _Tokens.ABSTRACT : null,
-        _Tokens.CLASS,
-        _declaredIdentifier(data),
-        _readNode(data.classOrMixinDeclaration_typeParameters),
-        _readNodeLazy(data.classDeclaration_extendsClause),
-        _readNodeLazy(data.classDeclaration_withClause),
-        _readNodeLazy(data.classOrMixinDeclaration_implementsClause),
-        _Tokens.OPEN_CURLY_BRACKET,
-        _readNodeListLazy(data.classOrMixinDeclaration_members),
-        _Tokens.CLOSE_CURLY_BRACKET,
-      );
-      node.nativeClause = _readNodeLazy(data.classDeclaration_nativeClause);
-      LazyClassDeclaration.setData(node, data);
-      return node;
-    } finally {
-      timerAstBinaryReaderClass.stop();
-    }
+    var node = astFactory.classDeclaration(
+      _readNodeLazy(data.annotatedNode_comment),
+      _readNodeListLazy(data.annotatedNode_metadata),
+      _getToken(data.classDeclaration_abstractKeyword),
+      _getToken(data.classDeclaration_classKeyword),
+      _readNode(data.namedCompilationUnitMember_name),
+      _readNode(data.classOrMixinDeclaration_typeParameters),
+      _readNodeLazy(data.classDeclaration_extendsClause),
+      _readNodeLazy(data.classDeclaration_withClause),
+      _readNodeLazy(data.classOrMixinDeclaration_implementsClause),
+      _getToken(data.classOrMixinDeclaration_leftBracket),
+      _readNodeListLazy(data.classOrMixinDeclaration_members),
+      _getToken(data.classOrMixinDeclaration_rightBracket),
+    );
+    node.nativeClause = _readNodeLazy(data.classDeclaration_nativeClause);
+    LazyClassDeclaration.setData(node, data);
+    return node;
   }
 
   ClassTypeAlias _read_classTypeAlias(LinkedNode data) {
-    timerAstBinaryReaderClass.start();
-    try {
-      var node = astFactory.classTypeAlias(
-        _readDocumentationComment(data),
-        _readNodeListLazy(data.annotatedNode_metadata),
-        _Tokens.CLASS,
-        _declaredIdentifier(data),
-        _readNode(data.classTypeAlias_typeParameters),
-        _Tokens.EQ,
-        AstBinaryFlags.isAbstract(data.flags) ? _Tokens.ABSTRACT : null,
-        _readNodeLazy(data.classTypeAlias_superclass),
-        _readNodeLazy(data.classTypeAlias_withClause),
-        _readNodeLazy(data.classTypeAlias_implementsClause),
-        _Tokens.SEMICOLON,
-      );
-      LazyClassTypeAlias.setData(node, data);
-      return node;
-    } finally {
-      timerAstBinaryReaderClass.stop();
-    }
+    var node = astFactory.classTypeAlias(
+      _readNodeLazy(data.annotatedNode_comment),
+      _readNodeListLazy(data.annotatedNode_metadata),
+      _getToken(data.typeAlias_typedefKeyword),
+      _readNode(data.namedCompilationUnitMember_name),
+      _readNode(data.classTypeAlias_typeParameters),
+      _getToken(data.classTypeAlias_equals),
+      _getToken(data.classTypeAlias_abstractKeyword),
+      _readNodeLazy(data.classTypeAlias_superclass),
+      _readNodeLazy(data.classTypeAlias_withClause),
+      _readNodeLazy(data.classTypeAlias_implementsClause),
+      _getToken(data.typeAlias_semicolon),
+    );
+    LazyClassTypeAlias.setData(node, data);
+    return node;
   }
 
   Comment _read_comment(LinkedNode data) {
-    var tokens = data.comment_tokens
-        .map((lexeme) => TokenFactory.tokenFromString(lexeme))
-        .toList();
+    var tokens = _getTokens(data.comment_tokens);
     switch (data.comment_type) {
       case LinkedNodeCommentType.block:
         return astFactory.endOfLineComment(
@@ -338,78 +279,55 @@ class AstBinaryReader {
 
   CommentReference _read_commentReference(LinkedNode data) {
     return astFactory.commentReference(
-      AstBinaryFlags.isNew(data.flags) ? _Tokens.NEW : null,
+      _getToken(data.commentReference_newKeyword),
       _readNode(data.commentReference_identifier),
     );
   }
 
   CompilationUnit _read_compilationUnit(LinkedNode data) {
     return astFactory.compilationUnit2(
-        beginToken: null,
+        beginToken: _getToken(data.compilationUnit_beginToken),
         scriptTag: _readNode(data.compilationUnit_scriptTag),
         directives: _readNodeList(data.compilationUnit_directives),
         declarations: _readNodeList(data.compilationUnit_declarations),
-        endToken: null,
+        endToken: _getToken(data.compilationUnit_endToken),
         featureSet: null);
   }
 
   ConditionalExpression _read_conditionalExpression(LinkedNode data) {
     return astFactory.conditionalExpression(
       _readNode(data.conditionalExpression_condition),
-      _Tokens.QUESTION,
+      _getToken(data.conditionalExpression_question),
       _readNode(data.conditionalExpression_thenExpression),
-      _Tokens.COLON,
+      _getToken(data.conditionalExpression_colon),
       _readNode(data.conditionalExpression_elseExpression),
     )..staticType = _readType(data.expression_type);
   }
 
   Configuration _read_configuration(LinkedNode data) {
     return astFactory.configuration(
-      _Tokens.IF,
-      _Tokens.OPEN_PAREN,
+      _getToken(data.configuration_ifKeyword),
+      _getToken(data.configuration_leftParenthesis),
       _readNode(data.configuration_name),
-      AstBinaryFlags.hasEqual(data.flags) ? _Tokens.EQ : null,
+      _getToken(data.configuration_equalToken),
       _readNode(data.configuration_value),
-      _Tokens.CLOSE_PAREN,
+      _getToken(data.configuration_rightParenthesis),
       _readNode(data.configuration_uri),
     );
   }
 
   ConstructorDeclaration _read_constructorDeclaration(LinkedNode data) {
-    SimpleIdentifier returnType = _readNode(
-      data.constructorDeclaration_returnType,
-    );
-
-    var informativeData = _unitContext.getInformativeData(data);
-    returnType.token.offset =
-        informativeData?.constructorDeclaration_returnTypeOffset ?? 0;
-
-    Token periodToken;
-    SimpleIdentifier nameIdentifier;
-    if (AstBinaryFlags.hasName(data.flags)) {
-      periodToken = Token(
-        TokenType.PERIOD,
-        informativeData?.constructorDeclaration_periodOffset ?? 0,
-      );
-      nameIdentifier = _declaredIdentifier(data);
-    }
-
     var node = astFactory.constructorDeclaration(
-      _readDocumentationComment(data),
+      _readNodeLazy(data.annotatedNode_comment),
       _readNodeListLazy(data.annotatedNode_metadata),
-      AstBinaryFlags.isExternal(data.flags) ? _Tokens.EXTERNAL : null,
-      AstBinaryFlags.isConst(data.flags) ? _Tokens.CONST : null,
-      AstBinaryFlags.isFactory(data.flags) ? _Tokens.FACTORY : null,
-      returnType,
-      periodToken,
-      nameIdentifier,
+      _getToken(data.constructorDeclaration_externalKeyword),
+      _getToken(data.constructorDeclaration_constKeyword),
+      _getToken(data.constructorDeclaration_factoryKeyword),
+      _readNode(data.constructorDeclaration_returnType),
+      _getToken(data.constructorDeclaration_period),
+      _readNode(data.constructorDeclaration_name),
       _readNodeLazy(data.constructorDeclaration_parameters),
-      _Tokens.choose(
-        AstBinaryFlags.hasSeparatorColon(data.flags),
-        _Tokens.COLON,
-        AstBinaryFlags.hasSeparatorEquals(data.flags),
-        _Tokens.EQ,
-      ),
+      _getToken(data.constructorDeclaration_separator),
       _readNodeListLazy(data.constructorDeclaration_initializers),
       _readNodeLazy(data.constructorDeclaration_redirectedConstructor),
       _readNodeLazy(data.constructorDeclaration_body),
@@ -420,12 +338,11 @@ class AstBinaryReader {
 
   ConstructorFieldInitializer _read_constructorFieldInitializer(
       LinkedNode data) {
-    var hasThis = AstBinaryFlags.hasThis(data.flags);
     return astFactory.constructorFieldInitializer(
-      hasThis ? _Tokens.THIS : null,
-      hasThis ? _Tokens.PERIOD : null,
+      _getToken(data.constructorFieldInitializer_thisKeyword),
+      _getToken(data.constructorFieldInitializer_period),
       _readNode(data.constructorFieldInitializer_fieldName),
-      _Tokens.EQ,
+      _getToken(data.constructorFieldInitializer_equals),
       _readNode(data.constructorFieldInitializer_expression),
     );
   }
@@ -433,7 +350,7 @@ class AstBinaryReader {
   ConstructorName _read_constructorName(LinkedNode data) {
     return astFactory.constructorName(
       _readNode(data.constructorName_type),
-      data.constructorName_name != null ? _Tokens.PERIOD : null,
+      _getToken(data.constructorName_period),
       _readNode(data.constructorName_name),
     )..staticElement = _elementOfComponents(
         data.constructorName_element,
@@ -443,24 +360,17 @@ class AstBinaryReader {
 
   ContinueStatement _read_continueStatement(LinkedNode data) {
     return astFactory.continueStatement(
-      _Tokens.CONTINUE,
+      _getToken(data.continueStatement_continueKeyword),
       _readNode(data.continueStatement_label),
-      _Tokens.SEMICOLON,
+      _getToken(data.continueStatement_semicolon),
     );
   }
 
   DeclaredIdentifier _read_declaredIdentifier(LinkedNode data) {
     return astFactory.declaredIdentifier(
-      _readDocumentationComment(data),
+      _readNode(data.annotatedNode_comment),
       _readNodeList(data.annotatedNode_metadata),
-      _Tokens.choose(
-        AstBinaryFlags.isConst(data.flags),
-        _Tokens.CONST,
-        AstBinaryFlags.isFinal(data.flags),
-        _Tokens.FINAL,
-        AstBinaryFlags.isVar(data.flags),
-        _Tokens.VAR,
-      ),
+      _getToken(data.declaredIdentifier_keyword),
       _readNode(data.declaredIdentifier_type),
       _readNode(data.declaredIdentifier_identifier),
     );
@@ -470,7 +380,7 @@ class AstBinaryReader {
     var node = astFactory.defaultFormalParameter(
       _readNode(data.defaultFormalParameter_parameter),
       _toParameterKind(data.defaultFormalParameter_kind),
-      data.defaultFormalParameter_defaultValue != null ? _Tokens.COLON : null,
+      _getToken(data.defaultFormalParameter_separator),
       _readNodeLazy(data.defaultFormalParameter_defaultValue),
     );
     LazyFormalParameter.setData(node, data);
@@ -479,13 +389,13 @@ class AstBinaryReader {
 
   DoStatement _read_doStatement(LinkedNode data) {
     return astFactory.doStatement(
-      _Tokens.DO,
+      _getToken(data.doStatement_doKeyword),
       _readNode(data.doStatement_body),
-      _Tokens.WHILE,
-      _Tokens.OPEN_PAREN,
+      _getToken(data.doStatement_whileKeyword),
+      _getToken(data.doStatement_leftParenthesis),
       _readNode(data.doStatement_condition),
-      _Tokens.CLOSE_PAREN,
-      _Tokens.SEMICOLON,
+      _getToken(data.doStatement_rightParenthesis),
+      _getToken(data.doStatement_semicolon),
     );
   }
 
@@ -496,27 +406,29 @@ class AstBinaryReader {
   }
 
   DoubleLiteral _read_doubleLiteral(LinkedNode data) {
-    return AstTestFactory.doubleLiteral(data.doubleLiteral_value)
-      ..staticType = _doubleType;
+    return astFactory.doubleLiteral(
+      _getToken(data.doubleLiteral_literal),
+      data.doubleLiteral_value,
+    )..staticType = _readType(data.expression_type);
   }
 
   EmptyFunctionBody _read_emptyFunctionBody(LinkedNode data) {
     return astFactory.emptyFunctionBody(
-      _Tokens.SEMICOLON,
+      _getToken(data.emptyFunctionBody_semicolon),
     );
   }
 
   EmptyStatement _read_emptyStatement(LinkedNode data) {
     return astFactory.emptyStatement(
-      _Tokens.SEMICOLON,
+      _getToken(data.emptyStatement_semicolon),
     );
   }
 
   EnumConstantDeclaration _read_enumConstantDeclaration(LinkedNode data) {
     var node = astFactory.enumConstantDeclaration(
-      _readDocumentationComment(data),
+      _readNodeLazy(data.annotatedNode_comment),
       _readNodeListLazy(data.annotatedNode_metadata),
-      _declaredIdentifier(data),
+      _readNode(data.enumConstantDeclaration_name),
     );
     LazyEnumConstantDeclaration.setData(node, data);
     return node;
@@ -524,82 +436,63 @@ class AstBinaryReader {
 
   EnumDeclaration _read_enumDeclaration(LinkedNode data) {
     var node = astFactory.enumDeclaration(
-      _readDocumentationComment(data),
+      _readNodeLazy(data.annotatedNode_comment),
       _readNodeListLazy(data.annotatedNode_metadata),
-      _Tokens.ENUM,
-      _declaredIdentifier(data),
-      _Tokens.OPEN_CURLY_BRACKET,
+      _getToken(data.enumDeclaration_enumKeyword),
+      _readNode(data.namedCompilationUnitMember_name),
+      _getToken(data.enumDeclaration_leftBracket),
       _readNodeListLazy(data.enumDeclaration_constants),
-      _Tokens.CLOSE_CURLY_BRACKET,
+      _getToken(data.enumDeclaration_rightBracket),
     );
     LazyEnumDeclaration.setData(node, data);
     return node;
   }
 
   ExportDirective _read_exportDirective(LinkedNode data) {
-    timerAstBinaryReaderDirective.start();
-    _isReadingDirective = true;
-    try {
-      var node = astFactory.exportDirective(
-        _readDocumentationComment(data),
-        _readNodeListLazy(data.annotatedNode_metadata),
-        _directiveKeyword(data, Keyword.EXPORT, _Tokens.EXPORT),
-        _readNode(data.uriBasedDirective_uri),
-        _readNodeList(data.namespaceDirective_configurations),
-        _readNodeList(data.namespaceDirective_combinators),
-        _Tokens.SEMICOLON,
-      );
-      LazyDirective.setData(node, data);
-      return node;
-    } finally {
-      _isReadingDirective = false;
-      timerAstBinaryReaderDirective.stop();
-    }
+    var node = astFactory.exportDirective(
+      _readNode(data.annotatedNode_comment),
+      _readNodeListLazy(data.annotatedNode_metadata),
+      _getToken(data.directive_keyword),
+      _readNode(data.uriBasedDirective_uri),
+      _readNodeList(data.namespaceDirective_configurations),
+      _readNodeList(data.namespaceDirective_combinators),
+      _getToken(data.directive_semicolon),
+    );
+    LazyDirective.setData(node, data);
+    return node;
   }
 
   ExpressionFunctionBody _read_expressionFunctionBody(LinkedNode data) {
-    timerAstBinaryReaderFunctionBody.start();
-    try {
-      return astFactory.expressionFunctionBody(
-        _Tokens.choose(
-          AstBinaryFlags.isAsync(data.flags),
-          _Tokens.ASYNC,
-          AstBinaryFlags.isSync(data.flags),
-          _Tokens.SYNC,
-        ),
-        _Tokens.ARROW,
-        _readNode(data.expressionFunctionBody_expression),
-        _Tokens.SEMICOLON,
-      );
-    } finally {
-      timerAstBinaryReaderFunctionBody.stop();
-    }
+    return astFactory.expressionFunctionBody(
+      _getToken(data.expressionFunctionBody_keyword),
+      _getToken(data.expressionFunctionBody_arrow),
+      _readNode(data.expressionFunctionBody_expression),
+      _getToken(data.expressionFunctionBody_semicolon),
+    );
   }
 
   ExpressionStatement _read_expressionStatement(LinkedNode data) {
     return astFactory.expressionStatement(
       _readNode(data.expressionStatement_expression),
-      _Tokens.SEMICOLON,
+      _getToken(data.expressionStatement_semicolon),
     );
   }
 
   ExtendsClause _read_extendsClause(LinkedNode data) {
     return astFactory.extendsClause(
-      _Tokens.EXTENDS,
+      _getToken(data.extendsClause_extendsKeyword),
       _readNode(data.extendsClause_superclass),
     );
   }
 
   FieldDeclaration _read_fieldDeclaration(LinkedNode data) {
     var node = astFactory.fieldDeclaration2(
-      comment: _readDocumentationComment(data),
-      covariantKeyword:
-          AstBinaryFlags.isCovariant(data.flags) ? _Tokens.COVARIANT : null,
+      comment: _readNodeLazy(data.annotatedNode_comment),
+      covariantKeyword: _getToken(data.fieldDeclaration_covariantKeyword),
       fieldList: _readNode(data.fieldDeclaration_fields),
       metadata: _readNodeListLazy(data.annotatedNode_metadata),
-      semicolon: _Tokens.SEMICOLON,
-      staticKeyword:
-          AstBinaryFlags.isStatic(data.flags) ? _Tokens.STATIC : null,
+      semicolon: _getToken(data.fieldDeclaration_semicolon),
+      staticKeyword: _getToken(data.fieldDeclaration_staticKeyword),
     );
     LazyFieldDeclaration.setData(node, data);
     return node;
@@ -607,26 +500,17 @@ class AstBinaryReader {
 
   FieldFormalParameter _read_fieldFormalParameter(LinkedNode data) {
     var node = astFactory.fieldFormalParameter2(
-      identifier: _declaredIdentifier(data),
-      period: _Tokens.PERIOD,
-      thisKeyword: _Tokens.THIS,
-      covariantKeyword:
-          AstBinaryFlags.isCovariant(data.flags) ? _Tokens.COVARIANT : null,
+      identifier: _readNode(data.normalFormalParameter_identifier),
+      period: _getToken(data.fieldFormalParameter_period),
+      thisKeyword: _getToken(data.fieldFormalParameter_thisKeyword),
+      covariantKeyword: _getToken(data.normalFormalParameter_covariantKeyword),
       typeParameters: _readNode(data.fieldFormalParameter_typeParameters),
-      keyword: _Tokens.choose(
-        AstBinaryFlags.isConst(data.flags),
-        _Tokens.CONST,
-        AstBinaryFlags.isFinal(data.flags),
-        _Tokens.FINAL,
-        AstBinaryFlags.isVar(data.flags),
-        _Tokens.VAR,
-      ),
+      keyword: _getToken(data.fieldFormalParameter_keyword),
       metadata: _readNodeList(data.normalFormalParameter_metadata),
-      comment: _readDocumentationComment(data),
+      comment: _readNode(data.normalFormalParameter_comment),
       type: _readNode(data.fieldFormalParameter_type),
       parameters: _readNode(data.fieldFormalParameter_formalParameters),
-      requiredKeyword:
-          AstBinaryFlags.isRequired(data.flags) ? _Tokens.REQUIRED : null,
+      requiredKeyword: _getToken(data.normalFormalParameter_requiredKeyword),
     );
     LazyFormalParameter.setData(node, data);
     return node;
@@ -635,7 +519,7 @@ class AstBinaryReader {
   ForEachPartsWithDeclaration _read_forEachPartsWithDeclaration(
       LinkedNode data) {
     return astFactory.forEachPartsWithDeclaration(
-      inKeyword: _Tokens.IN,
+      inKeyword: _getToken(data.forEachParts_inKeyword),
       iterable: _readNode(data.forEachParts_iterable),
       loopVariable: _readNode(data.forEachPartsWithDeclaration_loopVariable),
     );
@@ -643,7 +527,7 @@ class AstBinaryReader {
 
   ForEachPartsWithIdentifier _read_forEachPartsWithIdentifier(LinkedNode data) {
     return astFactory.forEachPartsWithIdentifier(
-      inKeyword: _Tokens.IN,
+      inKeyword: _getToken(data.forEachParts_inKeyword),
       iterable: _readNode(data.forEachParts_iterable),
       identifier: _readNode(data.forEachPartsWithIdentifier_identifier),
     );
@@ -651,40 +535,30 @@ class AstBinaryReader {
 
   ForElement _read_forElement(LinkedNode data) {
     return astFactory.forElement(
-      awaitKeyword: AstBinaryFlags.hasAwait(data.flags) ? _Tokens.AWAIT : null,
+      awaitKeyword: _getToken(data.forMixin_awaitKeyword),
       body: _readNode(data.forElement_body),
-      forKeyword: _Tokens.FOR,
+      forKeyword: _getToken(data.forMixin_forKeyword),
       forLoopParts: _readNode(data.forMixin_forLoopParts),
-      leftParenthesis: _Tokens.OPEN_PAREN,
-      rightParenthesis: _Tokens.CLOSE_PAREN,
+      leftParenthesis: _getToken(data.forMixin_leftParenthesis),
+      rightParenthesis: _getToken(data.forMixin_rightParenthesis),
     );
   }
 
   FormalParameterList _read_formalParameterList(LinkedNode data) {
     return astFactory.formalParameterList(
-      _Tokens.OPEN_PAREN,
+      _getToken(data.formalParameterList_leftParenthesis),
       _readNodeList(data.formalParameterList_parameters),
-      _Tokens.choose(
-        AstBinaryFlags.isDelimiterCurly(data.flags),
-        _Tokens.OPEN_CURLY_BRACKET,
-        AstBinaryFlags.isDelimiterSquare(data.flags),
-        _Tokens.OPEN_SQUARE_BRACKET,
-      ),
-      _Tokens.choose(
-        AstBinaryFlags.isDelimiterCurly(data.flags),
-        _Tokens.CLOSE_CURLY_BRACKET,
-        AstBinaryFlags.isDelimiterSquare(data.flags),
-        _Tokens.CLOSE_SQUARE_BRACKET,
-      ),
-      _Tokens.CLOSE_PAREN,
+      _getToken(data.formalParameterList_leftDelimiter),
+      _getToken(data.formalParameterList_rightDelimiter),
+      _getToken(data.formalParameterList_rightParenthesis),
     );
   }
 
   ForPartsWithDeclarations _read_forPartsWithDeclarations(LinkedNode data) {
     return astFactory.forPartsWithDeclarations(
       condition: _readNode(data.forParts_condition),
-      leftSeparator: _Tokens.SEMICOLON,
-      rightSeparator: _Tokens.SEMICOLON,
+      leftSeparator: _getToken(data.forParts_leftSeparator),
+      rightSeparator: _getToken(data.forParts_rightSeparator),
       updaters: _readNodeList(data.forParts_updaters),
       variables: _readNode(data.forPartsWithDeclarations_variables),
     );
@@ -694,45 +568,35 @@ class AstBinaryReader {
     return astFactory.forPartsWithExpression(
       condition: _readNode(data.forParts_condition),
       initialization: _readNode(data.forPartsWithExpression_initialization),
-      leftSeparator: _Tokens.SEMICOLON,
-      rightSeparator: _Tokens.SEMICOLON,
+      leftSeparator: _getToken(data.forParts_leftSeparator),
+      rightSeparator: _getToken(data.forParts_rightSeparator),
       updaters: _readNodeList(data.forParts_updaters),
     );
   }
 
   ForStatement _read_forStatement(LinkedNode data) {
     return astFactory.forStatement(
-      awaitKeyword: AstBinaryFlags.hasAwait(data.flags) ? _Tokens.AWAIT : null,
-      forKeyword: _Tokens.FOR,
-      leftParenthesis: _Tokens.OPEN_PAREN,
+      awaitKeyword: _getToken(data.forMixin_awaitKeyword),
+      forKeyword: _getToken(data.forMixin_forKeyword),
+      leftParenthesis: _getToken(data.forMixin_leftParenthesis),
       forLoopParts: _readNode(data.forMixin_forLoopParts),
-      rightParenthesis: _Tokens.CLOSE_PAREN,
+      rightParenthesis: _getToken(data.forMixin_rightParenthesis),
       body: _readNode(data.forStatement_body),
     );
   }
 
   FunctionDeclaration _read_functionDeclaration(LinkedNode data) {
-    timerAstBinaryReaderFunctionDeclaration.start();
-    try {
-      var node = astFactory.functionDeclaration(
-        _readDocumentationComment(data),
-        _readNodeListLazy(data.annotatedNode_metadata),
-        AstBinaryFlags.isExternal(data.flags) ? _Tokens.EXTERNAL : null,
-        _readNodeLazy(data.functionDeclaration_returnType),
-        _Tokens.choose(
-          AstBinaryFlags.isGet(data.flags),
-          _Tokens.GET,
-          AstBinaryFlags.isSet(data.flags),
-          _Tokens.SET,
-        ),
-        _declaredIdentifier(data),
-        _readNodeLazy(data.functionDeclaration_functionExpression),
-      );
-      LazyFunctionDeclaration.setData(node, data);
-      return node;
-    } finally {
-      timerAstBinaryReaderFunctionDeclaration.stop();
-    }
+    var node = astFactory.functionDeclaration(
+      _readNodeLazy(data.annotatedNode_comment),
+      _readNodeListLazy(data.annotatedNode_metadata),
+      _getToken(data.functionDeclaration_externalKeyword),
+      _readNodeLazy(data.functionDeclaration_returnType),
+      _getToken(data.functionDeclaration_propertyKeyword),
+      _readNode(data.namedCompilationUnitMember_name),
+      _readNodeLazy(data.functionDeclaration_functionExpression),
+    );
+    LazyFunctionDeclaration.setData(node, data);
+    return node;
   }
 
   FunctionDeclarationStatement _read_functionDeclarationStatement(
@@ -763,14 +627,14 @@ class AstBinaryReader {
 
   FunctionTypeAlias _read_functionTypeAlias(LinkedNode data) {
     var node = astFactory.functionTypeAlias(
-      _readDocumentationComment(data),
+      _readNodeLazy(data.annotatedNode_comment),
       _readNodeListLazy(data.annotatedNode_metadata),
-      _Tokens.TYPEDEF,
+      _getToken(data.typeAlias_typedefKeyword),
       _readNodeLazy(data.functionTypeAlias_returnType),
-      _declaredIdentifier(data),
+      _readNode(data.namedCompilationUnitMember_name),
       _readNode(data.functionTypeAlias_typeParameters),
       _readNodeLazy(data.functionTypeAlias_formalParameters),
-      _Tokens.SEMICOLON,
+      _getToken(data.typeAlias_semicolon),
     );
     LazyFunctionTypeAlias.setData(node, data);
     LazyFunctionTypeAlias.setHasSelfReference(
@@ -783,16 +647,14 @@ class AstBinaryReader {
   FunctionTypedFormalParameter _read_functionTypedFormalParameter(
       LinkedNode data) {
     var node = astFactory.functionTypedFormalParameter2(
-      comment: _readDocumentationComment(data),
-      covariantKeyword:
-          AstBinaryFlags.isCovariant(data.flags) ? _Tokens.COVARIANT : null,
-      identifier: _declaredIdentifier(data),
+      comment: _readNodeLazy(data.normalFormalParameter_comment),
+      covariantKeyword: _getToken(data.normalFormalParameter_covariantKeyword),
+      identifier: _readNode(data.normalFormalParameter_identifier),
       metadata: _readNodeListLazy(data.normalFormalParameter_metadata),
       parameters: _readNodeLazy(
         data.functionTypedFormalParameter_formalParameters,
       ),
-      requiredKeyword:
-          AstBinaryFlags.isRequired(data.flags) ? _Tokens.REQUIRED : null,
+      requiredKeyword: _getToken(data.normalFormalParameter_requiredKeyword),
       returnType: _readNodeLazy(data.functionTypedFormalParameter_returnType),
       typeParameters: _readNode(
         data.functionTypedFormalParameter_typeParameters,
@@ -803,71 +665,29 @@ class AstBinaryReader {
   }
 
   GenericFunctionType _read_genericFunctionType(LinkedNode data) {
-    var id = data.genericFunctionType_id;
-
-    // Read type parameters, without bounds, to avoid forward references.
-    TypeParameterList typeParameterList;
-    var typeParameterListData = data.genericFunctionType_typeParameters;
-    if (typeParameterListData != null) {
-      var dataList = typeParameterListData.typeParameterList_typeParameters;
-      var typeParameters = List<TypeParameter>(dataList.length);
-      for (var i = 0; i < dataList.length; ++i) {
-        var data = dataList[i];
-        typeParameters[i] = astFactory.typeParameter(
-          _readDocumentationComment(data),
-          _readNodeList(data.annotatedNode_metadata),
-          _declaredIdentifier(data),
-          data.typeParameter_bound != null ? _Tokens.EXTENDS : null,
-          null,
-        );
-      }
-      typeParameterList = astFactory.typeParameterList(
-        _Tokens.LT,
-        typeParameters,
-        _Tokens.GT,
-      );
-    }
-
     GenericFunctionTypeImpl node = astFactory.genericFunctionType(
-      null,
-      _Tokens.FUNCTION,
-      typeParameterList,
-      null,
-      question:
-          AstBinaryFlags.hasQuestion(data.flags) ? _Tokens.QUESTION : null,
+      _readNodeLazy(data.genericFunctionType_returnType),
+      _getToken(data.genericFunctionType_functionKeyword),
+      _readNode(data.genericFunctionType_typeParameters),
+      _readNodeLazy(data.genericFunctionType_formalParameters),
+      question: _getToken(data.genericFunctionType_question),
     );
-
-    // Create the node element, so now type parameter elements are available.
-    LazyAst.setGenericFunctionTypeId(node, id);
-    _unitContext.createGenericFunctionTypeElement(id, node);
-
-    // Finish reading.
-    if (typeParameterListData != null) {
-      var dataList = typeParameterListData.typeParameterList_typeParameters;
-      var typeParameters = typeParameterList.typeParameters;
-      for (var i = 0; i < dataList.length; ++i) {
-        var data = dataList[i];
-        var node = typeParameters[i];
-        node.bound = _readNode(data.typeParameter_bound);
-      }
-    }
-    node.returnType = readNode(data.genericFunctionType_returnType);
-    node.parameters = _readNode(data.genericFunctionType_formalParameters);
     node.type = _readType(data.genericFunctionType_type);
-
+    LazyGenericFunctionType.setData(node, data);
+    _unitContext.addGenericFunctionType(data.genericFunctionType_id, node);
     return node;
   }
 
   GenericTypeAlias _read_genericTypeAlias(LinkedNode data) {
     var node = astFactory.genericTypeAlias(
-      _readDocumentationComment(data),
+      _readNodeLazy(data.annotatedNode_comment),
       _readNodeListLazy(data.annotatedNode_metadata),
-      _Tokens.TYPEDEF,
-      _declaredIdentifier(data),
+      _getToken(data.typeAlias_typedefKeyword),
+      _readNode(data.namedCompilationUnitMember_name),
       _readNode(data.genericTypeAlias_typeParameters),
-      _Tokens.EQ,
+      _getToken(data.genericTypeAlias_equals),
       _readNodeLazy(data.genericTypeAlias_functionType),
-      _Tokens.SEMICOLON,
+      _getToken(data.typeAlias_semicolon),
     );
     LazyGenericTypeAlias.setData(node, data);
     LazyGenericTypeAlias.setHasSelfReference(
@@ -879,85 +699,67 @@ class AstBinaryReader {
 
   HideCombinator _read_hideCombinator(LinkedNode data) {
     return astFactory.hideCombinator(
-      _Tokens.HIDE,
-      data.names.map((name) => AstTestFactory.identifier3(name)).toList(),
+      _getToken(data.combinator_keyword),
+      _readNodeList(data.hideCombinator_hiddenNames),
     );
   }
 
   IfElement _read_ifElement(LinkedNode data) {
-    var elseElement = _readNode(data.ifElement_elseElement);
     return astFactory.ifElement(
       condition: _readNode(data.ifMixin_condition),
-      elseElement: elseElement,
-      elseKeyword: elseElement != null ? _Tokens.ELSE : null,
-      ifKeyword: _Tokens.IF,
-      leftParenthesis: _Tokens.OPEN_PAREN,
-      rightParenthesis: _Tokens.CLOSE_PAREN,
+      elseElement: _readNode(data.ifElement_elseElement),
+      elseKeyword: _getToken(data.ifMixin_elseKeyword),
+      ifKeyword: _getToken(data.ifMixin_ifKeyword),
+      leftParenthesis: _getToken(data.ifMixin_leftParenthesis),
+      rightParenthesis: _getToken(data.ifMixin_rightParenthesis),
       thenElement: _readNode(data.ifElement_thenElement),
     );
   }
 
   IfStatement _read_ifStatement(LinkedNode data) {
-    var elseStatement = _readNode(data.ifStatement_elseStatement);
     return astFactory.ifStatement(
-      _Tokens.IF,
-      _Tokens.OPEN_PAREN,
+      _getToken(data.ifMixin_ifKeyword),
+      _getToken(data.ifMixin_leftParenthesis),
       _readNode(data.ifMixin_condition),
-      _Tokens.CLOSE_PAREN,
+      _getToken(data.ifMixin_rightParenthesis),
       _readNode(data.ifStatement_thenStatement),
-      elseStatement != null ? _Tokens.ELSE : null,
-      elseStatement,
+      _getToken(data.ifMixin_elseKeyword),
+      _readNode(data.ifStatement_elseStatement),
     );
   }
 
   ImplementsClause _read_implementsClause(LinkedNode data) {
     return astFactory.implementsClause(
-      _Tokens.IMPLEMENTS,
+      _getToken(data.implementsClause_implementsKeyword),
       _readNodeList(data.implementsClause_interfaces),
     );
   }
 
   ImportDirective _read_importDirective(LinkedNode data) {
-    timerAstBinaryReaderDirective.start();
-    _isReadingDirective = true;
-    try {
-      SimpleIdentifier prefix;
-      if (data.importDirective_prefix.isNotEmpty) {
-        prefix = astFactory.simpleIdentifier(
-          TokenFactory.tokenFromString(data.importDirective_prefix)
-            ..offset = data.importDirective_prefixOffset,
-        );
-      }
-
-      var node = astFactory.importDirective(
-        _readDocumentationComment(data),
-        _readNodeListLazy(data.annotatedNode_metadata),
-        _directiveKeyword(data, Keyword.IMPORT, _Tokens.IMPORT),
-        _readNode(data.uriBasedDirective_uri),
-        _readNodeList(data.namespaceDirective_configurations),
-        AstBinaryFlags.isDeferred(data.flags) ? _Tokens.DEFERRED : null,
-        _Tokens.AS,
-        prefix,
-        _readNodeList(data.namespaceDirective_combinators),
-        _Tokens.SEMICOLON,
-      );
-      LazyDirective.setData(node, data);
-      return node;
-    } finally {
-      _isReadingDirective = false;
-      timerAstBinaryReaderDirective.stop();
-    }
+    var node = astFactory.importDirective(
+      _readNode(data.annotatedNode_comment),
+      _readNodeListLazy(data.annotatedNode_metadata),
+      _getToken(data.directive_keyword),
+      _readNode(data.uriBasedDirective_uri),
+      _readNodeList(data.namespaceDirective_configurations),
+      _getToken(data.importDirective_deferredKeyword),
+      _getToken(data.importDirective_asKeyword),
+      _readNode(data.importDirective_prefix),
+      _readNodeList(data.namespaceDirective_combinators),
+      _getToken(data.directive_semicolon),
+    );
+    LazyDirective.setData(node, data);
+    return node;
   }
 
   IndexExpression _read_indexExpression(LinkedNode data) {
     return astFactory.indexExpressionForTarget(
       _readNode(data.indexExpression_target),
-      _Tokens.OPEN_SQUARE_BRACKET,
+      _getToken(data.indexExpression_leftBracket),
       _readNode(data.indexExpression_index),
-      _Tokens.CLOSE_SQUARE_BRACKET,
+      _getToken(data.indexExpression_rightBracket),
     )
-      ..period =
-          AstBinaryFlags.hasPeriod(data.flags) ? _Tokens.PERIOD_PERIOD : null
+      ..period = _getToken(data.indexExpression_period)
       ..staticElement = _elementOfComponents(
         data.indexExpression_element,
         data.indexExpression_elementType,
@@ -967,20 +769,9 @@ class AstBinaryReader {
 
   InstanceCreationExpression _read_instanceCreationExpression(LinkedNode data) {
     var node = astFactory.instanceCreationExpression(
-      _Tokens.choose(
-        AstBinaryFlags.isConst(data.flags),
-        _Tokens.CONST,
-        AstBinaryFlags.isNew(data.flags),
-        _Tokens.NEW,
-      ),
+      _getToken(data.instanceCreationExpression_keyword),
       _readNode(data.instanceCreationExpression_constructorName),
-      astFactory.argumentList(
-        _Tokens.OPEN_PAREN,
-        _readNodeList(
-          data.instanceCreationExpression_arguments,
-        ),
-        _Tokens.CLOSE_PAREN,
-      ),
+      _readNode(data.instanceCreationExpression_arguments),
       typeArguments: _readNode(data.instanceCreationExpression_typeArguments),
     );
     node.staticElement = node.constructorName.staticElement;
@@ -989,25 +780,23 @@ class AstBinaryReader {
   }
 
   IntegerLiteral _read_integerLiteral(LinkedNode data) {
-    return AstTestFactory.integer(data.integerLiteral_value)
-      ..staticType = _intType;
+    return astFactory.integerLiteral(
+      _getToken(data.integerLiteral_literal),
+      data.integerLiteral_value,
+    )..staticType = _readType(data.expression_type);
   }
 
   InterpolationExpression _read_interpolationExpression(LinkedNode data) {
-    var isIdentifier =
-        AstBinaryFlags.isStringInterpolationIdentifier(data.flags);
     return astFactory.interpolationExpression(
-      isIdentifier
-          ? _Tokens.OPEN_CURLY_BRACKET
-          : _Tokens.STRING_INTERPOLATION_EXPRESSION,
+      _getToken(data.interpolationExpression_leftBracket),
       _readNode(data.interpolationExpression_expression),
-      isIdentifier ? null : _Tokens.CLOSE_CURLY_BRACKET,
+      _getToken(data.interpolationExpression_rightBracket),
     );
   }
 
   InterpolationString _read_interpolationString(LinkedNode data) {
     return astFactory.interpolationString(
-      TokenFactory.tokenFromString(data.interpolationString_value),
+      _getToken(data.interpolationString_token),
       data.interpolationString_value,
     );
   }
@@ -1015,16 +804,16 @@ class AstBinaryReader {
   IsExpression _read_isExpression(LinkedNode data) {
     return astFactory.isExpression(
       _readNode(data.isExpression_expression),
-      _Tokens.IS,
-      AstBinaryFlags.hasNot(data.flags) ? _Tokens.BANG : null,
+      _getToken(data.isExpression_isOperator),
+      _getToken(data.isExpression_notOperator),
       _readNode(data.isExpression_type),
-    )..staticType = _boolType;
+    )..staticType = _readType(data.expression_type);
   }
 
   Label _read_label(LinkedNode data) {
     return astFactory.label(
       _readNode(data.label_label),
-      _Tokens.COLON,
+      _getToken(data.label_colon),
     );
   }
 
@@ -1036,22 +825,15 @@ class AstBinaryReader {
   }
 
   LibraryDirective _read_libraryDirective(LinkedNode data) {
-    timerAstBinaryReaderDirective.start();
-    _isReadingDirective = true;
-    try {
-      var node = astFactory.libraryDirective(
-        _unitContext.createComment(data),
-        _readNodeListLazy(data.annotatedNode_metadata),
-        _Tokens.LIBRARY,
-        _readNode(data.libraryDirective_name),
-        _Tokens.SEMICOLON,
-      );
-      LazyDirective.setData(node, data);
-      return node;
-    } finally {
-      _isReadingDirective = false;
-      timerAstBinaryReaderDirective.stop();
-    }
+    var node = astFactory.libraryDirective(
+      _readNode(data.annotatedNode_comment),
+      _readNodeListLazy(data.annotatedNode_metadata),
+      _getToken(data.directive_keyword),
+      _readNode(data.libraryDirective_name),
+      _getToken(data.directive_semicolon),
+    );
+    LazyDirective.setData(node, data);
+    return node;
   }
 
   LibraryIdentifier _read_libraryIdentifier(LinkedNode data) {
@@ -1062,48 +844,35 @@ class AstBinaryReader {
 
   ListLiteral _read_listLiteral(LinkedNode data) {
     return astFactory.listLiteral(
-      AstBinaryFlags.isConst(data.flags) ? _Tokens.CONST : null,
-      AstBinaryFlags.hasTypeArguments(data.flags)
-          ? astFactory.typeArgumentList(
-              _Tokens.LT,
-              _readNodeList(data.typedLiteral_typeArguments),
-              _Tokens.GT,
-            )
-          : null,
-      _Tokens.OPEN_SQUARE_BRACKET,
+      _getToken(data.typedLiteral_constKeyword),
+      _readNode(data.typedLiteral_typeArguments),
+      _getToken(data.listLiteral_leftBracket),
       _readNodeList(data.listLiteral_elements),
-      _Tokens.CLOSE_SQUARE_BRACKET,
+      _getToken(data.listLiteral_rightBracket),
     )..staticType = _readType(data.expression_type);
   }
 
   MapLiteralEntry _read_mapLiteralEntry(LinkedNode data) {
     return astFactory.mapLiteralEntry(
       _readNode(data.mapLiteralEntry_key),
-      _Tokens.COLON,
+      _getToken(data.mapLiteralEntry_separator),
       _readNode(data.mapLiteralEntry_value),
     );
   }
 
   MethodDeclaration _read_methodDeclaration(LinkedNode data) {
     var node = astFactory.methodDeclaration(
-      _readDocumentationComment(data),
+      _readNodeLazy(data.annotatedNode_comment),
       _readNodeListLazy(data.annotatedNode_metadata),
-      AstBinaryFlags.isExternal(data.flags) ? _Tokens.EXTERNAL : null,
-      AstBinaryFlags.isStatic(data.flags) ? _Tokens.STATIC : null,
+      _getToken(data.methodDeclaration_externalKeyword),
+      _getToken(data.methodDeclaration_modifierKeyword),
       _readNodeLazy(data.methodDeclaration_returnType),
-      _Tokens.choose(
-        AstBinaryFlags.isGet(data.flags),
-        _Tokens.GET,
-        AstBinaryFlags.isSet(data.flags),
-        _Tokens.SET,
-      ),
-      AstBinaryFlags.isOperator(data.flags) ? _Tokens.OPERATOR : null,
-      _declaredIdentifier(data),
+      _getToken(data.methodDeclaration_propertyKeyword),
+      _getToken(data.methodDeclaration_operatorKeyword),
+      _readNode(data.methodDeclaration_name),
       _readNode(data.methodDeclaration_typeParameters),
       _readNodeLazy(data.methodDeclaration_formalParameters),
-      AstBinaryFlags.isAbstract(data.flags)
-          ? AstTestFactory.emptyFunctionBody()
-          : AstTestFactory.blockFunctionBody(AstTestFactory.block()),
+      _readNodeLazy(data.methodDeclaration_body),
     );
     LazyMethodDeclaration.setData(node, data);
     return node;
@@ -1112,12 +881,7 @@ class AstBinaryReader {
   MethodInvocation _read_methodInvocation(LinkedNode data) {
     return astFactory.methodInvocation(
       _readNode(data.methodInvocation_target),
-      _Tokens.choose(
-        AstBinaryFlags.hasPeriod(data.flags),
-        _Tokens.PERIOD,
-        AstBinaryFlags.hasPeriod2(data.flags),
-        _Tokens.PERIOD_PERIOD,
-      ),
+      _getToken(data.methodInvocation_operator),
       _readNode(data.methodInvocation_methodName),
       _readNode(data.invocationExpression_typeArguments),
       _readNode(data.invocationExpression_arguments),
@@ -1125,115 +889,95 @@ class AstBinaryReader {
   }
 
   MixinDeclaration _read_mixinDeclaration(LinkedNode data) {
-    timerAstBinaryReaderMixin.start();
-    try {
-      var node = astFactory.mixinDeclaration(
-        _readDocumentationComment(data),
-        _readNodeListLazy(data.annotatedNode_metadata),
-        _Tokens.MIXIN,
-        _declaredIdentifier(data),
-        _readNode(data.classOrMixinDeclaration_typeParameters),
-        _readNodeLazy(data.mixinDeclaration_onClause),
-        _readNodeLazy(data.classOrMixinDeclaration_implementsClause),
-        _Tokens.OPEN_CURLY_BRACKET,
-        _readNodeListLazy(data.classOrMixinDeclaration_members),
-        _Tokens.CLOSE_CURLY_BRACKET,
-      );
-      LazyMixinDeclaration(node, data);
-      return node;
-    } finally {
-      timerAstBinaryReaderMixin.stop();
-    }
+    var node = astFactory.mixinDeclaration(
+      _readNodeLazy(data.annotatedNode_comment),
+      _readNodeListLazy(data.annotatedNode_metadata),
+      _getToken(data.mixinDeclaration_mixinKeyword),
+      _readNode(data.namedCompilationUnitMember_name),
+      _readNode(data.classOrMixinDeclaration_typeParameters),
+      _readNodeLazy(data.mixinDeclaration_onClause),
+      _readNodeLazy(data.classOrMixinDeclaration_implementsClause),
+      _getToken(data.classOrMixinDeclaration_leftBracket),
+      _readNodeListLazy(data.classOrMixinDeclaration_members),
+      _getToken(data.classOrMixinDeclaration_rightBracket),
+    );
+    LazyMixinDeclaration(node, data);
+    return node;
   }
 
   NamedExpression _read_namedExpression(LinkedNode data) {
-    Expression expression = _readNode(data.namedExpression_expression);
     return astFactory.namedExpression(
       _readNode(data.namedExpression_name),
-      expression,
-    )..staticType = expression.staticType;
+      _readNode(data.namedExpression_expression),
+    )..staticType = _readType(data.expression_type);
   }
 
   NativeClause _read_nativeClause(LinkedNode data) {
     return astFactory.nativeClause(
-      _Tokens.NATIVE,
+      _getToken(data.nativeClause_nativeKeyword),
       _readNode(data.nativeClause_name),
     );
   }
 
   NativeFunctionBody _read_nativeFunctionBody(LinkedNode data) {
     return astFactory.nativeFunctionBody(
-      _Tokens.NATIVE,
+      _getToken(data.nativeFunctionBody_nativeKeyword),
       _readNode(data.nativeFunctionBody_stringLiteral),
-      _Tokens.SEMICOLON,
+      _getToken(data.nativeFunctionBody_semicolon),
     );
   }
 
   NullLiteral _read_nullLiteral(LinkedNode data) {
     return astFactory.nullLiteral(
-      _Tokens.NULL,
-    )..staticType = _nullType;
+      _getToken(data.nullLiteral_literal),
+    )..staticType = _readType(data.expression_type);
   }
 
   OnClause _read_onClause(LinkedNode data) {
     return astFactory.onClause(
-      _Tokens.ON,
+      _getToken(data.onClause_onKeyword),
       _readNodeList(data.onClause_superclassConstraints),
     );
   }
 
   ParenthesizedExpression _read_parenthesizedExpression(LinkedNode data) {
     return astFactory.parenthesizedExpression(
-      _Tokens.OPEN_PAREN,
+      _getToken(data.parenthesizedExpression_leftParenthesis),
       _readNode(data.parenthesizedExpression_expression),
-      _Tokens.CLOSE_PAREN,
+      _getToken(data.parenthesizedExpression_rightParenthesis),
     )..staticType = _readType(data.expression_type);
   }
 
   PartDirective _read_partDirective(LinkedNode data) {
-    timerAstBinaryReaderDirective.start();
-    _isReadingDirective = true;
-    try {
-      var node = astFactory.partDirective(
-        _readDocumentationComment(data),
-        _readNodeListLazy(data.annotatedNode_metadata),
-        _Tokens.PART,
-        _readNode(data.uriBasedDirective_uri),
-        _Tokens.SEMICOLON,
-      );
-      LazyDirective.setData(node, data);
-      return node;
-    } finally {
-      _isReadingDirective = false;
-      timerAstBinaryReaderDirective.stop();
-    }
+    var node = astFactory.partDirective(
+      _readNode(data.annotatedNode_comment),
+      _readNodeListLazy(data.annotatedNode_metadata),
+      _getToken(data.directive_keyword),
+      _readNode(data.uriBasedDirective_uri),
+      _getToken(data.directive_semicolon),
+    );
+    LazyDirective.setData(node, data);
+    return node;
   }
 
   PartOfDirective _read_partOfDirective(LinkedNode data) {
-    timerAstBinaryReaderDirective.start();
-    _isReadingDirective = true;
-    try {
-      var node = astFactory.partOfDirective(
-        _readDocumentationComment(data),
-        _readNodeListLazy(data.annotatedNode_metadata),
-        _Tokens.PART,
-        _Tokens.OF,
-        _readNode(data.partOfDirective_uri),
-        _readNode(data.partOfDirective_libraryName),
-        _Tokens.SEMICOLON,
-      );
-      LazyDirective.setData(node, data);
-      return node;
-    } finally {
-      _isReadingDirective = false;
-      timerAstBinaryReaderDirective.stop();
-    }
+    var node = astFactory.partOfDirective(
+      _readNode(data.annotatedNode_comment),
+      _readNodeListLazy(data.annotatedNode_metadata),
+      _getToken(data.directive_keyword),
+      _getToken(data.partOfDirective_ofKeyword),
+      _readNode(data.partOfDirective_uri),
+      _readNode(data.partOfDirective_libraryName),
+      _getToken(data.directive_semicolon),
+    );
+    LazyDirective.setData(node, data);
+    return node;
   }
 
   PostfixExpression _read_postfixExpression(LinkedNode data) {
     return astFactory.postfixExpression(
       _readNode(data.postfixExpression_operand),
-      _Tokens.fromType(data.postfixExpression_operator),
+      _getToken(data.postfixExpression_operator),
     )
       ..staticElement = _elementOfComponents(
         data.postfixExpression_element,
@@ -1245,14 +989,14 @@ class AstBinaryReader {
   PrefixedIdentifier _read_prefixedIdentifier(LinkedNode data) {
     return astFactory.prefixedIdentifier(
       _readNode(data.prefixedIdentifier_prefix),
-      _Tokens.PERIOD,
+      _getToken(data.prefixedIdentifier_period),
       _readNode(data.prefixedIdentifier_identifier),
     )..staticType = _readType(data.expression_type);
   }
 
   PrefixExpression _read_prefixExpression(LinkedNode data) {
     return astFactory.prefixExpression(
-      _Tokens.fromType(data.prefixExpression_operator),
+      _getToken(data.prefixExpression_operator),
       _readNode(data.prefixExpression_operand),
     )
       ..staticElement = _elementOfComponents(
@@ -1265,17 +1009,16 @@ class AstBinaryReader {
   PropertyAccess _read_propertyAccess(LinkedNode data) {
     return astFactory.propertyAccess(
       _readNode(data.propertyAccess_target),
-      _Tokens.fromType(data.propertyAccess_operator),
+      _getToken(data.propertyAccess_operator),
       _readNode(data.propertyAccess_propertyName),
     )..staticType = _readType(data.expression_type);
   }
 
   RedirectingConstructorInvocation _read_redirectingConstructorInvocation(
       LinkedNode data) {
-    var hasThis = AstBinaryFlags.hasThis(data.flags);
     return astFactory.redirectingConstructorInvocation(
-      hasThis ? _Tokens.THIS : null,
-      hasThis ? _Tokens.PERIOD : null,
+      _getToken(data.redirectingConstructorInvocation_thisKeyword),
+      _getToken(data.redirectingConstructorInvocation_period),
       _readNode(data.redirectingConstructorInvocation_constructorName),
       _readNode(data.redirectingConstructorInvocation_arguments),
     )..staticElement = _elementOfComponents(
@@ -1286,35 +1029,35 @@ class AstBinaryReader {
 
   RethrowExpression _read_rethrowExpression(LinkedNode data) {
     return astFactory.rethrowExpression(
-      _Tokens.RETHROW,
+      _getToken(data.rethrowExpression_rethrowKeyword),
     )..staticType = _readType(data.expression_type);
   }
 
   ReturnStatement _read_returnStatement(LinkedNode data) {
     return astFactory.returnStatement(
-      _Tokens.RETURN,
+      _getToken(data.returnStatement_returnKeyword),
       _readNode(data.returnStatement_expression),
-      _Tokens.SEMICOLON,
+      _getToken(data.returnStatement_semicolon),
+    );
+  }
+
+  ScriptTag _read_scriptTag(LinkedNode data) {
+    return astFactory.scriptTag(
+      _getToken(data.scriptTag_scriptTag),
     );
   }
 
   SetOrMapLiteral _read_setOrMapLiteral(LinkedNode data) {
     SetOrMapLiteralImpl node = astFactory.setOrMapLiteral(
-      constKeyword: AstBinaryFlags.isConst(data.flags) ? _Tokens.CONST : null,
+      constKeyword: _getToken(data.typedLiteral_constKeyword),
       elements: _readNodeList(data.setOrMapLiteral_elements),
-      leftBracket: _Tokens.OPEN_CURLY_BRACKET,
-      typeArguments: AstBinaryFlags.hasTypeArguments(data.flags)
-          ? astFactory.typeArgumentList(
-              _Tokens.LT,
-              _readNodeList(data.typedLiteral_typeArguments),
-              _Tokens.GT,
-            )
-          : null,
-      rightBracket: _Tokens.CLOSE_CURLY_BRACKET,
+      leftBracket: _getToken(data.setOrMapLiteral_leftBracket),
+      typeArguments: _readNode(data.typedLiteral_typeArguments),
+      rightBracket: _getToken(data.setOrMapLiteral_rightBracket),
     )..staticType = _readType(data.expression_type);
-    if (AstBinaryFlags.isMap(data.flags)) {
+    if (data.setOrMapLiteral_isMap) {
       node.becomeMap();
-    } else if (AstBinaryFlags.isSet(data.flags)) {
+    } else if (data.setOrMapLiteral_isSet) {
       node.becomeSet();
     }
     return node;
@@ -1322,29 +1065,20 @@ class AstBinaryReader {
 
   ShowCombinator _read_showCombinator(LinkedNode data) {
     return astFactory.showCombinator(
-      _Tokens.SHOW,
-      data.names.map((name) => AstTestFactory.identifier3(name)).toList(),
+      _getToken(data.combinator_keyword),
+      _readNodeList(data.showCombinator_shownNames),
     );
   }
 
   SimpleFormalParameter _read_simpleFormalParameter(LinkedNode data) {
     SimpleFormalParameterImpl node = astFactory.simpleFormalParameter2(
-      identifier: _declaredIdentifier(data),
+      identifier: _readNode(data.normalFormalParameter_identifier),
       type: _readNode(data.simpleFormalParameter_type),
-      covariantKeyword:
-          AstBinaryFlags.isCovariant(data.flags) ? _Tokens.COVARIANT : null,
-      comment: _readDocumentationComment(data),
+      covariantKeyword: _getToken(data.normalFormalParameter_covariantKeyword),
+      comment: _readNode(data.normalFormalParameter_comment),
       metadata: _readNodeList(data.normalFormalParameter_metadata),
-      keyword: _Tokens.choose(
-        AstBinaryFlags.isConst(data.flags),
-        _Tokens.CONST,
-        AstBinaryFlags.isFinal(data.flags),
-        _Tokens.FINAL,
-        AstBinaryFlags.isVar(data.flags),
-        _Tokens.VAR,
-      ),
-      requiredKeyword:
-          AstBinaryFlags.isRequired(data.flags) ? _Tokens.REQUIRED : null,
+      keyword: _getToken(data.simpleFormalParameter_keyword),
+      requiredKeyword: _getToken(data.normalFormalParameter_requiredKeyword),
     );
     LazyFormalParameter.setData(node, data);
     LazyAst.setInheritsCovariant(node, data.inheritsCovariant);
@@ -1353,8 +1087,8 @@ class AstBinaryReader {
 
   SimpleIdentifier _read_simpleIdentifier(LinkedNode data) {
     return astFactory.simpleIdentifier(
-      TokenFactory.tokenFromString(data.name),
-      isDeclaration: AstBinaryFlags.isDeclaration(data.flags),
+      _getToken(data.simpleIdentifier_token),
+      isDeclaration: data.simpleIdentifier_isDeclaration,
     )
       ..staticElement = _elementOfComponents(
         data.simpleIdentifier_element,
@@ -1364,16 +1098,15 @@ class AstBinaryReader {
   }
 
   SimpleStringLiteral _read_simpleStringLiteral(LinkedNode data) {
-    var node = AstTestFactory.string2(data.simpleStringLiteral_value);
-    if (!_isReadingDirective) {
-      node.staticType = _stringType;
-    }
-    return node;
+    return astFactory.simpleStringLiteral(
+      _getToken(data.simpleStringLiteral_token),
+      data.simpleStringLiteral_value,
+    )..staticType = _readType(data.expression_type);
   }
 
   SpreadElement _read_spreadElement(LinkedNode data) {
     return astFactory.spreadElement(
-      spreadOperator: _Tokens.fromType(data.spreadElement_spreadOperator),
+      spreadOperator: _getToken(data.spreadElement_spreadOperator),
       expression: _readNode(data.spreadElement_expression),
     );
   }
@@ -1381,13 +1114,13 @@ class AstBinaryReader {
   StringInterpolation _read_stringInterpolation(LinkedNode data) {
     return astFactory.stringInterpolation(
       _readNodeList(data.stringInterpolation_elements),
-    )..staticType = _stringType;
+    )..staticType = _readType(data.expression_type);
   }
 
   SuperConstructorInvocation _read_superConstructorInvocation(LinkedNode data) {
     return astFactory.superConstructorInvocation(
-      _Tokens.SUPER,
-      _Tokens.PERIOD,
+      _getToken(data.superConstructorInvocation_superKeyword),
+      _getToken(data.superConstructorInvocation_period),
       _readNode(data.superConstructorInvocation_constructorName),
       _readNode(data.superConstructorInvocation_arguments),
     )..staticElement = _elementOfComponents(
@@ -1398,16 +1131,16 @@ class AstBinaryReader {
 
   SuperExpression _read_superExpression(LinkedNode data) {
     return astFactory.superExpression(
-      _Tokens.SUPER,
+      _getToken(data.superExpression_superKeyword),
     )..staticType = _readType(data.expression_type);
   }
 
   SwitchCase _read_switchCase(LinkedNode data) {
     return astFactory.switchCase(
       _readNodeList(data.switchMember_labels),
-      _Tokens.CASE,
+      _getToken(data.switchMember_keyword),
       _readNode(data.switchCase_expression),
-      _Tokens.COLON,
+      _getToken(data.switchMember_colon),
       _readNodeList(data.switchMember_statements),
     );
   }
@@ -1415,100 +1148,88 @@ class AstBinaryReader {
   SwitchDefault _read_switchDefault(LinkedNode data) {
     return astFactory.switchDefault(
       _readNodeList(data.switchMember_labels),
-      _Tokens.DEFAULT,
-      _Tokens.COLON,
+      _getToken(data.switchMember_keyword),
+      _getToken(data.switchMember_colon),
       _readNodeList(data.switchMember_statements),
     );
   }
 
   SwitchStatement _read_switchStatement(LinkedNode data) {
     return astFactory.switchStatement(
-      _Tokens.SWITCH,
-      _Tokens.OPEN_PAREN,
+      _getToken(data.switchStatement_switchKeyword),
+      _getToken(data.switchStatement_leftParenthesis),
       _readNode(data.switchStatement_expression),
-      _Tokens.CLOSE_PAREN,
-      _Tokens.OPEN_CURLY_BRACKET,
+      _getToken(data.switchStatement_rightParenthesis),
+      _getToken(data.switchStatement_leftBracket),
       _readNodeList(data.switchStatement_members),
-      _Tokens.CLOSE_CURLY_BRACKET,
+      _getToken(data.switchStatement_rightBracket),
     );
   }
 
   SymbolLiteral _read_symbolLiteral(LinkedNode data) {
     return astFactory.symbolLiteral(
-      _Tokens.HASH,
-      data.names.map((lexeme) => TokenFactory.tokenFromString(lexeme)).toList(),
+      _getToken(data.symbolLiteral_poundSign),
+      _getTokens(data.symbolLiteral_components),
     )..staticType = _readType(data.expression_type);
   }
 
   ThisExpression _read_thisExpression(LinkedNode data) {
     return astFactory.thisExpression(
-      _Tokens.THIS,
+      _getToken(data.thisExpression_thisKeyword),
     )..staticType = _readType(data.expression_type);
   }
 
   ThrowExpression _read_throwExpression(LinkedNode data) {
     return astFactory.throwExpression(
-      _Tokens.THROW,
+      _getToken(data.throwExpression_throwKeyword),
       _readNode(data.throwExpression_expression),
     )..staticType = _readType(data.expression_type);
   }
 
   TopLevelVariableDeclaration _read_topLevelVariableDeclaration(
       LinkedNode data) {
-    timerAstBinaryReaderTopLevelVar.start();
-    try {
-      var node = astFactory.topLevelVariableDeclaration(
-        _readDocumentationComment(data),
-        _readNodeListLazy(data.annotatedNode_metadata),
-        _readNode(data.topLevelVariableDeclaration_variableList),
-        _Tokens.SEMICOLON,
-      );
-      LazyTopLevelVariableDeclaration.setData(node, data);
-      return node;
-    } finally {
-      timerAstBinaryReaderTopLevelVar.stop();
-    }
+    var node = astFactory.topLevelVariableDeclaration(
+      _readNodeLazy(data.annotatedNode_comment),
+      _readNodeListLazy(data.annotatedNode_metadata),
+      _readNode(data.topLevelVariableDeclaration_variableList),
+      _getToken(data.topLevelVariableDeclaration_semicolon),
+    );
+    LazyTopLevelVariableDeclaration.setData(node, data);
+    return node;
   }
 
   TryStatement _read_tryStatement(LinkedNode data) {
     return astFactory.tryStatement(
-      _Tokens.TRY,
+      _getToken(data.tryStatement_tryKeyword),
       _readNode(data.tryStatement_body),
       _readNodeList(data.tryStatement_catchClauses),
-      _Tokens.FINALLY,
+      _getToken(data.tryStatement_finallyKeyword),
       _readNode(data.tryStatement_finallyBlock),
     );
   }
 
   TypeArgumentList _read_typeArgumentList(LinkedNode data) {
     return astFactory.typeArgumentList(
-      _Tokens.LT,
+      _getToken(data.typeArgumentList_leftBracket),
       _readNodeList(data.typeArgumentList_arguments),
-      _Tokens.GT,
+      _getToken(data.typeArgumentList_rightBracket),
     );
   }
 
   TypeName _read_typeName(LinkedNode data) {
     return astFactory.typeName(
       _readNode(data.typeName_name),
-      AstBinaryFlags.hasTypeArguments(data.flags)
-          ? astFactory.typeArgumentList(
-              _Tokens.LT,
-              _readNodeList(data.typeName_typeArguments),
-              _Tokens.GT,
-            )
-          : null,
-      question:
-          AstBinaryFlags.hasQuestion(data.flags) ? _Tokens.QUESTION : null,
+      _readNode(data.typeName_typeArguments),
+      question: _getToken(data.typeName_question),
     )..type = _readType(data.typeName_type);
   }
 
   TypeParameter _read_typeParameter(LinkedNode data) {
     var node = astFactory.typeParameter(
-      _readDocumentationComment(data),
+      _readNodeLazy(data.annotatedNode_comment),
       _readNodeListLazy(data.annotatedNode_metadata),
-      _declaredIdentifier(data),
-      _Tokens.EXTENDS,
+      _readNode(data.typeParameter_name),
+      _getToken(data.typeParameter_extendsKeyword),
       _readNodeLazy(data.typeParameter_bound),
     );
     LazyTypeParameter.setData(node, data);
@@ -1517,16 +1238,16 @@ class AstBinaryReader {
 
   TypeParameterList _read_typeParameterList(LinkedNode data) {
     return astFactory.typeParameterList(
-      _Tokens.LT,
+      _getToken(data.typeParameterList_leftBracket),
       _readNodeList(data.typeParameterList_typeParameters),
-      _Tokens.GT,
+      _getToken(data.typeParameterList_rightBracket),
     );
   }
 
   VariableDeclaration _read_variableDeclaration(LinkedNode data) {
     var node = astFactory.variableDeclaration(
-      _declaredIdentifier(data),
-      _Tokens.EQ,
+      _readNode(data.variableDeclaration_name),
+      _getToken(data.variableDeclaration_equals),
       _readNodeLazy(data.variableDeclaration_initializer),
     );
     LazyVariableDeclaration.setData(node, data);
@@ -1536,16 +1257,9 @@ class AstBinaryReader {
 
   VariableDeclarationList _read_variableDeclarationList(LinkedNode data) {
     var node = astFactory.variableDeclarationList2(
-      comment: _readDocumentationComment(data),
-      keyword: _Tokens.choose(
-        AstBinaryFlags.isConst(data.flags),
-        _Tokens.CONST,
-        AstBinaryFlags.isFinal(data.flags),
-        _Tokens.FINAL,
-        AstBinaryFlags.isVar(data.flags),
-        _Tokens.VAR,
-      ),
-      lateKeyword: AstBinaryFlags.isLate(data.flags) ? _Tokens.LATE : null,
+      comment: _readNodeLazy(data.annotatedNode_comment),
+      keyword: _getToken(data.variableDeclarationList_keyword),
+      lateKeyword: _getToken(data.variableDeclarationList_lateKeyword),
       metadata: _readNodeListLazy(data.annotatedNode_metadata),
       type: _readNodeLazy(data.variableDeclarationList_type),
       variables: _readNodeList(data.variableDeclarationList_variables),
@@ -1558,38 +1272,34 @@ class AstBinaryReader {
       LinkedNode data) {
     return astFactory.variableDeclarationStatement(
       _readNode(data.variableDeclarationStatement_variables),
-      _Tokens.SEMICOLON,
+      _getToken(data.variableDeclarationStatement_semicolon),
     );
   }
 
   WhileStatement _read_whileStatement(LinkedNode data) {
     return astFactory.whileStatement(
-      _Tokens.WHILE,
-      _Tokens.OPEN_PAREN,
+      _getToken(data.whileStatement_whileKeyword),
+      _getToken(data.whileStatement_leftParenthesis),
       _readNode(data.whileStatement_condition),
-      _Tokens.CLOSE_PAREN,
+      _getToken(data.whileStatement_rightParenthesis),
       _readNode(data.whileStatement_body),
     );
   }
 
   WithClause _read_withClause(LinkedNode data) {
     return astFactory.withClause(
-      _Tokens.WITH,
+      _getToken(data.withClause_withKeyword),
       _readNodeList(data.withClause_mixinTypes),
     );
   }
 
   YieldStatement _read_yieldStatement(LinkedNode data) {
     return astFactory.yieldStatement(
-      _Tokens.YIELD,
-      AstBinaryFlags.isStar(data.flags) ? _Tokens.STAR : null,
+      _getToken(data.yieldStatement_yieldKeyword),
+      _getToken(data.yieldStatement_star),
       _readNode(data.yieldStatement_expression),
-      _Tokens.SEMICOLON,
+      _getToken(data.yieldStatement_semicolon),
     );
-  }
-
-  Comment _readDocumentationComment(LinkedNode data) {
-    return null;
   }
 
   AstNode _readNode(LinkedNode data) {
@@ -1778,6 +1488,8 @@ class AstBinaryReader {
         return _read_rethrowExpression(data);
       case LinkedNodeKind.returnStatement:
         return _read_returnStatement(data);
+      case LinkedNodeKind.scriptTag:
+        return _read_scriptTag(data);
       case LinkedNodeKind.setOrMapLiteral:
         return _read_setOrMapLiteral(data);
       case LinkedNodeKind.showCombinator:
@@ -1877,108 +1589,5 @@ class AstBinaryReader {
       default:
         throw StateError('Unexpected: $kind');
     }
-  }
-}
-
-class _Tokens {
-  static final ABSTRACT = TokenFactory.tokenFromKeyword(Keyword.ABSTRACT);
-  static final ARROW = TokenFactory.tokenFromType(TokenType.FUNCTION);
-  static final AS = TokenFactory.tokenFromKeyword(Keyword.AS);
-  static final ASSERT = TokenFactory.tokenFromKeyword(Keyword.ASSERT);
-  static final AT = TokenFactory.tokenFromType(TokenType.AT);
-  static final ASYNC = TokenFactory.tokenFromKeyword(Keyword.ASYNC);
-  static final AWAIT = TokenFactory.tokenFromKeyword(Keyword.AWAIT);
-  static final BANG = TokenFactory.tokenFromType(TokenType.BANG);
-  static final BREAK = TokenFactory.tokenFromKeyword(Keyword.BREAK);
-  static final CASE = TokenFactory.tokenFromKeyword(Keyword.CASE);
-  static final CATCH = TokenFactory.tokenFromKeyword(Keyword.CATCH);
-  static final CLASS = TokenFactory.tokenFromKeyword(Keyword.CLASS);
-  static final CLOSE_CURLY_BRACKET =
-      TokenFactory.tokenFromType(TokenType.CLOSE_CURLY_BRACKET);
-  static final CLOSE_PAREN = TokenFactory.tokenFromType(TokenType.CLOSE_PAREN);
-  static final CLOSE_SQUARE_BRACKET =
-      TokenFactory.tokenFromType(TokenType.CLOSE_SQUARE_BRACKET);
-  static final COLON = TokenFactory.tokenFromType(TokenType.COLON);
-  static final COMMA = TokenFactory.tokenFromType(TokenType.COMMA);
-  static final CONST = TokenFactory.tokenFromKeyword(Keyword.CONST);
-  static final CONTINUE = TokenFactory.tokenFromKeyword(Keyword.CONTINUE);
-  static final COVARIANT = TokenFactory.tokenFromKeyword(Keyword.COVARIANT);
-  static final DEFERRED = TokenFactory.tokenFromKeyword(Keyword.DEFERRED);
-  static final ELSE = TokenFactory.tokenFromKeyword(Keyword.ELSE);
-  static final EXTERNAL = TokenFactory.tokenFromKeyword(Keyword.EXTERNAL);
-  static final FACTORY = TokenFactory.tokenFromKeyword(Keyword.FACTORY);
-  static final DEFAULT = TokenFactory.tokenFromKeyword(Keyword.DEFAULT);
-  static final DO = TokenFactory.tokenFromKeyword(Keyword.DO);
-  static final ENUM = TokenFactory.tokenFromKeyword(Keyword.ENUM);
-  static final EQ = TokenFactory.tokenFromType(TokenType.EQ);
-  static final EXPORT = TokenFactory.tokenFromKeyword(Keyword.EXPORT);
-  static final EXTENDS = TokenFactory.tokenFromKeyword(Keyword.EXTENDS);
-  static final FINAL = TokenFactory.tokenFromKeyword(Keyword.FINAL);
-  static final FINALLY = TokenFactory.tokenFromKeyword(Keyword.FINALLY);
-  static final FOR = TokenFactory.tokenFromKeyword(Keyword.FOR);
-  static final FUNCTION = TokenFactory.tokenFromKeyword(Keyword.FUNCTION);
-  static final GET = TokenFactory.tokenFromKeyword(Keyword.GET);
-  static final GT = TokenFactory.tokenFromType(TokenType.GT);
-  static final HASH = TokenFactory.tokenFromType(TokenType.HASH);
-  static final HIDE = TokenFactory.tokenFromKeyword(Keyword.HIDE);
-  static final IF = TokenFactory.tokenFromKeyword(Keyword.IF);
-  static final IMPLEMENTS = TokenFactory.tokenFromKeyword(Keyword.IMPORT);
-  static final IMPORT = TokenFactory.tokenFromKeyword(Keyword.IMPLEMENTS);
-  static final IN = TokenFactory.tokenFromKeyword(Keyword.IN);
-  static final IS = TokenFactory.tokenFromKeyword(Keyword.IS);
-  static final LATE = TokenFactory.tokenFromKeyword(Keyword.LATE);
-  static final LIBRARY = TokenFactory.tokenFromKeyword(Keyword.LIBRARY);
-  static final LT = TokenFactory.tokenFromType(TokenType.LT);
-  static final MIXIN = TokenFactory.tokenFromKeyword(Keyword.MIXIN);
-  static final NATIVE = TokenFactory.tokenFromKeyword(Keyword.NATIVE);
-  static final NEW = TokenFactory.tokenFromKeyword(Keyword.NEW);
-  static final NULL = TokenFactory.tokenFromKeyword(Keyword.NULL);
-  static final OF = TokenFactory.tokenFromKeyword(Keyword.OF);
-  static final ON = TokenFactory.tokenFromKeyword(Keyword.ON);
-  static final OPEN_CURLY_BRACKET =
-      TokenFactory.tokenFromType(TokenType.OPEN_CURLY_BRACKET);
-  static final OPEN_PAREN = TokenFactory.tokenFromType(TokenType.OPEN_PAREN);
-  static final OPEN_SQUARE_BRACKET =
-      TokenFactory.tokenFromType(TokenType.OPEN_SQUARE_BRACKET);
-  static final OPERATOR = TokenFactory.tokenFromKeyword(Keyword.OPERATOR);
-  static final PART = TokenFactory.tokenFromKeyword(Keyword.PART);
-  static final PERIOD = TokenFactory.tokenFromType(TokenType.PERIOD);
-  static final PERIOD_PERIOD =
-      TokenFactory.tokenFromType(TokenType.PERIOD_PERIOD);
-  static final QUESTION = TokenFactory.tokenFromType(TokenType.QUESTION);
-  static final REQUIRED = TokenFactory.tokenFromKeyword(Keyword.REQUIRED);
-  static final RETHROW = TokenFactory.tokenFromKeyword(Keyword.RETHROW);
-  static final RETURN = TokenFactory.tokenFromKeyword(Keyword.RETURN);
-  static final SEMICOLON = TokenFactory.tokenFromType(TokenType.SEMICOLON);
-  static final SET = TokenFactory.tokenFromKeyword(Keyword.SET);
-  static final SHOW = TokenFactory.tokenFromKeyword(Keyword.SHOW);
-  static final STAR = TokenFactory.tokenFromType(TokenType.STAR);
-  static final STATIC = TokenFactory.tokenFromKeyword(Keyword.STATIC);
-  static final STRING_INTERPOLATION_EXPRESSION =
-      TokenFactory.tokenFromType(TokenType.STRING_INTERPOLATION_EXPRESSION);
-  static final SUPER = TokenFactory.tokenFromKeyword(Keyword.SUPER);
-  static final SWITCH = TokenFactory.tokenFromKeyword(Keyword.SWITCH);
-  static final SYNC = TokenFactory.tokenFromKeyword(Keyword.SYNC);
-  static final THIS = TokenFactory.tokenFromKeyword(Keyword.THIS);
-  static final THROW = TokenFactory.tokenFromKeyword(Keyword.THROW);
-  static final TRY = TokenFactory.tokenFromKeyword(Keyword.TRY);
-  static final TYPEDEF = TokenFactory.tokenFromKeyword(Keyword.TYPEDEF);
-  static final VAR = TokenFactory.tokenFromKeyword(Keyword.VAR);
-  static final WITH = TokenFactory.tokenFromKeyword(Keyword.WITH);
-  static final WHILE = TokenFactory.tokenFromKeyword(Keyword.WHILE);
-  static final YIELD = TokenFactory.tokenFromKeyword(Keyword.YIELD);
-
-  static Token choose(bool if1, Token then1, bool if2, Token then2,
-      [bool if3, Token then3]) {
-    if (if1) return then1;
-    if (if2) return then2;
-    if (if2 == true) return then3;
-    return null;
-  }
-
-  static Token fromType(UnlinkedTokenType type) {
-    return TokenFactory.tokenFromType(
-      TokensContext.binaryToAstTokenType(type),
-    );
   }
 }

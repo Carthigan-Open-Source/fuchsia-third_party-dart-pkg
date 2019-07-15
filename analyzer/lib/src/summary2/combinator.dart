@@ -8,16 +8,9 @@ class Combinator {
 
   Combinator(this.isShow, this.names);
 
-  Combinator.hide(Iterable<String> names) : this(false, names.toSet());
-
   Combinator.show(Iterable<String> names) : this(true, names.toSet());
 
-  bool get isHide => !isShow;
+  Combinator.hide(Iterable<String> names) : this(false, names.toSet());
 
-  bool matches(String name) {
-    if (name.endsWith('=')) {
-      name = name.substring(0, name.length - 1);
-    }
-    return names.contains(name);
-  }
+  bool get isHide => !isShow;
 }

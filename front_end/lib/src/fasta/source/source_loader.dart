@@ -68,22 +68,20 @@ import '../fasta_codes.dart'
         templateSourceOutlineSummary,
         templateUntranslatableUri;
 
-import '../kernel/kernel_shadow_ast.dart' show ShadowTypeInferenceEngine;
+import '../kernel/kernel_shadow_ast.dart'
+    show ShadowClass, ShadowTypeInferenceEngine;
 
 import '../kernel/kernel_builder.dart'
     show
         ClassBuilder,
         ClassHierarchyBuilder,
         Declaration,
-        DelayedMember,
-        DelayedOverrideCheck,
         EnumBuilder,
-        FieldBuilder,
         KernelClassBuilder,
+        KernelFieldBuilder,
         KernelProcedureBuilder,
         KernelTypeBuilder,
         LibraryBuilder,
-        MemberBuilder,
         NamedTypeBuilder,
         TypeBuilder;
 
@@ -105,8 +103,9 @@ import '../parser.dart' show Parser, lengthForToken, offsetForToken;
 
 import '../problems.dart' show internalProblem;
 
-import '../scanner.dart'
-    show ErrorToken, ScannerConfiguration, ScannerResult, Token, scan;
+import '../scanner.dart' show ErrorToken, ScannerResult, Token, scan;
+
+import '../type_inference/interface_resolver.dart' show InterfaceResolver;
 
 import 'diet_listener.dart' show DietListener;
 
@@ -127,8 +126,6 @@ class SourceLoader extends Loader<Library> {
 
   final Map<Uri, List<int>> sourceBytes = <Uri, List<int>>{};
 
-  ClassHierarchyBuilder builderHierarchy;
-
   // Used when building directly to kernel.
   ClassHierarchy hierarchy;
   CoreTypes coreTypes;
@@ -138,6 +135,8 @@ class SourceLoader extends Loader<Library> {
   DartType streamOfBottom;
 
   ShadowTypeInferenceEngine typeInferenceEngine;
+
+  InterfaceResolver interfaceResolver;
 
   Instrumentation instrumentation;
 
@@ -200,10 +199,7 @@ class SourceLoader extends Loader<Library> {
       byteCount += rawBytes.length;
     }
 
-    ScannerResult result = scan(bytes,
-        includeComments: includeComments,
-        configuration: new ScannerConfiguration(
-            enableTripleShift: target.enableTripleShift));
+    ScannerResult result = scan(bytes, includeComments: includeComments);
     Token token = result.tokens;
     if (!suppressLexicalErrors) {
       List<int> source = getSource(bytes);
@@ -288,6 +284,7 @@ class SourceLoader extends Loader<Library> {
         Token tokens = await tokenize(part);
         if (tokens != null) {
           listener.uri = part.fileUri;
+          listener.partDirectiveIndex = 0;
           parser.parseUnit(tokens);
         }
       }
@@ -608,10 +605,6 @@ class SourceLoader extends Loader<Library> {
             break;
           }
         }
-        if (allSupertypesProcessed && cls.isPatch) {
-          allSupertypesProcessed =
-              topologicallySortedClasses.contains(cls.origin);
-        }
         if (allSupertypesProcessed) {
           topologicallySortedClasses.add(cls);
           checkClassSupertypes(cls, directSupertypes, blackListedClasses);
@@ -887,33 +880,27 @@ class SourceLoader extends Loader<Library> {
   }
 
   void checkOverrides(List<SourceClassBuilder> sourceClasses) {
-    List<DelayedOverrideCheck> overrideChecks =
-        builderHierarchy.overrideChecks.toList();
-    builderHierarchy.overrideChecks.clear();
-    for (int i = 0; i < overrideChecks.length; i++) {
-      overrideChecks[i].check(builderHierarchy);
+    assert(hierarchy != null);
+    for (SourceClassBuilder builder in sourceClasses) {
+      if (builder.library.loader == this && !builder.isPatch) {
+        builder.checkOverrides(
+            hierarchy, typeInferenceEngine?.typeSchemaEnvironment);
+      }
     }
-    ticker.logMs("Checked ${overrideChecks.length} overrides");
-
-    typeInferenceEngine?.finishTopLevelInitializingFormals();
-    ticker.logMs("Finished initializing formals");
+    ticker.logMs("Checked overrides");
   }
 
   void checkAbstractMembers(List<SourceClassBuilder> sourceClasses) {
-    List<DelayedMember> delayedMemberChecks =
-        builderHierarchy.delayedMemberChecks.toList();
-    builderHierarchy.delayedMemberChecks.clear();
-    Set<Class> changedClasses = new Set<Class>();
-    for (int i = 0; i < delayedMemberChecks.length; i++) {
-      delayedMemberChecks[i].check(builderHierarchy);
-      changedClasses.add(delayedMemberChecks[i].parent.cls);
+    // TODO(ahe): Move this to [ClassHierarchyBuilder].
+    if (target.legacyMode) return;
+    assert(hierarchy != null);
+    for (SourceClassBuilder builder in sourceClasses) {
+      if (builder.library.loader == this && !builder.isPatch) {
+        builder.checkAbstractMembers(
+            coreTypes, hierarchy, typeInferenceEngine.typeSchemaEnvironment);
+      }
     }
-    ticker.logMs(
-        "Computed ${delayedMemberChecks.length} combined member signatures");
-
-    hierarchy.applyMemberChanges(changedClasses, findDescendants: false);
-    ticker
-        .logMs("Updated ${changedClasses.length} classes in kernel hierarchy");
+    ticker.logMs("Checked abstract members");
   }
 
   void checkRedirectingFactories(List<SourceClassBuilder> sourceClasses) {
@@ -960,29 +947,12 @@ class SourceLoader extends Loader<Library> {
     ticker.logMs("Checked mixin declaration applications");
   }
 
-  void buildOutlineExpressions() {
-    builders.forEach((Uri uri, LibraryBuilder library) {
-      if (library.loader == this) {
-        library.buildOutlineExpressions();
-        Iterator<Declaration> iterator = library.iterator;
-        while (iterator.moveNext()) {
-          Declaration declaration = iterator.current;
-          if (declaration is ClassBuilder) {
-            declaration.buildOutlineExpressions(library);
-          } else if (declaration is MemberBuilder) {
-            declaration.buildOutlineExpressions(library);
-          }
-        }
-      }
-    });
-  }
-
-  void buildClassHierarchy(
+  ClassHierarchyBuilder buildClassHierarchy(
       List<SourceClassBuilder> sourceClasses, ClassBuilder objectClass) {
-    builderHierarchy = ClassHierarchyBuilder.build(
+    ClassHierarchyBuilder hierarchy = ClassHierarchyBuilder.build(
         objectClass, sourceClasses, this, coreTypes);
-    typeInferenceEngine?.hierarchyBuilder = builderHierarchy;
     ticker.logMs("Built class hierarchy");
+    return hierarchy;
   }
 
   void createTypeInferenceEngine() {
@@ -998,30 +968,58 @@ class SourceLoader extends Loader<Library> {
     /// might be subject to type inference, and records dependencies between
     /// them.
     typeInferenceEngine.prepareTopLevel(coreTypes, hierarchy);
-    List<FieldBuilder> allImplicitlyTypedFields = <FieldBuilder>[];
+    interfaceResolver = new InterfaceResolver(typeInferenceEngine,
+        typeInferenceEngine.typeSchemaEnvironment, instrumentation);
     for (LibraryBuilder library in builders.values) {
       if (library.loader == this) {
-        List<FieldBuilder> implicitlyTypedFields =
-            library.takeImplicitlyTypedFields();
-        if (implicitlyTypedFields != null) {
-          allImplicitlyTypedFields.addAll(implicitlyTypedFields);
+        Iterator<Declaration> iterator = library.iterator;
+        while (iterator.moveNext()) {
+          Declaration member = iterator.current;
+          if (member is KernelFieldBuilder) {
+            member.prepareTopLevelInference();
+          }
         }
       }
     }
+    for (int i = 0; i < sourceClasses.length; i++) {
+      sourceClasses[i].prepareTopLevelInference();
+    }
+    typeInferenceEngine.isTypeInferencePrepared = true;
+    ticker.logMs("Prepared top level inference");
 
-    for (int i = 0; i < allImplicitlyTypedFields.length; i++) {
-      // TODO(ahe): This can cause a crash for parts that failed to get
-      // included, see for example,
-      // tests/standalone_2/io/http_cookie_date_test.dart.
-      allImplicitlyTypedFields[i].inferType();
+    /// The second phase of top level initializer inference, which is to visit
+    /// fields and top level variables in topologically-sorted order and assign
+    /// their types.
+    typeInferenceEngine.finishTopLevelFields();
+    List<Class> changedClasses = new List<Class>();
+    for (var builder in sourceClasses) {
+      if (builder.isPatch) continue;
+      ShadowClass class_ = builder.target;
+      int memberCount = class_.fields.length +
+          class_.constructors.length +
+          class_.procedures.length +
+          class_.redirectingFactoryConstructors.length;
+      class_.finalizeCovariance(interfaceResolver);
+      ShadowClass.clearClassInferenceInfo(class_);
+      int newMemberCount = class_.fields.length +
+          class_.constructors.length +
+          class_.procedures.length +
+          class_.redirectingFactoryConstructors.length;
+      if (newMemberCount != memberCount) {
+        // The inference potentially adds new members (but doesn't otherwise
+        // change the classes), so if the member count has changed we need to
+        // update the class in the class hierarchy.
+        changedClasses.add(class_);
+      }
     }
 
-    typeInferenceEngine.isTypeInferencePrepared = true;
-
+    typeInferenceEngine.finishTopLevelInitializingFormals();
+    interfaceResolver = null;
     // Since finalization of covariance may have added forwarding stubs, we need
     // to recompute the class hierarchy so that method compilation will properly
     // target those forwarding stubs.
     hierarchy.onAmbiguousSupertypes = ignoreAmbiguousSupertypes;
+    hierarchy.applyMemberChanges(changedClasses, findDescendants: true);
     ticker.logMs("Performed top level inference");
   }
 
@@ -1038,17 +1036,17 @@ class SourceLoader extends Loader<Library> {
 
   void transformListPostInference(List<TreeNode> list,
       bool transformSetLiterals, bool transformCollections) {
-    if (transformCollections) {
-      CollectionTransformer transformer =
-          collectionTransformer ??= new CollectionTransformer(this);
-      for (int i = 0; i < list.length; ++i) {
-        list[i] = list[i].accept(transformer);
-      }
-    }
     if (transformSetLiterals) {
       SetLiteralTransformer transformer = setLiteralTransformer ??=
           new SetLiteralTransformer(this,
               transformConst: !target.enableConstantUpdate2018);
+      for (int i = 0; i < list.length; ++i) {
+        list[i] = list[i].accept(transformer);
+      }
+    }
+    if (transformCollections) {
+      CollectionTransformer transformer =
+          collectionTransformer ??= new CollectionTransformer(this);
       for (int i = 0; i < list.length; ++i) {
         list[i] = list[i].accept(transformer);
       }

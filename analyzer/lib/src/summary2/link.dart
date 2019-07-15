@@ -2,9 +2,11 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.
 
-import 'package:analyzer/dart/analysis/declared_variables.dart';
 import 'package:analyzer/dart/analysis/features.dart';
+import 'package:analyzer/dart/analysis/session.dart';
 import 'package:analyzer/dart/ast/ast.dart' show CompilationUnit;
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/src/dart/element/element.dart';
 import 'package:analyzer/src/dart/element/inheritance_manager2.dart';
 import 'package:analyzer/src/generated/constant.dart';
 import 'package:analyzer/src/generated/engine.dart';
@@ -12,6 +14,7 @@ import 'package:analyzer/src/generated/resolver.dart';
 import 'package:analyzer/src/generated/source.dart';
 import 'package:analyzer/src/generated/type_system.dart';
 import 'package:analyzer/src/summary/format.dart';
+import 'package:analyzer/src/summary/idl.dart';
 import 'package:analyzer/src/summary/summary_sdk.dart';
 import 'package:analyzer/src/summary2/ast_binary_writer.dart';
 import 'package:analyzer/src/summary2/builder/source_library_builder.dart';
@@ -24,20 +27,23 @@ import 'package:analyzer/src/summary2/top_level_inference.dart';
 import 'package:analyzer/src/summary2/type_alias.dart';
 import 'package:analyzer/src/summary2/types_builder.dart';
 
-var timerLinkingLinkingBundle = Stopwatch();
-var timerLinkingRemoveBundle = Stopwatch();
-
 LinkResult link(
-  LinkedElementFactory elementFactory,
+  AnalysisOptions analysisOptions,
+  SourceFactory sourceFactory,
+  DeclaredVariables declaredVariables,
+  List<LinkedNodeBundle> inputBundles,
   List<LinkInputLibrary> inputLibraries,
 ) {
-  var linker = Linker(elementFactory);
-  linker.link(inputLibraries);
+  var linker = Linker(analysisOptions, sourceFactory, declaredVariables);
+  linker.link(inputBundles, inputLibraries);
   return LinkResult(linker.linkingBundle);
 }
 
 class Linker {
-  final LinkedElementFactory elementFactory;
+  final DeclaredVariables declaredVariables;
+
+  final Reference rootReference = Reference.root();
+  LinkedElementFactory elementFactory;
 
   LinkedNodeBundleBuilder linkingBundle;
   LinkedBundleContext bundleContext;
@@ -46,11 +52,32 @@ class Linker {
   /// Libraries that are being linked.
   final Map<Uri, SourceLibraryBuilder> builders = {};
 
-  InheritanceManager2 inheritance; // TODO(scheglov) cache it
+  _AnalysisContextForLinking analysisContext;
+  TypeProvider typeProvider;
+  Dart2TypeSystem typeSystem;
+  InheritanceManager2 inheritance;
 
-  Linker(this.elementFactory) {
-    linkingBundleContext = LinkingBundleContext(
-      elementFactory.dynamicRef,
+  Linker(
+    AnalysisOptions analysisOptions,
+    SourceFactory sourceFactory,
+    this.declaredVariables,
+  ) {
+    var dynamicRef = rootReference.getChild('dart:core').getChild('dynamic');
+    dynamicRef.element = DynamicElementImpl.instance;
+    var neverRef = rootReference.getChild('dart:core').getChild('Never');
+    neverRef.element = NeverElementImpl.instance;
+
+    linkingBundleContext = LinkingBundleContext(dynamicRef);
+
+    analysisContext = _AnalysisContextForLinking(
+      analysisOptions,
+      sourceFactory,
+    );
+
+    elementFactory = LinkedElementFactory(
+      analysisContext,
+      _AnalysisSessionForLinking(),
+      rootReference,
     );
 
     bundleContext = LinkedBundleContext.forAst(
@@ -59,21 +86,17 @@ class Linker {
     );
   }
 
-  InternalAnalysisContext get analysisContext {
-    return elementFactory.analysisContext;
+  FeatureSet get contextFeatures {
+    return analysisContext.analysisOptions.contextFeatures;
   }
 
-  DeclaredVariables get declaredVariables {
-    return analysisContext.declaredVariables;
-  }
+  void link(List<LinkedNodeBundle> inputBundles,
+      List<LinkInputLibrary> inputLibraries) {
+    for (var input in inputBundles) {
+      var inputBundleContext = LinkedBundleContext(elementFactory, input);
+      elementFactory.addBundle(inputBundleContext);
+    }
 
-  Reference get rootReference => elementFactory.rootReference;
-
-  TypeProvider get typeProvider => analysisContext.typeProvider;
-
-  Dart2TypeSystem get typeSystem => analysisContext.typeSystem;
-
-  void link(List<LinkInputLibrary> inputLibraries) {
     for (var inputLibrary in inputLibraries) {
       SourceLibraryBuilder.build(this, inputLibrary);
     }
@@ -82,19 +105,19 @@ class Linker {
 
     _buildOutlines();
 
-    timerLinkingLinkingBundle.start();
     _createLinkingBundle();
-    timerLinkingLinkingBundle.stop();
+  }
 
-    timerLinkingRemoveBundle.start();
-    linkingBundleContext.clearIndexes();
-    elementFactory.removeBundle(bundleContext);
-    timerLinkingRemoveBundle.stop();
+  void _addSyntheticConstructors() {
+    for (var library in builders.values) {
+      library.addSyntheticConstructors();
+    }
   }
 
   void _buildOutlines() {
     _resolveUriDirectives();
     _computeLibraryScopes();
+    _addSyntheticConstructors();
     _createTypeSystem();
     _resolveTypes();
     TypeAliasSelfReferenceFinder().perform(this);
@@ -180,14 +203,14 @@ class Linker {
         var unit = unitContext.unit;
 
         var writer = AstBinaryWriter(linkingBundleContext);
-        var unitLinkedNode = writer.writeUnit(unit);
+        var unitLinkedNode = writer.writeNode(unit);
         builder.node.units.add(
           LinkedNodeUnitBuilder(
             isSynthetic: unitContext.isSynthetic,
-            partUriStr: unitContext.partUriStr,
             uriStr: unitContext.uriStr,
+            lineStarts: unit.lineInfo.lineStarts,
+            tokens: writer.tokensBuilder,
             node: unitLinkedNode,
-            isNNBD: unit.featureSet.isEnabled(Feature.non_nullable),
           ),
         );
       }
@@ -205,17 +228,19 @@ class Linker {
   }
 
   void _createTypeSystem() {
-    if (typeProvider != null) {
-      inheritance = InheritanceManager2(typeSystem);
-      return;
-    }
+    var coreRef = rootReference.getChild('dart:core');
+    var coreLib = elementFactory.elementOfReference(coreRef);
 
-    var coreLib = elementFactory.libraryOfUri('dart:core');
-    var asyncLib = elementFactory.libraryOfUri('dart:async');
+    var asyncRef = rootReference.getChild('dart:async');
+    var asyncLib = elementFactory.elementOfReference(asyncRef);
 
-    analysisContext.typeProvider = SummaryTypeProvider()
+    typeProvider = SummaryTypeProvider()
       ..initializeCore(coreLib)
       ..initializeAsync(asyncLib);
+    analysisContext.typeProvider = typeProvider;
+
+    typeSystem = Dart2TypeSystem(typeProvider);
+    analysisContext.typeSystem = typeSystem;
 
     inheritance = InheritanceManager2(typeSystem);
   }
@@ -270,21 +295,44 @@ class LinkInputLibrary {
 }
 
 class LinkInputUnit {
-  final String partUriStr;
   final Source source;
   final bool isSynthetic;
   final CompilationUnit unit;
 
-  LinkInputUnit(
-    this.partUriStr,
-    this.source,
-    this.isSynthetic,
-    this.unit,
-  );
+  LinkInputUnit(this.source, this.isSynthetic, this.unit);
 }
 
 class LinkResult {
   final LinkedNodeBundleBuilder bundle;
 
   LinkResult(this.bundle);
+}
+
+class _AnalysisContextForLinking implements InternalAnalysisContext {
+  @override
+  final AnalysisOptions analysisOptions;
+
+  @override
+  final SourceFactory sourceFactory;
+
+  @override
+  TypeProvider typeProvider;
+
+  @override
+  TypeSystem typeSystem;
+
+  _AnalysisContextForLinking(this.analysisOptions, this.sourceFactory);
+
+  @override
+  Namespace getPublicNamespace(LibraryElement library) {
+    // TODO(scheglov) Not sure if this method of AnalysisContext is useful.
+    var builder = new NamespaceBuilder();
+    return builder.createPublicNamespaceForLibrary(library);
+  }
+
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AnalysisSessionForLinking implements AnalysisSession {
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

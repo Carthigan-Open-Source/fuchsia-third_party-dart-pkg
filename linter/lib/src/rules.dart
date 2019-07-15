@@ -24,7 +24,6 @@ import 'package:linter/src/rules/avoid_init_to_null.dart';
 import 'package:linter/src/rules/avoid_js_rounded_ints.dart';
 import 'package:linter/src/rules/avoid_null_checks_in_equality_operators.dart';
 import 'package:linter/src/rules/avoid_positional_boolean_parameters.dart';
-import 'package:linter/src/rules/avoid_print.dart';
 import 'package:linter/src/rules/avoid_private_typedef_functions.dart';
 import 'package:linter/src/rules/avoid_relative_lib_imports.dart';
 import 'package:linter/src/rules/avoid_renaming_method_parameters.dart';
@@ -178,7 +177,6 @@ void registerLintRules() {
     ..register(new AvoidJsRoundedInts())
     ..register(new AvoidNullChecksInEqualityOperators())
     ..register(new AvoidPositionalBooleanParameters())
-    ..register(new AvoidPrint())
     ..register(new AvoidPrivateTypedefFunctions())
     ..register(new AvoidRelativeLibImports())
     ..register(new AvoidRenamingMethodParameters())

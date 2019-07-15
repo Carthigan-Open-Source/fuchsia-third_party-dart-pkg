@@ -271,7 +271,7 @@ class ModifierRecoveryContext {
       covariantToken = next;
 
       if (varToken != null) {
-        reportModifierOutOfOrder(next, varToken.lexeme);
+        parser.reportRecoverableError(next, fasta.messageCovariantAfterVar);
       } else if (finalToken != null) {
         reportModifierOutOfOrder(next, finalToken.lexeme);
       } else if (lateToken != null) {
@@ -303,11 +303,11 @@ class ModifierRecoveryContext {
       externalToken = next;
 
       if (afterFactory) {
-        reportModifierOutOfOrder(next, 'factory');
+        parser.reportRecoverableError(next, fasta.messageExternalAfterFactory);
       } else if (constToken != null) {
-        reportModifierOutOfOrder(next, constToken.lexeme);
+        parser.reportRecoverableError(next, fasta.messageExternalAfterConst);
       } else if (staticToken != null) {
-        reportModifierOutOfOrder(next, staticToken.lexeme);
+        parser.reportRecoverableError(next, fasta.messageExternalAfterStatic);
       } else if (lateToken != null) {
         reportModifierOutOfOrder(next, lateToken.lexeme);
       }
@@ -399,11 +399,11 @@ class ModifierRecoveryContext {
       staticToken = next;
 
       if (constToken != null) {
-        reportModifierOutOfOrder(next, constToken.lexeme);
+        parser.reportRecoverableError(next, fasta.messageStaticAfterConst);
       } else if (finalToken != null) {
-        reportModifierOutOfOrder(next, finalToken.lexeme);
+        parser.reportRecoverableError(next, fasta.messageStaticAfterFinal);
       } else if (varToken != null) {
-        reportModifierOutOfOrder(next, varToken.lexeme);
+        parser.reportRecoverableError(next, fasta.messageStaticAfterVar);
       } else if (lateToken != null) {
         reportModifierOutOfOrder(next, lateToken.lexeme);
       }

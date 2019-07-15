@@ -92,6 +92,15 @@ class AstRewriteVisitor extends ScopedVisitor {
         InstanceCreationExpression instanceCreationExpression =
             astFactory.instanceCreationExpression(
                 _getKeyword(node), constructorName, node.argumentList);
+        InterfaceType type = getType(typeSystem, element, node.typeArguments);
+        ConstructorElement constructorElement =
+            type.lookUpConstructor(null, definingLibrary);
+        methodName.staticElement = element;
+        methodName.staticType = type;
+        typeName.type = type;
+        constructorName.staticElement = constructorElement;
+        instanceCreationExpression.staticType = type;
+        instanceCreationExpression.staticElement = constructorElement;
         NodeReplacer.replace(node, instanceCreationExpression);
       }
     } else if (target is SimpleIdentifier) {
@@ -121,6 +130,17 @@ class AstRewriteVisitor extends ScopedVisitor {
               astFactory.instanceCreationExpression(
                   _getKeyword(node), constructorName, node.argumentList,
                   typeArguments: typeArguments);
+          InterfaceType type = getType(typeSystem, element, null);
+          constructorElement =
+              type.lookUpConstructor(methodName.name, definingLibrary);
+          methodName.staticElement = element;
+          methodName.staticType = type;
+          target.staticElement = element;
+          target.staticType = type; // TODO(scheglov) remove this
+          typeName.type = type;
+          constructorName.staticElement = constructorElement;
+          instanceCreationExpression.staticType = type;
+          instanceCreationExpression.staticElement = constructorElement;
           NodeReplacer.replace(node, instanceCreationExpression);
         }
       } else if (element is PrefixElement) {
@@ -140,6 +160,16 @@ class AstRewriteVisitor extends ScopedVisitor {
           InstanceCreationExpression instanceCreationExpression =
               astFactory.instanceCreationExpression(
                   _getKeyword(node), constructorName, node.argumentList);
+          InterfaceType type =
+              getType(typeSystem, prefixedElement, node.typeArguments);
+          ConstructorElement constructorElement =
+              type.lookUpConstructor(null, definingLibrary);
+          methodName.staticElement = element;
+          methodName.staticType = type;
+          typeName.type = type;
+          constructorName.staticElement = constructorElement;
+          instanceCreationExpression.staticType = type;
+          instanceCreationExpression.staticElement = constructorElement;
           NodeReplacer.replace(node, instanceCreationExpression);
         }
       }
@@ -167,6 +197,16 @@ class AstRewriteVisitor extends ScopedVisitor {
             InstanceCreationExpression instanceCreationExpression =
                 astFactory.instanceCreationExpression(
                     _getKeyword(node), constructorName, node.argumentList);
+            InterfaceType type = getType(typeSystem, element, typeArguments);
+            constructorElement =
+                type.lookUpConstructor(methodName.name, definingLibrary);
+            methodName.staticElement = element;
+            methodName.staticType = type;
+            target.identifier.staticElement = element;
+            typeName.type = type;
+            constructorName.staticElement = constructorElement;
+            instanceCreationExpression.staticType = type;
+            instanceCreationExpression.staticElement = constructorElement;
             NodeReplacer.replace(node, instanceCreationExpression);
           }
         }
@@ -470,14 +510,6 @@ class BestPracticesVerifier extends RecursiveAstVisitor<void> {
     } finally {
       _inDeprecatedMember = wasInDeprecatedMember;
     }
-  }
-
-  @override
-  void visitFunctionExpression(FunctionExpression node) {
-    if (node.parent is! FunctionDeclaration) {
-      _checkForMissingReturn(null, node.body, node.declaredElement, node);
-    }
-    super.visitFunctionExpression(node);
   }
 
   @override
@@ -1042,27 +1074,7 @@ class BestPracticesVerifier extends RecursiveAstVisitor<void> {
       var flattenedType =
           body.isAsynchronous ? _typeSystem.flatten(returnType) : returnType;
 
-      // Function expressions without a return will have their return type set
-      // to `Null` regardless of their context type. So we need to figure out
-      // if a return type was expected from the original downwards context.
-      //
-      // This helps detect hint cases like `int Function() f = () {}`.
-      // See https://github.com/dart-lang/sdk/issues/28233 for context.
-      if (flattenedType.isDartCoreNull && functionNode is FunctionExpression) {
-        var contextType = InferenceContext.getContext(functionNode);
-        if (contextType is FunctionType) {
-          returnType = contextType.returnType;
-          flattenedType = body.isAsynchronous
-              ? returnType.flattenFutures(_typeSystem)
-              : returnType;
-        }
-      }
-
-      // dynamic, Null, void, and FutureOr<T> where T is (dynamic, Null, void)
-      // are allowed to omit a return.
-      if (flattenedType.isDartAsyncFutureOr) {
-        flattenedType = (flattenedType as InterfaceType).typeArguments[0];
-      }
+      // dynamic/Null/void are allowed to omit a return.
       if (flattenedType.isDynamic ||
           flattenedType.isDartCoreNull ||
           flattenedType.isVoid) {
@@ -1473,10 +1485,9 @@ class DeadCodeVerifier extends RecursiveAstVisitor<void> {
   /// Initialize a newly created dead code verifier that will report dead code
   /// to the given [errorReporter] and will use the given [typeSystem] if one is
   /// provided.
-  DeadCodeVerifier(this._errorReporter, FeatureSet featureSet,
+  DeadCodeVerifier(this._errorReporter, this._isNonNullableUnit,
       {TypeSystem typeSystem})
-      : this._typeSystem = typeSystem ?? new Dart2TypeSystem(null),
-        _isNonNullableUnit = featureSet.isEnabled(Feature.non_nullable);
+      : this._typeSystem = typeSystem ?? new Dart2TypeSystem(null);
 
   @override
   void visitAssignmentExpression(AssignmentExpression node) {
@@ -3390,33 +3401,6 @@ class InstanceFieldResolverVisitor extends ResolverVisitor {
   }
 }
 
-/// A type provider that returns non-nullable versions of the SDK types.
-class NonNullableTypeProvider extends TypeProviderImpl {
-  NonNullableTypeProvider(
-      LibraryElement coreLibrary, LibraryElement asyncLibrary)
-      : super(coreLibrary, asyncLibrary);
-
-  /// Return a type provider initialized from the same library elements as the
-  /// [baseProvider].
-  factory NonNullableTypeProvider.from(TypeProvider baseProvider) {
-    return NonNullableTypeProvider(baseProvider.boolType.element.library,
-        baseProvider.streamType.element.library);
-  }
-
-  @override
-  DartType get bottomType => BottomTypeImpl.instance;
-
-  @override
-  InterfaceType _getType(Namespace namespace, String typeName) {
-    InterfaceType type = super._getType(namespace, typeName);
-    if (type == null) {
-      return null;
-    }
-    return (type as TypeImpl).withNullability(NullabilitySuffix.none)
-        as InterfaceType;
-  }
-}
-
 /// Instances of the class `OverrideVerifier` visit all of the declarations in a
 /// compilation unit to verify that if they have an override annotation it is
 /// being used correctly.
@@ -3662,10 +3646,8 @@ class ResolverErrorCode extends ErrorCode {
   /// message associated with the error will be created from the given [message]
   /// template. The correction associated with the error will be created from
   /// the given [correction] template.
-  const ResolverErrorCode(String name, String message,
-      {String correction, bool hasPublishedDocs})
-      : super.temporary(name, message,
-            correction: correction, hasPublishedDocs: hasPublishedDocs);
+  const ResolverErrorCode(String name, String message, {String correction})
+      : super.temporary(name, message, correction: correction);
 
   @override
   ErrorSeverity get errorSeverity => type.severity;
@@ -3794,7 +3776,7 @@ class ResolverVisitor extends ScopedVisitor {
     }
     this.inferenceContext = new InferenceContext._(
         typeProvider, typeSystem, strongModeHints, errorReporter);
-    this.typeAnalyzer = new StaticTypeAnalyzer(this, featureSet);
+    this.typeAnalyzer = new StaticTypeAnalyzer(this);
   }
 
   /// Return the element representing the function containing the current node,
@@ -3903,11 +3885,6 @@ class ResolverVisitor extends ScopedVisitor {
   void overrideExpression(Expression expression, DartType potentialType,
       bool allowPrecisionLoss, bool setExpressionType) {
     // TODO(brianwilkerson) Remove this method.
-  }
-
-  /// Set the enclosing function body when partial AST is resolved.
-  void prepareCurrentFunctionBody(FunctionBody body) {
-    _currentFunctionBody = body;
   }
 
   /// Set information about enclosing declarations.
@@ -6027,8 +6004,7 @@ abstract class ScopedVisitor extends UnifyingAstVisitor<void> {
       super.visitGenericFunctionType(node);
       return;
     }
-    GenericFunctionTypeElement element =
-        (node as GenericFunctionTypeImpl).declaredElement;
+    GenericFunctionTypeElement element = type.element;
     Scope outerScope = nameScope;
     try {
       if (element == null) {
@@ -6919,11 +6895,7 @@ class TypeNameResolver {
       if (node.question != null) {
         _reportInvalidNullableType(node);
       }
-      if (isNonNullableUnit) {
-        nullabilitySuffix = NullabilitySuffix.none;
-      } else {
-        nullabilitySuffix = NullabilitySuffix.star;
-      }
+      nullabilitySuffix = NullabilitySuffix.none;
     } else {
       nullabilitySuffix = _getNullability(node.question != null);
     }
@@ -6996,13 +6968,14 @@ class TypeParameterBoundsResolver {
   Scope libraryScope = null;
   TypeNameResolver typeNameResolver = null;
 
-  TypeParameterBoundsResolver(this.typeSystem, this.library, this.source,
-      this.errorListener, FeatureSet featureSet)
+  TypeParameterBoundsResolver(
+      this.typeSystem, this.library, this.source, this.errorListener,
+      {bool isNonNullableUnit = false})
       : libraryScope = new LibraryScope(library),
         typeNameResolver = new TypeNameResolver(
             typeSystem,
             typeSystem.typeProvider,
-            featureSet.isEnabled(Feature.non_nullable),
+            isNonNullableUnit,
             library,
             source,
             errorListener);
@@ -7429,18 +7402,11 @@ class TypeProviderImpl extends TypeProviderBase {
     _initializeFrom(coreLibrary, asyncLibrary);
   }
 
-  /// Return a type provider initialized from the same library elements as the
-  /// [baseProvider].
-  factory TypeProviderImpl.from(TypeProvider baseProvider) {
-    return TypeProviderImpl(baseProvider.boolType.element.library,
-        baseProvider.streamType.element.library);
-  }
-
   @override
   InterfaceType get boolType => _boolType;
 
   @override
-  DartType get bottomType => BottomTypeImpl.instanceLegacy;
+  DartType get bottomType => BottomTypeImpl.instance;
 
   @override
   InterfaceType get deprecatedType => _deprecatedType;
@@ -7669,26 +7635,19 @@ class TypeResolverVisitor extends ScopedVisitor {
   /// [nameScope] is the scope used to resolve identifiers in the node that will
   /// first be visited.  If `null` or unspecified, a new [LibraryScope] will be
   /// created based on [definingLibrary] and [typeProvider].
-  ///
-  /// Note: in a future release of the analyzer, the [featureSet] parameter will
-  /// be required.
   TypeResolverVisitor(LibraryElement definingLibrary, Source source,
       TypeProvider typeProvider, AnalysisErrorListener errorListener,
       {Scope nameScope,
-      @Deprecated('Use featureSet instead') bool isNonNullableUnit: false,
-      FeatureSet featureSet,
+      this.isNonNullableUnit: false,
       this.mode: TypeResolverMode.everything,
       bool shouldUseWithClauseInferredTypes: true,
       this.shouldSetElementSupertypes: false})
-      : isNonNullableUnit = featureSet?.isEnabled(Feature.non_nullable) ??
-            // ignore: deprecated_member_use_from_same_package
-            isNonNullableUnit,
-        super(definingLibrary, source, typeProvider, errorListener,
+      : super(definingLibrary, source, typeProvider, errorListener,
             nameScope: nameScope) {
     _dynamicType = typeProvider.dynamicType;
     _typeSystem = TypeSystem.create(definingLibrary.context);
     _typeNameResolver = new TypeNameResolver(_typeSystem, typeProvider,
-        this.isNonNullableUnit, definingLibrary, source, errorListener,
+        isNonNullableUnit, definingLibrary, source, errorListener,
         shouldUseWithClauseInferredTypes: shouldUseWithClauseInferredTypes);
   }
 
@@ -7943,14 +7902,7 @@ class TypeResolverVisitor extends ScopedVisitor {
 
   @override
   void visitGenericFunctionType(GenericFunctionType node) {
-    GenericFunctionTypeElementImpl element =
-        (node as GenericFunctionTypeImpl).declaredElement;
-    if (node.type != null) {
-      var nullability =
-          _typeNameResolver._getNullability(node.question != null);
-      (node as GenericFunctionTypeImpl).type =
-          (node.type as TypeImpl).withNullability(nullability);
-    }
+    GenericFunctionTypeElementImpl element = node.type?.element;
     if (element != null) {
       super.visitGenericFunctionType(node);
       element.returnType =

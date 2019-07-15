@@ -19,9 +19,10 @@ class UnionSelector implements BooleanSelector {
       _selector1.evaluate(semantics) || _selector2.evaluate(semantics);
 
   BooleanSelector intersection(BooleanSelector other) =>
-      IntersectionSelector(this, other);
+      new IntersectionSelector(this, other);
 
-  BooleanSelector union(BooleanSelector other) => UnionSelector(this, other);
+  BooleanSelector union(BooleanSelector other) =>
+      new UnionSelector(this, other);
 
   void validate(bool isDefined(String variable)) {
     _selector1.validate(isDefined);

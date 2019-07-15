@@ -12,7 +12,6 @@ class _FailingTest extends core::Object {
 class MyTest extends core::Object {
   synthetic constructor •() → self::MyTest
     ;
-  @self::failingTest
   method foo() → void
     ;
 }
@@ -25,7 +24,7 @@ class MyTest2 extends self::_MyTest2&Object&MyTest {
   synthetic constructor •() → self::MyTest2
     ;
 }
-static const field self::_FailingTest failingTest = const self::_FailingTest::•();
+static const field self::_FailingTest failingTest;
 static method main() → dynamic
   ;
 static method _hasFailingTestAnnotation(mir::MethodMirror method) → core::bool

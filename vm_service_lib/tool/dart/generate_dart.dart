@@ -77,9 +77,7 @@ final String _implCode = r'''
       return _call(method, {'isolateId': isolateId});
     } else {
       args = new Map.from(args);
-      if (isolateId != null) {
-        args['isolateId'] = isolateId;
-      }
+      args['isolateId'] = isolateId;
       return _call(method, args);
     }
   }
@@ -914,7 +912,6 @@ vms.Event assertIsolateEvent(vms.Event event) {
             'ClassHeapStats',
             'CodeRegion',
             'ProfileFunction',
-            'TimelineEvent',
           ].contains(type.name)) {
         type.generateListAssert(gen);
       }
@@ -1028,13 +1025,7 @@ class Method extends Member {
       gen.writeln('};');
       args.where((MethodArg a) => a.optional).forEach((MethodArg arg) {
         String valueRef = arg.name;
-        // Special case for `getAllocationProfile`. We do not want to add these
-        // params if they are false.
-        if (name == 'getAllocationProfile') {
-          gen.writeln("if (${arg.name} != null && ${arg.name}) {");
-        } else {
-          gen.writeln("if (${arg.name} != null) {");
-        }
+        gen.writeln("if (${arg.name} != null) {");
         gen.writeln("m['${arg.name}'] = ${valueRef};");
         gen.writeln("}");
       });
@@ -1330,14 +1321,7 @@ class Type extends Member {
 
     fields.forEach((TypeField field) {
       if (field.type.isSimple || field.type.isEnum) {
-        // Special case `AllocationProfile`.
-        if (name == 'AllocationProfile' && field.type.name == 'int') {
-          gen.write(
-              "${field.generatableName} = json['${field.name}'] is String ? "
-                  "int.parse(json['${field.name}']) : json['${field.name}']");
-        } else {
-          gen.write("${field.generatableName} = json['${field.name}']");
-        }
+        gen.write("${field.generatableName} = json['${field.name}']");
         if (field.defaultValue != null) {
           gen.write(' ?? ${field.defaultValue}');
         }
@@ -1398,25 +1382,11 @@ class Type extends Member {
           }
         } else {
           if (fieldType.isListTypeSimple) {
-            // Special case `ClassHeapStats`. Pre 3.18, responses included keys
-            // `new` and `old`. Post 3.18, these will be null.
-            if (name == 'ClassHeapStats') {
-              gen.writeln("${field.generatableName} = $ref == null ? null : "
-                  "new List<${fieldType.listTypeArg}>.from($ref);");
-            } else {
-              gen.writeln("${field.generatableName} = "
-                  "new List<${fieldType.listTypeArg}>.from($ref);");
-            }
+            gen.writeln("${field.generatableName} = "
+                "new List<${fieldType.listTypeArg}>.from($ref);");
           } else {
-            // Special case `InstanceSet`. Pre 3.20, instances were sent in a
-            // field named 'samples' instead of 'instances'.
-            if (name == 'InstanceSet') {
-              gen.writeln("${field.generatableName} = "
-                  "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref ?? json['samples']));");
-            } else {
-              gen.writeln("${field.generatableName} = "
-                  "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref));");
-            }
+            gen.writeln("${field.generatableName} = "
+                "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref));");
           }
         }
       } else {

@@ -487,14 +487,6 @@ class _IndexContributor extends GeneralizingAstVisitor {
             element.enclosingElement.isSynthetic)) {
       return;
     }
-    // Elements for generic function types are enclosed by the compilation
-    // units, but don't have names. So, we cannot index references to their
-    // named parameters. Ignore them.
-    if (elementKind == ElementKind.PARAMETER &&
-        element is ParameterElement &&
-        element.enclosingElement is GenericFunctionTypeElement) {
-      return;
-    }
     // Add the relation.
     assembler.addElementRelation(element, kind, offset, length, isQualified);
   }
@@ -533,8 +525,9 @@ class _IndexContributor extends GeneralizingAstVisitor {
     }
   }
 
-  void recordUriReference(Element element, StringLiteral uri) {
-    recordRelation(element, IndexRelationKind.IS_REFERENCED_BY, uri, true);
+  void recordUriReference(Element element, UriBasedDirective directive) {
+    recordRelation(
+        element, IndexRelationKind.IS_REFERENCED_BY, directive.uri, true);
   }
 
   @override
@@ -602,7 +595,7 @@ class _IndexContributor extends GeneralizingAstVisitor {
   @override
   visitExportDirective(ExportDirective node) {
     ExportElement element = node.element;
-    recordUriReference(element?.exportedLibrary, node.uri);
+    recordUriReference(element?.exportedLibrary, node);
     super.visitExportDirective(node);
   }
 
@@ -631,7 +624,7 @@ class _IndexContributor extends GeneralizingAstVisitor {
   @override
   visitImportDirective(ImportDirective node) {
     ImportElement element = node.element;
-    recordUriReference(element?.importedLibrary, node.uri);
+    recordUriReference(element?.importedLibrary, node);
     super.visitImportDirective(node);
   }
 
@@ -685,7 +678,7 @@ class _IndexContributor extends GeneralizingAstVisitor {
   visitPartDirective(PartDirective node) {
     CompilationUnitElement element = node.element;
     if (element?.source != null) {
-      recordUriReference(element, node.uri);
+      recordUriReference(element, node);
     }
     super.visitPartDirective(node);
   }

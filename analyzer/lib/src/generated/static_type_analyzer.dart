@@ -4,7 +4,6 @@
 
 import 'dart:collection';
 
-import 'package:analyzer/dart/analysis/features.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/standard_resolution_map.dart';
 import 'package:analyzer/dart/ast/token.dart';
@@ -23,7 +22,6 @@ import 'package:analyzer/src/generated/resolver.dart';
 import 'package:analyzer/src/generated/utilities_dart.dart';
 import 'package:analyzer/src/task/strong/checker.dart'
     show getExpressionType, getReadType;
-import 'package:meta/meta.dart';
 
 /**
  * Instances of the class `StaticTypeAnalyzer` perform two type-related tasks. First, they
@@ -39,11 +37,6 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
    * The resolver driving the resolution and type analysis.
    */
   final ResolverVisitor _resolver;
-
-  /**
-   * The feature set that should be used to resolve types.
-   */
-  final FeatureSet _featureSet;
 
   /**
    * The object providing access to the types defined by the language.
@@ -77,12 +70,11 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
   TypePromotionManager _promoteManager;
 
   /**
-   * Initialize a newly created static type analyzer to analyze types for the
-   * [_resolver] based on the
+   * Initialize a newly created type analyzer.
    *
    * @param resolver the resolver driving this participant
    */
-  StaticTypeAnalyzer(this._resolver, this._featureSet) {
+  StaticTypeAnalyzer(this._resolver) {
     _typeProvider = _resolver.typeProvider;
     _typeSystem = _resolver.typeSystem;
     _dynamicType = _typeProvider.dynamicType;
@@ -91,11 +83,6 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
         _resolver.definingLibrary.context.analysisOptions;
     _strictInference = analysisOptions.strictInference;
   }
-
-  /**
-   * Return `true` if NNBD is enabled for this compilation unit.
-   */
-  bool get _nonNullableEnabled => _featureSet.isEnabled(Feature.non_nullable);
 
   /**
    * Given a constructor name [node] and a type [type], record an inferred type
@@ -233,7 +220,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
    */
   @override
   void visitAdjacentStrings(AdjacentStrings node) {
-    _recordStaticType(node, _nonNullable(_typeProvider.stringType));
+    _recordStaticType(node, _typeProvider.stringType);
   }
 
   /**
@@ -296,26 +283,14 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
       DartType staticType = _getStaticType(rightHandSide);
       _recordStaticType(node, staticType);
     } else if (operator == TokenType.QUESTION_QUESTION_EQ) {
-      if (_nonNullableEnabled) {
-        // The static type of a compound assignment using ??= with NNBD is the
-        // least upper bound of the static types of the LHS and RHS after
-        // promoting the LHS/ to non-null (as we know its value will not be used
-        // if null)
-        _analyzeLeastUpperBoundTypes(
-            node,
-            _typeSystem.promoteToNonNull(
-                _getExpressionType(node.leftHandSide, read: true)),
-            _getExpressionType(node.rightHandSide, read: true));
-      } else {
-        // The static type of a compound assignment using ??= before NNBD is the
-        // least upper bound of the static types of the LHS and RHS.
-        _analyzeLeastUpperBound(node, node.leftHandSide, node.rightHandSide,
-            read: true);
-      }
+      // The static type of a compound assignment using ??= is the least upper
+      // bound of the static types of the LHS and RHS.
+      _analyzeLeastUpperBound(node, node.leftHandSide, node.rightHandSide,
+          read: true);
       return;
     } else if (operator == TokenType.AMPERSAND_AMPERSAND_EQ ||
         operator == TokenType.BAR_BAR_EQ) {
-      _recordStaticType(node, _nonNullable(_typeProvider.boolType));
+      _recordStaticType(node, _typeProvider.boolType);
     } else {
       ExecutableElement staticMethodElement = node.staticElement;
       DartType staticType = _computeStaticReturnType(staticMethodElement);
@@ -323,8 +298,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
           _getStaticType(node.leftHandSide, read: true),
           operator,
           node.rightHandSide.staticType,
-          staticType,
-          _featureSet);
+          staticType);
       _recordStaticType(node, staticType);
     }
   }
@@ -391,23 +365,11 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
   @override
   void visitBinaryExpression(BinaryExpression node) {
     if (node.operator.type == TokenType.QUESTION_QUESTION) {
-      if (_nonNullableEnabled) {
-        // The static type of a compound assignment using ??= with NNBD is the
-        // least upper bound of the static types of the LHS and RHS after
-        // promoting the LHS/ to non-null (as we know its value will not be used
-        // if null)
-        _analyzeLeastUpperBoundTypes(
-            node,
-            _typeSystem.promoteToNonNull(
-                _getExpressionType(node.leftOperand, read: true)),
-            _getExpressionType(node.rightOperand, read: true));
-      } else {
-        // Without NNBD, evaluation of an if-null expression e of the form
-        // e1 ?? e2 is equivalent to the evaluation of the expression
-        // ((x) => x == null ? e2 : x)(e1).  The static type of e is the least
-        // upper bound of the static type of e1 and the static type of e2.
-        _analyzeLeastUpperBound(node, node.leftOperand, node.rightOperand);
-      }
+      // Evaluation of an if-null expression e of the form e1 ?? e2 is
+      // equivalent to the evaluation of the expression
+      // ((x) => x == null ? e2 : x)(e1).  The static type of e is the least
+      // upper bound of the static type of e1 and the static type of e2.
+      _analyzeLeastUpperBound(node, node.leftOperand, node.rightOperand);
       return;
     }
     DartType staticType = node.staticInvokeType?.returnType ?? _dynamicType;
@@ -415,8 +377,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
         node.leftOperand.staticType,
         node.operator.type,
         node.rightOperand.staticType,
-        staticType,
-        _featureSet);
+        staticType);
     _recordStaticType(node, staticType);
   }
 
@@ -426,7 +387,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
    */
   @override
   void visitBooleanLiteral(BooleanLiteral node) {
-    _recordStaticType(node, _nonNullable(_typeProvider.boolType));
+    _recordStaticType(node, _typeProvider.boolType);
   }
 
   /**
@@ -465,7 +426,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
    */
   @override
   void visitDoubleLiteral(DoubleLiteral node) {
-    _recordStaticType(node, _nonNullable(_typeProvider.doubleType));
+    _recordStaticType(node, _typeProvider.doubleType);
   }
 
   @override
@@ -541,8 +502,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
   @override
   void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
     _inferGenericInvocationExpression(node);
-    DartType staticType = _computeInvokeReturnType(node.staticInvokeType,
-        isNullableInvoke: false);
+    DartType staticType = _computeInvokeReturnType(node.staticInvokeType);
     _recordStaticType(node, staticType);
   }
 
@@ -602,13 +562,11 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
     var context = InferenceContext.getContext(
         (node as IntegerLiteralImpl).immediatelyNegated ? node.parent : node);
     if (context == null ||
-        _typeSystem.isAssignableTo(_typeProvider.intType, context,
-            featureSet: _featureSet) ||
-        !_typeSystem.isAssignableTo(_typeProvider.doubleType, context,
-            featureSet: _featureSet)) {
-      _recordStaticType(node, _nonNullable(_typeProvider.intType));
+        _typeSystem.isAssignableTo(_typeProvider.intType, context) ||
+        !_typeSystem.isAssignableTo(_typeProvider.doubleType, context)) {
+      _recordStaticType(node, _typeProvider.intType);
     } else {
-      _recordStaticType(node, _nonNullable(_typeProvider.doubleType));
+      _recordStaticType(node, _typeProvider.doubleType);
     }
   }
 
@@ -620,7 +578,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
    */
   @override
   void visitIsExpression(IsExpression node) {
-    _recordStaticType(node, _nonNullable(_typeProvider.boolType));
+    _recordStaticType(node, _typeProvider.boolType);
   }
 
   /**
@@ -646,9 +604,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
         }
       }
       _recordStaticType(
-          node,
-          _nonNullable(
-              _typeProvider.listType.instantiate(<DartType>[staticType])));
+          node, _typeProvider.listType.instantiate(<DartType>[staticType]));
       return;
     }
 
@@ -663,8 +619,6 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
       // in fact had an error above, because it will still attempt to return
       // a type. Perhaps we should record inference from TypeSystem if
       // everything was successful?
-      // TODO(brianwilkerson) Determine whether we need to make the inferred
-      //  type non-nullable here or whether it will already be non-nullable.
       _resolver.inferenceContext.recordInference(node, inferred);
       _recordStaticType(node, inferred);
       return;
@@ -718,9 +672,8 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
         _inferMethodInvocationInlineJS(node);
 
     if (!inferredStaticType) {
-      DartType staticStaticType = _computeInvokeReturnType(
-          node.staticInvokeType,
-          isNullableInvoke: node.operator?.type == TokenType.QUESTION_PERIOD);
+      DartType staticStaticType =
+          _computeInvokeReturnType(node.staticInvokeType);
       _recordStaticType(node, staticStaticType);
     }
   }
@@ -778,7 +731,9 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
     TypeImpl staticType = _getStaticType(operand, read: true);
 
     if (node.operator.type == TokenType.BANG) {
-      staticType = _typeSystem.promoteToNonNull(staticType);
+      // TODO(paulberry): This does the wrong thing if staticType is a type
+      // parameter type.
+      staticType = staticType.withNullability(NullabilitySuffix.none);
     } else {
       // No need to check for `intVar++`, the result is `int`.
       if (!staticType.isDartCoreInt) {
@@ -803,13 +758,13 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
       if (_isNotTypeLiteral(node)) {
         staticType = staticElement.type;
       } else {
-        staticType = _nonNullable(_typeProvider.typeType);
+        staticType = _typeProvider.typeType;
       }
     } else if (staticElement is FunctionTypeAliasElement) {
       if (_isNotTypeLiteral(node)) {
         staticType = staticElement.type;
       } else {
-        staticType = _nonNullable(_typeProvider.typeType);
+        staticType = _typeProvider.typeType;
       }
     } else if (staticElement is MethodElement) {
       staticType = staticElement.type;
@@ -822,7 +777,6 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
     } else if (staticElement is VariableElement) {
       staticType = staticElement.type;
     }
-
     staticType = _inferGenericInstantiationFromContext(node, staticType);
     if (!_inferObjectAccess(node, staticType, prefixedIdentifier)) {
       _recordStaticType(prefixedIdentifier, staticType);
@@ -839,7 +793,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
   void visitPrefixExpression(PrefixExpression node) {
     TokenType operator = node.operator.type;
     if (operator == TokenType.BANG) {
-      _recordStaticType(node, _nonNullable(_typeProvider.boolType));
+      _recordStaticType(node, _typeProvider.boolType);
     } else {
       // The other cases are equivalent to invoking a method.
       ExecutableElement staticMethodElement = node.staticElement;
@@ -849,7 +803,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
         Expression operand = node.operand;
         var operandReadType = _getStaticType(operand, read: true);
         if (operandReadType.isDartCoreInt) {
-          staticType = _nonNullable(_typeProvider.intType);
+          staticType = _typeProvider.intType;
         } else {
           _checkForInvalidAssignmentIncDec(node, operand, staticType);
         }
@@ -911,13 +865,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
     } else {
       // TODO(brianwilkerson) Report this internal error.
     }
-
-    if (node.operator.type == TokenType.QUESTION_PERIOD &&
-        _nonNullableEnabled) {
-      staticType = _typeSystem.makeNullable(staticType);
-    }
     staticType = _inferGenericInstantiationFromContext(node, staticType);
-
     if (!_inferObjectAccess(node, staticType, propertyName)) {
       _recordStaticType(propertyName, staticType);
       _recordStaticType(node, staticType);
@@ -945,18 +893,14 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
         (node as SetOrMapLiteralImpl).becomeSet();
         var elementType = _getType(typeArguments[0]) ?? _dynamicType;
         _recordStaticType(
-            node,
-            _nonNullable(
-                _typeProvider.setType.instantiate(<DartType>[elementType])));
+            node, _typeProvider.setType.instantiate(<DartType>[elementType]));
         return;
       } else if (typeArguments.length == 2) {
         (node as SetOrMapLiteralImpl).becomeMap();
         var keyType = _getType(typeArguments[0]) ?? _dynamicType;
         var valueType = _getType(typeArguments[1]) ?? _dynamicType;
-        _recordStaticType(
-            node,
-            _nonNullable(_typeProvider.mapType
-                .instantiate(<DartType>[keyType, valueType])));
+        _recordStaticType(node,
+            _typeProvider.mapType.instantiate(<DartType>[keyType, valueType]));
         return;
       }
       // If we get here, then a nonsense number of type arguments were provided,
@@ -972,9 +916,6 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
       assert(literalType.element == _typeProvider.setType.element);
       (node as SetOrMapLiteralImpl).becomeSet();
     }
-    // TODO(brianwilkerson) Decide whether the literalType needs to be made
-    //  non-nullable here or whether that will have happened in
-    //  _inferSetOrMapLiteralType.
     _resolver.inferenceContext.recordInference(node, literalType);
     _recordStaticType(node, literalType);
   }
@@ -1025,13 +966,13 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
       if (_isNotTypeLiteral(node)) {
         staticType = element.type;
       } else {
-        staticType = _nonNullable(_typeProvider.typeType);
+        staticType = _typeProvider.typeType;
       }
     } else if (element is FunctionTypeAliasElement) {
       if (_isNotTypeLiteral(node)) {
         staticType = element.type;
       } else {
-        staticType = _nonNullable(_typeProvider.typeType);
+        staticType = _typeProvider.typeType;
       }
     } else if (element is MethodElement) {
       staticType = element.type;
@@ -1040,7 +981,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
     } else if (element is ExecutableElement) {
       staticType = element.type;
     } else if (element is TypeParameterElement) {
-      staticType = _nonNullable(_typeProvider.typeType);
+      staticType = _typeProvider.typeType;
     } else if (element is VariableElement) {
       VariableElement variable = element;
       staticType = _promoteManager.getStaticType(variable);
@@ -1052,7 +993,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
       }
       staticType = _typeProvider.dynamicType;
     } else if (element is DynamicElementImpl) {
-      staticType = _nonNullable(_typeProvider.typeType);
+      staticType = _typeProvider.typeType;
     } else {
       staticType = _dynamicType;
     }
@@ -1066,7 +1007,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
    */
   @override
   void visitSimpleStringLiteral(SimpleStringLiteral node) {
-    _recordStaticType(node, _nonNullable(_typeProvider.stringType));
+    _recordStaticType(node, _typeProvider.stringType);
   }
 
   /**
@@ -1075,7 +1016,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
    */
   @override
   void visitStringInterpolation(StringInterpolation node) {
-    _recordStaticType(node, _nonNullable(_typeProvider.stringType));
+    _recordStaticType(node, _typeProvider.stringType);
   }
 
   @override
@@ -1091,7 +1032,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
 
   @override
   void visitSymbolLiteral(SymbolLiteral node) {
-    _recordStaticType(node, _nonNullable(_typeProvider.symbolType));
+    _recordStaticType(node, _typeProvider.symbolType);
   }
 
   /**
@@ -1132,21 +1073,10 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
       {bool read: false}) {
     DartType staticType1 = _getExpressionType(expr1, read: read);
     DartType staticType2 = _getExpressionType(expr2, read: read);
-
-    _analyzeLeastUpperBoundTypes(node, staticType1, staticType2);
-  }
-
-  /**
-   * Set the static type of [node] to be the least upper bound of the static
-   * types [staticType1] and [staticType2].
-   */
-  void _analyzeLeastUpperBoundTypes(
-      Expression node, DartType staticType1, DartType staticType2) {
     if (staticType1 == null) {
       // TODO(brianwilkerson) Determine whether this can still happen.
       staticType1 = _dynamicType;
     }
-
     if (staticType2 == null) {
       // TODO(brianwilkerson) Determine whether this can still happen.
       staticType2 = _dynamicType;
@@ -1164,8 +1094,7 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
   void _checkForInvalidAssignmentIncDec(
       AstNode node, Expression operand, DartType type) {
     var operandWriteType = _getStaticType(operand);
-    if (!_typeSystem.isAssignableTo(type, operandWriteType,
-        featureSet: _featureSet)) {
+    if (!_typeSystem.isAssignableTo(type, operandWriteType)) {
       _resolver.errorReporter.reportTypeErrorForNode(
         StaticTypeWarningCode.INVALID_ASSIGNMENT,
         node,
@@ -1232,24 +1161,15 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
    * Compute the return type of the method or function represented by the given
    * type that is being invoked.
    */
-  DartType /*!*/ _computeInvokeReturnType(DartType type,
-      {@required bool isNullableInvoke}) {
-    TypeImpl /*!*/ returnType;
+  DartType _computeInvokeReturnType(DartType type) {
     if (type is InterfaceType) {
       MethodElement callMethod = type.lookUpMethod(
           FunctionElement.CALL_METHOD_NAME, _resolver.definingLibrary);
-      returnType = callMethod?.type?.returnType ?? _dynamicType;
+      return callMethod?.type?.returnType ?? _dynamicType;
     } else if (type is FunctionType) {
-      returnType = type.returnType ?? _dynamicType;
-    } else {
-      returnType = _dynamicType;
+      return type.returnType ?? _dynamicType;
     }
-
-    if (isNullableInvoke && _nonNullableEnabled) {
-      returnType = _typeSystem.makeNullable(returnType);
-    }
-
-    return returnType;
+    return _dynamicType;
   }
 
   /**
@@ -1264,14 +1184,13 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
       InterfaceType genericType = body.isAsynchronous
           ? _typeProvider.streamType
           : _typeProvider.iterableType;
-      return _nonNullable(genericType.instantiate(<DartType>[type]));
+      return genericType.instantiate(<DartType>[type]);
     } else if (body.isAsynchronous) {
       if (type.isDartAsyncFutureOr) {
         type = (type as InterfaceType).typeArguments[0];
       }
-      DartType futureType = _typeProvider.futureType
+      return _typeProvider.futureType
           .instantiate(<DartType>[_typeSystem.flatten(type)]);
-      return _nonNullable(futureType);
     } else {
       return type;
     }
@@ -1291,14 +1210,13 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
       //
       FunctionType propertyType = element.type;
       if (propertyType != null) {
-        return _computeInvokeReturnType(propertyType.returnType,
-            isNullableInvoke: false);
+        return _computeInvokeReturnType(propertyType.returnType);
       }
     } else if (element is ExecutableElement) {
-      return _computeInvokeReturnType(element.type, isNullableInvoke: false);
+      return _computeInvokeReturnType(element.type);
     } else if (element is VariableElement) {
       DartType variableType = _promoteManager.getStaticType(element);
-      return _computeInvokeReturnType(variableType, isNullableInvoke: false);
+      return _computeInvokeReturnType(variableType);
     }
     return _dynamicType;
   }
@@ -1596,7 +1514,6 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
     if (context is FunctionType &&
         type is FunctionType &&
         ts is Dart2TypeSystem) {
-      // TODO(scheglov) Also store type arguments for identifiers.
       return ts.inferFunctionTypeInstantiation(context, type,
           errorReporter: _resolver.errorReporter, errorNode: node);
     }
@@ -1660,31 +1577,12 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
           argTypes.add(argumentList.arguments[i].staticType);
         }
       }
-      var typeArgs = ts.inferGenericFunctionOrType2<FunctionType>(
+      return ts.inferGenericFunctionOrType(
           fnType, params, argTypes, InferenceContext.getContext(node),
           isConst: isConst,
           errorReporter: _resolver.errorReporter,
           errorNode: errorNode);
-      if (node is InvocationExpressionImpl) {
-        node.typeArgumentTypes = typeArgs;
-      }
-      if (typeArgs != null) {
-        return fnType.instantiate(typeArgs);
-      }
-      return fnType;
     }
-
-    // There is currently no other place where we set type arguments
-    // for FunctionExpressionInvocation(s), so set it here, if not inferred.
-    if (node is FunctionExpressionInvocationImpl) {
-      if (typeArguments != null) {
-        var typeArgs = typeArguments.arguments.map((n) => n.type).toList();
-        node.typeArgumentTypes = typeArgs;
-      } else {
-        node.typeArgumentTypes = const <DartType>[];
-      }
-    }
-
     return null;
   }
 
@@ -1962,17 +1860,6 @@ class StaticTypeAnalyzer extends SimpleAstVisitor<void> {
         (parent is MethodInvocation &&
             identical(node, parent.target) &&
             parent.operator.type == TokenType.PERIOD);
-  }
-
-  /**
-   * Return the non-nullable variant of the [type] if NNBD is enabled, otherwise
-   * return the type itself.
-   */
-  DartType _nonNullable(DartType type) {
-    if (_nonNullableEnabled) {
-      return _typeSystem.promoteToNonNull(type);
-    }
-    return type;
   }
 
   /**

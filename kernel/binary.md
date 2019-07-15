@@ -139,7 +139,7 @@ type CanonicalName {
 
 type ComponentFile {
   UInt32 magic = 0x90ABCDEF;
-  UInt32 formatVersion = 26;
+  UInt32 formatVersion = 25;
   List<String> problemsAsJson; // Described in problems.md.
   Library[] libraries;
   UriSource sourceMap;
@@ -730,7 +730,6 @@ type InstanceCreation extends Expression {
   List<DartType> typeArguments;
   List<[FieldReference, Expression]> fieldValues;
   List<AssertStatement> asserts;
-  List<Expression> unusedArguments;
 }
 
 type IsExpression extends Expression {

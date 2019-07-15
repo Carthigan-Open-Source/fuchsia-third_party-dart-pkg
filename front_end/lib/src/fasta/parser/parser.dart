@@ -330,11 +330,6 @@ class Parser {
   /// ;
   /// ```
   Token parseUnit(Token token) {
-    // Skip over error tokens and report them at the end
-    // so that the parser has the chance to adjust the error location.
-    Token errorToken = token;
-    token = skipErrorTokens(errorToken);
-
     listener.beginCompilationUnit(token);
     int count = 0;
     DirectiveContext directiveState = new DirectiveContext();
@@ -363,7 +358,6 @@ class Parser {
       }
     }
     token = token.next;
-    reportAllErrorTokens(errorToken);
     listener.endCompilationUnit(count, token);
     // Clear fields that could lead to memory leak.
     cachedRewriter = null;
@@ -500,8 +494,13 @@ class Parser {
       reportRecoverableError(next, fasta.messageTopLevelOperator);
       // Insert a synthetic identifier
       // and continue parsing as a top level function.
-      rewriter.insertSyntheticIdentifier(
-          next, '#synthetic_function_${next.charOffset}');
+      rewriter.insertToken(
+          next,
+          new SyntheticStringToken(
+              TokenType.IDENTIFIER,
+              '#synthetic_function_${next.charOffset}',
+              next.next.charOffset,
+              0));
       return parseTopLevelMemberImpl(next);
     }
     // Ignore any preceding modifiers and just report the unexpected token
@@ -578,43 +577,30 @@ class Parser {
       // as an identifier such as "abstract<T>() => 0;"
       // or as a prefix such as "abstract.A b() => 0;".
       String nextValue = keyword.next.stringValue;
-      if (identical(nextValue, '(') || identical(nextValue, '.')) {
-        directiveState?.checkDeclaration();
-        return parseTopLevelMemberImpl(start);
-      } else if (identical(nextValue, '<')) {
-        if (identical(value, 'extension')) {
-          // The neame in an extension declaration is optional:
-          // `extension<T> on ...`
-          Token endGroup = keyword.next.endGroup;
-          if (endGroup != null && optional('on', endGroup.next)) {
-            directiveState?.checkDeclaration();
-            return parseExtension(keyword);
-          }
-        }
+      if (identical(nextValue, '(') ||
+          identical(nextValue, '<') ||
+          identical(nextValue, '.')) {
         directiveState?.checkDeclaration();
         return parseTopLevelMemberImpl(start);
       } else {
         parseTopLevelKeywordModifiers(start, keyword);
-        if (identical(value, 'import')) {
+        if (identical(value, 'mixin')) {
+          directiveState?.checkDeclaration();
+          return parseMixin(keyword);
+        } else if (identical(value, 'typedef')) {
+          directiveState?.checkDeclaration();
+          return parseTypedef(keyword);
+        } else if (identical(value, 'library')) {
+          directiveState?.checkLibrary(this, keyword);
+          return parseLibraryName(keyword);
+        } else if (identical(value, 'import')) {
           directiveState?.checkImport(this, keyword);
           return parseImport(keyword);
         } else if (identical(value, 'export')) {
           directiveState?.checkExport(this, keyword);
           return parseExport(keyword);
-        } else if (identical(value, 'typedef')) {
-          directiveState?.checkDeclaration();
-          return parseTypedef(keyword);
-        } else if (identical(value, 'mixin')) {
-          directiveState?.checkDeclaration();
-          return parseMixin(keyword);
-        } else if (identical(value, 'extension')) {
-          directiveState?.checkDeclaration();
-          return parseExtension(keyword);
         } else if (identical(value, 'part')) {
           return parsePartOrPartOf(keyword, directiveState);
-        } else if (identical(value, 'library')) {
-          directiveState?.checkLibrary(this, keyword);
-          return parseLibraryName(keyword);
         }
       }
     }
@@ -1117,7 +1103,9 @@ class Parser {
       // Recovery: Report an error and insert synthetic `with` clause.
       reportRecoverableError(
           withKeyword, fasta.templateExpectedButGot.withArguments('with'));
-      withKeyword = rewriter.insertSyntheticKeyword(token, Keyword.WITH);
+      withKeyword =
+          new SyntheticKeywordToken(Keyword.WITH, withKeyword.charOffset);
+      rewriter.insertToken(token, withKeyword);
       if (!isValidTypeReference(withKeyword.next)) {
         rewriter.insertSyntheticIdentifier(withKeyword);
       }
@@ -1455,12 +1443,7 @@ class Parser {
       token = typeInfo.parseType(beforeType, this);
       endInlineFunctionType = parseFormalParametersRequiredOpt(
           endInlineFunctionType, MemberKind.FunctionTypedParameter);
-      Token question;
-      if (optional('?', endInlineFunctionType.next)) {
-        question = endInlineFunctionType = endInlineFunctionType.next;
-      }
-      listener.endFunctionTypedFormalParameter(
-          beforeInlineFunctionType, question);
+      listener.endFunctionTypedFormalParameter(beforeInlineFunctionType);
 
       // Generalized function types don't allow inline function types.
       // The following isn't allowed:
@@ -1669,7 +1652,7 @@ class Parser {
 
   Token skipBlock(Token token) {
     // The scanner ensures that `{` always has a closing `}`.
-    return ensureBlock(token, null, null).endGroup;
+    return ensureBlock(token, null).endGroup;
   }
 
   /// ```
@@ -1728,8 +1711,7 @@ class Parser {
         }
       }
     } else {
-      // TODO(danrubel): merge this error message with missing class/mixin body
-      leftBrace = ensureBlock(token, fasta.templateExpectedEnumBody, null);
+      leftBrace = ensureBlock(token, fasta.templateExpectedEnumBody);
       token = leftBrace.endGroup;
     }
     assert(optional('}', token));
@@ -1743,7 +1725,7 @@ class Parser {
     Token begin = abstractToken ?? classKeyword;
     listener.beginClassOrNamedMixinApplication(begin);
     Token name = ensureIdentifier(
-        classKeyword, IdentifierContext.classOrMixinOrExtensionDeclaration);
+        classKeyword, IdentifierContext.classOrMixinDeclaration);
     Token token = computeTypeParamOrArg(name, true).parseVariables(name, this);
     if (optional('=', token.next)) {
       listener.beginNamedMixinApplication(begin, abstractToken, name);
@@ -1788,7 +1770,7 @@ class Parser {
     if (!optional('{', token.next)) {
       // Recovery
       token = parseClassHeaderRecovery(start, begin, classKeyword);
-      ensureBlock(token, null, 'class declaration');
+      ensureBlock(token, fasta.templateExpectedClassOrMixinBody);
     }
     token = parseClassOrMixinBody(token);
     listener.endClassDeclaration(begin, token);
@@ -1946,7 +1928,7 @@ class Parser {
     assert(optional('mixin', mixinKeyword));
     listener.beginClassOrNamedMixinApplication(mixinKeyword);
     Token name = ensureIdentifier(
-        mixinKeyword, IdentifierContext.classOrMixinOrExtensionDeclaration);
+        mixinKeyword, IdentifierContext.classOrMixinDeclaration);
     Token headerStart =
         computeTypeParamOrArg(name, true).parseVariables(name, this);
     listener.beginMixinDeclaration(mixinKeyword, name);
@@ -1954,7 +1936,7 @@ class Parser {
     if (!optional('{', token.next)) {
       // Recovery
       token = parseMixinHeaderRecovery(token, mixinKeyword, headerStart);
-      ensureBlock(token, null, 'mixin declaration');
+      ensureBlock(token, fasta.templateExpectedClassOrMixinBody);
     }
     token = parseClassOrMixinBody(token);
     listener.endMixinDeclaration(mixinKeyword, token);
@@ -2067,75 +2049,23 @@ class Parser {
     return token;
   }
 
-  /// ```
-  /// 'extension' <identifier>? <typeParameters>? 'on' <type> '?'?
-  //   `{'
-  //     <memberDeclaration>*
-  //   `}'
-  /// ```
-  Token parseExtension(Token extensionKeyword) {
-    assert(optional('extension', extensionKeyword));
-    Token token = extensionKeyword;
-    Token name = token.next;
-    if (name.isIdentifier && !optional('on', name)) {
-      token = name;
-    } else {
-      name = null;
-    }
-    token = computeTypeParamOrArg(token, true).parseVariables(token, this);
-    listener.beginExtensionDeclaration(extensionKeyword, name);
-    Token onKeyword = token.next;
-    if (!optional('on', onKeyword)) {
-      // Recovery
-      if (optional('extends', onKeyword) ||
-          optional('implements', onKeyword) ||
-          optional('with', onKeyword)) {
-        reportRecoverableError(
-            onKeyword, fasta.templateExpectedInstead.withArguments('on'));
-      } else {
-        reportRecoverableError(
-            token, fasta.templateExpectedAfterButGot.withArguments('on'));
-        onKeyword = rewriter.insertSyntheticKeyword(token, Keyword.ON);
-      }
-    }
-    TypeInfo typeInfo = computeType(onKeyword, true);
-    token = typeInfo.ensureTypeNotVoid(onKeyword, this);
-    if (!optional('{', token.next)) {
-      // Recovery
-      Token next = token.next;
-      while (!next.isEof) {
-        if (optional(',', next) ||
-            optional('extends', next) ||
-            optional('implements', next) ||
-            optional('on', next) ||
-            optional('with', next)) {
-          // Report an error and skip `,` or specific keyword
-          // optionally followed by an identifier
-          reportRecoverableErrorWithToken(next, fasta.templateUnexpectedToken);
-          token = next;
-          next = token.next;
-          if (next.isIdentifier) {
-            token = next;
-            next = token.next;
-          }
-        } else {
-          break;
-        }
-      }
-      ensureBlock(token, null, 'extension declaration');
-    }
-    // TODO(danrubel): Do not allow fields or constructors
-    token = parseClassOrMixinBody(token);
-    listener.endExtensionDeclaration(onKeyword, token);
-    return token;
-  }
-
   Token parseStringPart(Token token) {
     Token next = token.next;
     if (next.kind != STRING_TOKEN) {
-      reportRecoverableErrorWithToken(next, fasta.templateExpectedString);
-      next = rewriter.insertToken(token,
-          new SyntheticStringToken(TokenType.STRING, '', next.charOffset));
+      bool errorReported = false;
+      while (next is ErrorToken) {
+        errorReported = true;
+        reportErrorToken(next);
+        token = next;
+        next = token.next;
+      }
+      if (next.kind != STRING_TOKEN) {
+        if (!errorReported) {
+          reportRecoverableErrorWithToken(next, fasta.templateExpectedString);
+        }
+        next = rewriter.insertToken(token,
+            new SyntheticStringToken(TokenType.STRING, '', next.charOffset));
+      }
     }
     listener.handleStringPart(next);
     return next;
@@ -2287,8 +2217,13 @@ class Parser {
               token = next;
               next = token.next;
               if (optional('(', next.next)) {
-                rewriter.insertSyntheticIdentifier(
-                    next, '#synthetic_identifier_${next.charOffset}');
+                rewriter.insertToken(
+                    next,
+                    new SyntheticStringToken(
+                        TokenType.IDENTIFIER,
+                        '#synthetic_identifier_${next.charOffset}',
+                        next.charOffset,
+                        0));
               }
             }
           }
@@ -2392,27 +2327,7 @@ class Parser {
           name, name, lateToken, varFinalOrConst, isTopLevel);
       ++fieldCount;
     }
-    Token semicolon = token.next;
-    if (optional(';', semicolon)) {
-      token = semicolon;
-    } else {
-      // Recovery
-      if (isTopLevel &&
-          beforeType.next.isIdentifier &&
-          beforeType.next.lexeme == 'extension') {
-        // Looks like an extension method
-        // TODO(danrubel): Remove when extension methods are enabled by default
-        // because then 'extension' will be interpreted as a built-in
-        // and this code will never be executed
-        reportRecoverableError(
-            beforeType.next,
-            fasta.templateExperimentNotEnabled
-                .withArguments('extension-methods'));
-        token = rewriter.insertSyntheticToken(token, TokenType.SEMICOLON);
-      } else {
-        token = ensureSemicolon(token);
-      }
-    }
+    token = ensureSemicolon(token);
     if (isTopLevel) {
       listener.endTopLevelFields(staticToken, covariantToken, lateToken,
           varFinalOrConst, fieldCount, beforeStart.next, token);
@@ -2575,7 +2490,8 @@ class Parser {
         // expecting one of `,` or `;` or `{`
         reportRecoverableError(
             token, fasta.templateExpectedAfterButGot.withArguments(','));
-        next = rewriter.insertSyntheticToken(token, TokenType.COMMA);
+        next = rewriter.insertToken(
+            token, new SyntheticToken(TokenType.COMMA, token.next.charOffset));
       }
     }
     mayParseFunctionExpressions = old;
@@ -2637,7 +2553,8 @@ class Parser {
         // `this.<fieldname>=` is expected.
         reportRecoverableError(
             next, fasta.templateExpectedButGot.withArguments('.'));
-        rewriter.insertSyntheticToken(token, TokenType.PERIOD);
+        rewriter.insertToken(
+            token, new SyntheticToken(TokenType.PERIOD, next.offset));
         token = rewriter.insertSyntheticIdentifier(token.next);
         next = token.next;
       }
@@ -2651,7 +2568,8 @@ class Parser {
       // then fall through to insert the LHS and `=` of the assignment,
       // otherwise insert an `=` and synthetic identifier.
       if (!next2.isOperator && !optional('.', next2)) {
-        token = rewriter.insertSyntheticToken(next, TokenType.EQ);
+        token = rewriter.insertToken(
+            next, new SyntheticToken(TokenType.EQ, next2.offset));
         token = insertSyntheticIdentifier(token, IdentifierContext.expression,
             message: fasta.messageMissingAssignmentInInitializer,
             messageOnToken: next);
@@ -2662,7 +2580,8 @@ class Parser {
       token = insertSyntheticIdentifier(
           token, IdentifierContext.fieldInitializer,
           message: fasta.messageExpectedAnInitializer, messageOnToken: token);
-      token = rewriter.insertSyntheticToken(token, TokenType.EQ);
+      token = rewriter.insertToken(
+          token, new SyntheticToken(TokenType.EQ, token.offset));
       token = rewriter.insertSyntheticIdentifier(token);
       return parseInitializerExpressionRest(beforeExpression);
     }
@@ -2675,7 +2594,7 @@ class Parser {
     token = insertSyntheticIdentifier(
         beforeExpression, IdentifierContext.fieldInitializer,
         message: fasta.messageMissingAssignmentInInitializer);
-    rewriter.insertSyntheticToken(token, TokenType.EQ);
+    rewriter.insertToken(token, new SyntheticToken(TokenType.EQ, token.offset));
     return parseInitializerExpressionRest(beforeExpression);
   }
 
@@ -2733,28 +2652,17 @@ class Parser {
   }
 
   /// If the next token is an opening curly brace, return it. Otherwise, use the
-  /// given [template] or [blockKind] to report an error, insert an opening and
-  /// a closing curly brace, and return the newly inserted opening curly brace.
-  /// If  [template] and [blockKind] are `null`, then use
-  /// a default error message instead.
-  Token ensureBlock(Token token,
-      Template<Message Function(Token token)> template, String blockKind) {
+  /// given [template] to report an error, insert an opening and a closing curly
+  /// brace, and return the newly inserted opening curly brace. If the
+  /// [template] is `null`, use a default error message instead.
+  Token ensureBlock(
+      Token token, Template<Message Function(Token token)> template) {
     Token next = token.next;
     if (optional('{', next)) return next;
-    if (template == null) {
-      if (blockKind == null) {
-        // TODO(danrubel): rename ExpectedButGot to ExpectedBefore
-        reportRecoverableError(
-            next, fasta.templateExpectedButGot.withArguments('{'));
-      } else {
-        // TODO(danrubel): rename ExpectedClassOrMixinBody
-        //  to ExpectedDeclarationOrClauseBody
-        reportRecoverableError(token,
-            fasta.templateExpectedClassOrMixinBody.withArguments(blockKind));
-      }
-    } else {
-      reportRecoverableError(next, template.withArguments(next));
-    }
+    Message message = template == null
+        ? fasta.templateExpectedButGot.withArguments('{')
+        : template.withArguments(next);
+    reportRecoverableError(next, message);
     return insertBlock(token);
   }
 
@@ -2831,7 +2739,9 @@ class Parser {
     // for users to understand and fix the error.
     reportRecoverableError(findPreviousNonZeroLengthToken(token),
         fasta.templateExpectedAfterButGot.withArguments(';'));
-    return rewriter.insertSyntheticToken(token, TokenType.SEMICOLON);
+
+    return rewriter.insertToken(
+        token, new SyntheticToken(TokenType.SEMICOLON, next.charOffset));
   }
 
   /// Report an error at the token after [token] that has the given [message].
@@ -2885,7 +2795,7 @@ class Parser {
 
   Token skipClassOrMixinBody(Token token) {
     // The scanner ensures that `{` always has a closing `}`.
-    return ensureBlock(token, null, null);
+    return ensureBlock(token, fasta.templateExpectedClassOrMixinBody);
   }
 
   /// ```
@@ -3599,7 +3509,7 @@ class Parser {
         begin = next = token.next;
         // Fall through to parse the block.
       } else {
-        token = ensureBlock(token, fasta.templateExpectedFunctionBody, null);
+        token = ensureBlock(token, fasta.templateExpectedFunctionBody);
         listener.handleInvalidFunctionBody(token);
         return token.endGroup;
       }
@@ -3721,8 +3631,7 @@ class Parser {
     }
     final value = token.next.stringValue;
     if (identical(value, '{')) {
-      // The scanner ensures that `{` always has a closing `}`.
-      return parseBlock(token, null);
+      return parseBlock(token);
     } else if (identical(value, 'return')) {
       return parseReturnStatement(token);
     } else if (identical(value, 'var') || identical(value, 'final')) {
@@ -3971,7 +3880,7 @@ class Parser {
     }
     Token next = token.next;
     TokenType type = next.type;
-    int tokenLevel = _computePrecedence(next);
+    int tokenLevel = _computePrecedence(type);
     for (int level = tokenLevel; level >= precedence; --level) {
       int lastBinaryExpressionLevel = -1;
       while (identical(tokenLevel, level)) {
@@ -4009,9 +3918,8 @@ class Parser {
             token = parsePrimary(
                 token.next, IdentifierContext.expressionContinuation);
             listener.endBinaryExpression(operator);
-          } else if (identical(type, TokenType.OPEN_PAREN) ||
-              identical(type, TokenType.OPEN_SQUARE_BRACKET) ||
-              identical(type, TokenType.QUESTION_PERIOD_OPEN_SQUARE_BRACKET)) {
+          } else if ((identical(type, TokenType.OPEN_PAREN)) ||
+              (identical(type, TokenType.OPEN_SQUARE_BRACKET))) {
             token = parseArgumentOrIndexStar(token, typeArg);
           } else if (identical(type, TokenType.INDEX)) {
             BeginToken replacement = link(
@@ -4021,14 +3929,10 @@ class Parser {
             rewriter.replaceTokenFollowing(token, replacement);
             replacement.endToken = replacement.next;
             token = parseArgumentOrIndexStar(token, noTypeParamOrArg);
-          } else if (identical(type, TokenType.BANG)) {
-            listener.handleNonNullAssertExpression(token.next);
-            token = next;
           } else {
             // Recovery
             reportRecoverableErrorWithToken(
                 token.next, fasta.templateUnexpectedToken);
-            token = next;
           }
         } else if (identical(type, TokenType.IS)) {
           token = parseIsOperatorRest(token);
@@ -4057,23 +3961,20 @@ class Parser {
         }
         next = token.next;
         type = next.type;
-        tokenLevel = _computePrecedence(next);
+        tokenLevel = _computePrecedence(type);
       }
     }
     return token;
   }
 
-  int _computePrecedence(Token token) {
-    TokenType type = token.type;
+  int _computePrecedence(TokenType type) {
     if (identical(type, TokenType.BANG)) {
       // The '!' has prefix precedence but here it's being used as a
       // postfix operator to assert the expression has a non-null value.
-      if (identical(token.next.type, TokenType.PERIOD)) {
-        return SELECTOR_PRECEDENCE;
-      }
       return POSTFIX_PRECEDENCE;
+    } else {
+      return type.precedence;
     }
-    return type.precedence;
   }
 
   Token parseCascadeExpression(Token token) {
@@ -4181,7 +4082,7 @@ class Parser {
     Token next = token.next;
     Token beginToken = next;
     while (true) {
-      if (optional('[', next) || optional('?.[', next)) {
+      if (optional('[', next)) {
         assert(typeArg == noTypeParamOrArg);
         Token openSquareBracket = next;
         bool old = mayParseFunctionExpressions;
@@ -4292,7 +4193,20 @@ class Parser {
     //
     // Recovery code.
     //
-    return parseSend(token, context);
+    if (token.next is ErrorToken) {
+      token = token.next;
+      Token previous;
+      do {
+        // Report the error in the error token, skip the error token, and try
+        // again.
+        previous = token;
+        reportErrorToken(token);
+        token = token.next;
+      } while (token is ErrorToken);
+      return parsePrimary(previous, context);
+    } else {
+      return parseSend(token, context);
+    }
   }
 
   Token parseParenthesizedExpressionOrFunctionLiteral(Token token) {
@@ -4603,6 +4517,7 @@ class Parser {
     token = typeParamOrArg.parseArguments(start, this);
     if (optional('{', next)) {
       if (typeParamOrArg.typeArgumentCount > 2) {
+        // TODO(danrubel): remove code in listeners which report this error
         listener.handleRecoverableError(
             fasta.messageSetOrMapLiteralTooManyTypeArguments,
             start.next,
@@ -4614,7 +4529,8 @@ class Parser {
       // TODO(danrubel): Improve this error message.
       reportRecoverableError(
           next, fasta.templateExpectedButGot.withArguments('['));
-      rewriter.insertSyntheticToken(token, TokenType.INDEX);
+      rewriter.insertToken(
+          token, new SyntheticToken(TokenType.INDEX, next.charOffset));
     }
     return parseLiteralListSuffix(token, constKeyword);
   }
@@ -5442,27 +5358,34 @@ class Parser {
       // Recovery
       reportRecoverableError(
           leftParenthesis, fasta.templateExpectedButGot.withArguments('('));
+      int offset = leftParenthesis.offset;
 
-      BeginToken openParen = rewriter.insertToken(
-          forToken,
-          new SyntheticBeginToken(
-              TokenType.OPEN_PAREN, leftParenthesis.offset));
+      BeginToken openParen = forToken
+          .setNext(new SyntheticBeginToken(TokenType.OPEN_PAREN, offset));
 
-      Token token;
+      Token loopPart;
       if (awaitToken != null) {
-        token = rewriter.insertSyntheticIdentifier(openParen);
-        token = rewriter.insertSyntheticKeyword(token, Keyword.IN);
-        token = rewriter.insertSyntheticIdentifier(token);
+        loopPart = openParen.setNext(
+            new SyntheticStringToken(TokenType.IDENTIFIER, '', offset));
+        loopPart =
+            loopPart.setNext(new SyntheticKeywordToken(Keyword.IN, offset));
+        loopPart = loopPart.setNext(
+            new SyntheticStringToken(TokenType.IDENTIFIER, '', offset));
       } else {
-        token = rewriter.insertSyntheticToken(openParen, TokenType.SEMICOLON);
-        token = rewriter.insertSyntheticToken(token, TokenType.SEMICOLON);
+        loopPart =
+            openParen.setNext(new SyntheticToken(TokenType.SEMICOLON, offset));
+        loopPart =
+            loopPart.setNext(new SyntheticToken(TokenType.SEMICOLON, offset));
       }
 
-      openParen.endGroup = token = rewriter.insertToken(token,
-          new SyntheticToken(TokenType.CLOSE_PAREN, leftParenthesis.offset));
-
-      token = rewriter.insertSyntheticIdentifier(token);
-      rewriter.insertSyntheticToken(token, TokenType.SEMICOLON);
+      Token closeParen =
+          loopPart.setNext(new SyntheticToken(TokenType.CLOSE_PAREN, offset));
+      openParen.endGroup = closeParen;
+      Token identifier = closeParen
+          .setNext(new SyntheticStringToken(TokenType.IDENTIFIER, '', offset));
+      Token semicolon =
+          identifier.setNext(new SyntheticToken(TokenType.SEMICOLON, offset));
+      semicolon.setNext(leftParenthesis);
 
       leftParenthesis = openParen;
     }
@@ -5471,7 +5394,7 @@ class Parser {
     // parses the metadata, modifiers, and type of a local variable
     // declaration if it exists. This enables capturing [beforeIdentifier]
     // for later error reporting.
-    return parseExpressionStatementOrDeclaration(leftParenthesis, true);
+    return parseExpressionStatementOrDeclaration(forToken.next, true);
   }
 
   /// Parse the remainder of the local variable declaration
@@ -5657,7 +5580,8 @@ class Parser {
     if (!optional('while', whileToken)) {
       reportRecoverableError(
           whileToken, fasta.templateExpectedButGot.withArguments('while'));
-      whileToken = rewriter.insertSyntheticKeyword(token, Keyword.WHILE);
+      whileToken = rewriter.insertToken(token,
+          new SyntheticKeywordToken(Keyword.WHILE, whileToken.charOffset));
     }
     token = ensureParenthesizedCondition(whileToken);
     token = ensureSemicolon(token);
@@ -5670,8 +5594,8 @@ class Parser {
   ///   '{' statement* '}'
   /// ;
   /// ```
-  Token parseBlock(Token token, String blockKind) {
-    Token begin = token = ensureBlock(token, null, blockKind);
+  Token parseBlock(Token token) {
+    Token begin = token = ensureBlock(token, null);
     listener.beginBlock(begin);
     int statementCount = 0;
     Token startToken = token.next;
@@ -5700,8 +5624,7 @@ class Parser {
     // because an error has already been reported by the caller.
     Listener originalListener = listener;
     listener = new ForwardingListener(listener)..forwardErrors = false;
-    // The scanner ensures that `{` always has a closing `}`.
-    token = parseBlock(token, null);
+    token = parseBlock(token);
     listener = originalListener;
     listener.handleInvalidTopLevelBlock(begin);
     return token;
@@ -5816,7 +5739,7 @@ class Parser {
     Token tryKeyword = token.next;
     assert(optional('try', tryKeyword));
     listener.beginTryStatement(tryKeyword);
-    Token lastConsumed = parseBlock(tryKeyword, 'try statement');
+    Token lastConsumed = parseBlock(tryKeyword);
     token = lastConsumed.next;
     int catchCount = 0;
 
@@ -5884,8 +5807,8 @@ class Parser {
               rewriter.moveSynthetic(exceptionName, openParens.endGroup);
               comma = null;
             } else {
-              comma =
-                  rewriter.insertSyntheticToken(exceptionName, TokenType.COMMA);
+              comma = rewriter.insertToken(exceptionName,
+                  new SyntheticToken(TokenType.COMMA, comma.charOffset));
             }
           }
           if (comma != null) {
@@ -5911,7 +5834,7 @@ class Parser {
         token = lastConsumed.next;
       }
       listener.endCatchClause(token);
-      lastConsumed = parseBlock(lastConsumed, 'catch clause');
+      lastConsumed = parseBlock(lastConsumed);
       token = lastConsumed.next;
       ++catchCount;
       listener.handleCatchBlock(onKeyword, catchKeyword, comma);
@@ -5921,7 +5844,7 @@ class Parser {
     Token finallyKeyword = null;
     if (optional('finally', token)) {
       finallyKeyword = token;
-      lastConsumed = parseBlock(token, 'finally clause');
+      lastConsumed = parseBlock(token);
       token = lastConsumed.next;
       listener.handleFinallyBlock(finallyKeyword);
     } else {
@@ -5959,7 +5882,7 @@ class Parser {
   /// ;
   /// ```
   Token parseSwitchBlock(Token token) {
-    Token beginSwitch = token = ensureBlock(token, null, 'switch statement');
+    Token beginSwitch = token = ensureBlock(token, null);
     listener.beginSwitchBlock(beginSwitch);
     int caseCount = 0;
     Token defaultKeyword = null;
@@ -6239,7 +6162,8 @@ class Parser {
       next = next.next;
     } else {
       reportRecoverableError(next, fasta.messageMissingOperatorKeyword);
-      rewriter.insertSyntheticKeyword(beforeName, Keyword.OPERATOR);
+      rewriter.insertToken(
+          beforeName, new SyntheticToken(Keyword.OPERATOR, next.offset));
     }
 
     assert((next.isOperator && next.endGroup == null) ||
@@ -6335,7 +6259,9 @@ class Parser {
   Token recoverFromStackOverflow(Token token) {
     Token next = token.next;
     reportRecoverableError(next, fasta.messageStackOverflow);
-    next = rewriter.insertSyntheticToken(token, TokenType.SEMICOLON);
+
+    next = new SyntheticToken(TokenType.SEMICOLON, token.offset);
+    rewriter.insertToken(token, next);
     listener.handleEmptyStatement(next);
 
     while (notEofOrValue('}', next)) {
@@ -6348,30 +6274,27 @@ class Parser {
   void reportRecoverableError(Token token, Message message) {
     // Find a non-synthetic token on which to report the error.
     token = findNonZeroLengthToken(token);
-    listener.handleRecoverableError(message, token, token);
+    if (token is ErrorToken) {
+      reportErrorToken(token);
+    } else {
+      listener.handleRecoverableError(message, token, token);
+    }
   }
 
   void reportRecoverableErrorWithToken(
       Token token, Template<_MessageWithArgument<Token>> template) {
     // Find a non-synthetic token on which to report the error.
     token = findNonZeroLengthToken(token);
-    listener.handleRecoverableError(
-        template.withArguments(token), token, token);
+    if (token is ErrorToken) {
+      reportErrorToken(token);
+    } else {
+      listener.handleRecoverableError(
+          template.withArguments(token), token, token);
+    }
   }
 
-  Token reportAllErrorTokens(Token token) {
-    while (token is ErrorToken) {
-      listener.handleErrorToken(token);
-      token = token.next;
-    }
-    return token;
-  }
-
-  Token skipErrorTokens(Token token) {
-    while (token is ErrorToken) {
-      token = token.next;
-    }
-    return token;
+  void reportErrorToken(ErrorToken token) {
+    listener.handleErrorToken(token);
   }
 
   Token parseInvalidTopLevelDeclaration(Token token) {

@@ -13,11 +13,9 @@ import 'package:analyzer/error/listener.dart';
 import 'package:analyzer/file_system/file_system.dart';
 import 'package:analyzer/src/dart/analysis/byte_store.dart';
 import 'package:analyzer/src/dart/analysis/defined_names.dart';
-import 'package:analyzer/src/dart/analysis/driver.dart';
 import 'package:analyzer/src/dart/analysis/library_graph.dart';
 import 'package:analyzer/src/dart/analysis/performance_logger.dart';
 import 'package:analyzer/src/dart/analysis/referenced_names.dart';
-import 'package:analyzer/src/dart/analysis/unlinked_api_signature.dart';
 import 'package:analyzer/src/dart/analysis/top_level_declaration.dart';
 import 'package:analyzer/src/dart/scanner/reader.dart';
 import 'package:analyzer/src/dart/scanner/scanner.dart';
@@ -32,15 +30,10 @@ import 'package:analyzer/src/summary/idl.dart';
 import 'package:analyzer/src/summary/name_filter.dart';
 import 'package:analyzer/src/summary/package_bundle_reader.dart';
 import 'package:analyzer/src/summary/summarize_ast.dart';
-import 'package:analyzer/src/summary2/informative_data.dart';
 import 'package:convert/convert.dart';
 import 'package:crypto/crypto.dart';
 import 'package:front_end/src/fasta/scanner/token.dart';
 import 'package:meta/meta.dart';
-
-var counterFileStateRefresh = 0;
-var counterUnlinkedLinkedBytes = 0;
-var timerFileStateRefresh = Stopwatch();
 
 /**
  * [FileContentOverlay] is used to temporary override content of files.
@@ -125,9 +118,8 @@ class FileState {
   String _unlinkedKey;
   AnalysisDriverUnlinkedUnit _driverUnlinkedUnit;
   UnlinkedUnit _unlinked;
-  List<int> _apiSignature;
-
   UnlinkedUnit2 _unlinked2;
+  List<int> _apiSignature;
 
   List<FileState> _importedFiles;
   List<FileState> _exportedFiles;
@@ -221,9 +213,6 @@ class FileState {
    * keys to the map are names of declarations.
    */
   Map<String, TopLevelDeclaration> get exportedTopLevelDeclarations {
-    if (AnalysisDriver.useSummary2) {
-      return <String, TopLevelDeclaration>{};
-    }
     _exportDeclarationsNextId = 1;
     return _computeExportedDeclarations().declarations;
   }
@@ -257,7 +246,7 @@ class FileState {
       return !_fsState.externalSummaries.linkedMap.containsKey(uriStr);
     }
     if (_unlinked2 != null) {
-      return !_unlinked2.hasLibraryDirective && _unlinked2.hasPartOfDirective;
+      return _unlinked2.isPartOf;
     }
     return _unlinked.libraryNameOffset == 0 && _unlinked.isPartOf;
   }
@@ -330,10 +319,6 @@ class FileState {
    * map are names of declarations.
    */
   Map<String, TopLevelDeclaration> get topLevelDeclarations {
-    if (AnalysisDriver.useSummary2) {
-      return <String, TopLevelDeclaration>{};
-    }
-
     if (_topLevelDeclarations == null) {
       _topLevelDeclarations = <String, TopLevelDeclaration>{};
 
@@ -421,11 +406,6 @@ class FileState {
   UnlinkedUnit get unlinked => _unlinked;
 
   /**
-   * The [UnlinkedUnit2] of the file.
-   */
-  UnlinkedUnit2 get unlinked2 => _unlinked2;
-
-  /**
    * Return the [uri] string.
    */
   String get uriStr => uri.toString();
@@ -474,15 +454,8 @@ class FileState {
    * Return `true` if the API signature changed since the last refresh.
    */
   bool refresh({bool allowCached: false}) {
-    counterFileStateRefresh++;
-
-    if (AnalysisDriver.useSummary2) {
-      return _refresh2(allowCached: allowCached);
-    }
-
-    var timerWasRunning = timerFileStateRefresh.isRunning;
-    if (!timerWasRunning) {
-      timerFileStateRefresh.start();
+    if (_fsState.useSummary2) {
+      return _refresh2();
     }
 
     _invalidateCurrentUnresolvedData();
@@ -521,7 +494,6 @@ class FileState {
                   referencedNames: referencedNames,
                   subtypedNames: subtypedNames)
               .toBuffer();
-          counterUnlinkedLinkedBytes += bytes.length;
           _fsState._byteStore.put(_unlinkedKey, bytes);
         });
       }
@@ -608,10 +580,6 @@ class FileState {
         _fsState._subtypedNameToFiles[name] = files;
       }
       files.add(this);
-    }
-
-    if (!timerWasRunning) {
-      timerFileStateRefresh.stop();
     }
 
     // Return whether the API signature changed.
@@ -736,20 +704,22 @@ class FileState {
       return _createEmptyCompilationUnit(featureSet);
     }
 
+    // TODO(paulberry): adjust featureSet as appropriate if there is a "@dart"
+    // comment and/or an SDK constraint that restricts what features should be
+    // available.  Ideally we would like the parser to make this adjustment (at
+    // least in the case of "@dart") because it's the component that recognizes
+    // "@dart" comments.
     CharSequenceReader reader = new CharSequenceReader(content);
     Scanner scanner = new Scanner(source, reader, errorListener)
       ..configureFeatures(featureSet);
     Token token = PerformanceStatistics.scan.makeCurrentWhile(() {
-      return scanner.tokenize(reportScannerErrors: false);
+      return scanner.tokenize();
     });
     LineInfo lineInfo = new LineInfo(scanner.lineStarts);
 
     bool useFasta = analysisOptions.useFastaParser;
-    // Pass the feature set from the scanner to the parser
-    // because the scanner may have detected a language version comment
-    // and downgraded the feature set it holds.
     Parser parser = new Parser(source, errorListener,
-        featureSet: scanner.featureSet, useFasta: useFasta);
+        featureSet: featureSet, useFasta: useFasta);
     parser.enableOptionalNewAndConst = true;
     CompilationUnit unit = parser.parseCompilationUnit(token);
     unit.lineInfo = lineInfo;
@@ -761,16 +731,11 @@ class FileState {
     return unit;
   }
 
-  bool _refresh2({bool allowCached: false}) {
-    var timerWasRunning = timerFileStateRefresh.isRunning;
-    if (!timerWasRunning) {
-      timerFileStateRefresh.start();
-    }
-
+  bool _refresh2() {
     _invalidateCurrentUnresolvedData();
 
     {
-      var rawFileState = _fsState._fileContentCache.get(path, allowCached);
+      var rawFileState = _fsState._fileContentCache.get(path, false);
       _content = rawFileState.content;
       _exists = rawFileState.exists;
       _contentHash = rawFileState.contentHash;
@@ -782,7 +747,6 @@ class FileState {
       var signature = new ApiSignature();
       signature.addUint32List(_fsState._unlinkedSalt);
       signature.addString(_contentHash);
-      signature.addBool(_exists);
       contentSignature = signature.toByteList();
       _unlinkedKey = '${hex.encode(contentSignature)}.unlinked2';
     }
@@ -794,7 +758,7 @@ class FileState {
       if (bytes == null || bytes.isEmpty) {
         CompilationUnit unit = parse();
         _fsState._logger.run('Create unlinked for $path', () {
-          var unlinkedUnit = serializeAstUnlinked2(unit);
+          var unlinkedUnit = serializeAstUnlinked2(contentSignature, unit);
           var definedNames = computeDefinedNames(unit);
           var referencedNames = computeReferencedNames(unit).toList();
           var subtypedNames = computeSubtypedNames(unit).toList();
@@ -890,21 +854,16 @@ class FileState {
       files.add(this);
     }
 
-    if (!timerWasRunning) {
-      timerFileStateRefresh.stop();
-    }
-
     // Return whether the API signature changed.
     return apiSignatureChanged;
   }
 
-  static UnlinkedUnit2Builder serializeAstUnlinked2(CompilationUnit unit) {
+  static UnlinkedUnit2Builder serializeAstUnlinked2(
+      List<int> contentSignature, CompilationUnit unit) {
     var exports = <String>[];
-    var imports = <String>[];
+    var imports = <String>['dart:core'];
     var parts = <String>[];
-    var hasDartCoreImport = false;
-    var hasLibraryDirective = false;
-    var hasPartOfDirective = false;
+    var isPartOf = false;
     for (var directive in unit.directives) {
       if (directive is ExportDirective) {
         var uriStr = directive.uri.stringValue;
@@ -912,31 +871,20 @@ class FileState {
       } else if (directive is ImportDirective) {
         var uriStr = directive.uri.stringValue;
         imports.add(uriStr ?? '');
-        if (uriStr == 'dart:core') {
-          hasDartCoreImport = true;
-        }
-      } else if (directive is LibraryDirective) {
-        hasLibraryDirective = true;
       } else if (directive is PartDirective) {
         var uriStr = directive.uri.stringValue;
         parts.add(uriStr ?? '');
       } else if (directive is PartOfDirective) {
-        hasPartOfDirective = true;
+        isPartOf = true;
       }
     }
-    if (!hasDartCoreImport) {
-      imports.add('dart:core');
-    }
-    var informativeData = createInformativeData(unit);
     return UnlinkedUnit2Builder(
-      apiSignature: computeUnlinkedApiSignature(unit),
+      apiSignature: contentSignature,
       exports: exports,
       imports: imports,
       parts: parts,
-      hasLibraryDirective: hasLibraryDirective,
-      hasPartOfDirective: hasPartOfDirective,
+      isPartOf: isPartOf,
       lineStarts: unit.lineInfo.lineStarts,
-      informativeData: informativeData,
     );
   }
 
@@ -982,6 +930,7 @@ class FileSystemState {
   final AnalysisOptions _analysisOptions;
   final Uint32List _unlinkedSalt;
   final Uint32List _linkedSalt;
+  final bool useSummary2;
 
   /**
    * The optional store with externally provided unlinked and corresponding
@@ -1062,6 +1011,7 @@ class FileSystemState {
     this._unlinkedSalt,
     this._linkedSalt, {
     this.externalSummaries,
+    this.useSummary2 = false,
   }) {
     _fileContentCache = _FileContentCache.getInstance(
       _resourceProvider,

@@ -187,10 +187,7 @@ EntityRefBuilder _createLinkedType(
     CompilationUnitElementInBuildUnit compilationUnit,
     TypeParameterSerializationContext typeParameterContext,
     {int slot}) {
-  EntityRefBuilder result = new EntityRefBuilder(
-      slot: slot,
-      nullabilitySuffix:
-          encodeNullabilitySuffix((type as TypeImpl).nullabilitySuffix));
+  EntityRefBuilder result = new EntityRefBuilder(slot: slot);
   if (type is InterfaceType) {
     ClassElementForLink element = type.element;
     result.reference = compilationUnit.addReference(element);
@@ -1416,12 +1413,11 @@ abstract class CompilationUnitElementForLink
         return DynamicTypeImpl.instance;
       }
     }
-    DartType result;
     if (entity.paramReference != 0) {
-      result = context.typeParameterContext
+      return context.typeParameterContext
           .getTypeParameterType(entity.paramReference);
     } else if (entity.entityKind == EntityRefKind.genericFunctionType) {
-      result = new GenericFunctionTypeElementForLink(
+      return new GenericFunctionTypeElementForLink(
               this,
               context,
               entity.typeParameters,
@@ -1431,13 +1427,13 @@ abstract class CompilationUnitElementForLink
     } else if (entity.syntheticReturnType != null) {
       FunctionElementImpl element =
           new FunctionElementForLink_Synthetic(this, context, entity);
-      result = element.type;
+      return element.type;
     } else if (entity.implicitFunctionTypeIndices.isNotEmpty) {
       DartType type = resolveRef(entity.reference).asStaticType;
       for (int index in entity.implicitFunctionTypeIndices) {
         type = (type as FunctionType).parameters[index].type;
       }
-      result = type;
+      return type;
     } else {
       ReferenceableElementForLink element = resolveRef(entity.reference);
       bool implicitTypeArgumentsInUse = false;
@@ -1456,14 +1452,13 @@ abstract class CompilationUnitElementForLink
         }
       }
 
-      result = element.buildType(
+      var type = element.buildType(
           getTypeArgument, entity.implicitFunctionTypeIndices);
       if (implicitTypeArgumentsInUse) {
-        _typesWithImplicitArguments[result] = true;
+        _typesWithImplicitArguments[type] = true;
       }
+      return type;
     }
-    var nullabilitySuffix = decodeNullabilitySuffix(entity.nullabilitySuffix);
-    return (result as TypeImpl).withNullability(nullabilitySuffix);
   }
 
   @override
@@ -2476,7 +2471,7 @@ class ExprTypeComputer {
         reportConstEvaluationErrors: false);
     var typeResolverVisitor = new TypeResolverVisitor(
         library, source, typeProvider, errorListener,
-        featureSet: featureSet, nameScope: nameScope);
+        nameScope: nameScope);
     var variableResolverVisitor = new VariableResolverVisitor(
         library, source, typeProvider, errorListener,
         nameScope: nameScope, localVariableInfo: LocalVariableInfo());
@@ -3603,9 +3598,6 @@ abstract class LibraryElementForLink<
       _dependencies.length = _linkedLibrary.dependencies.length;
     }
   }
-
-  @override
-  bool get isNonNullableByDefault => _unlinkedDefiningUnit.isNNBD;
 
   @override
   ContextForLink get context => _linker.context;

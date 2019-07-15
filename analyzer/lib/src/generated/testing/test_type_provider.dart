@@ -23,8 +23,6 @@ import 'package:analyzer/src/string_source.dart';
  * for the core library.
  */
 class TestTypeProvider extends TypeProviderBase {
-  final bool _isNonNullableByDefault;
-
   /**
    * The type representing the built-in type 'bool'.
    */
@@ -192,9 +190,7 @@ class TestTypeProvider extends TypeProviderBase {
    */
   AnalysisDriver _driver;
 
-  /// TODO(paulberry): rework API and make _isNonNullableByDefault required.
-  TestTypeProvider(
-      [this._context, this._driver, this._isNonNullableByDefault = false]);
+  TestTypeProvider([this._context, this._driver]);
 
   @override
   InterfaceType get boolType {
@@ -475,14 +471,10 @@ class TestTypeProvider extends TypeProviderBase {
       // Create a library element for "dart:core"
       // This enables the "isDartCoreNull" getter.
       var library = new LibraryElementImpl.forNode(
-          _context,
-          null,
-          AstTestFactory.libraryIdentifier2(["dart.core"]),
-          _isNonNullableByDefault);
+          _context, null, AstTestFactory.libraryIdentifier2(["dart.core"]));
       var unit = new CompilationUnitElementImpl();
       library.definingCompilationUnit = unit;
-      unit.librarySource =
-          unit.source = new StringSource('', null, uri: Uri.parse('dart:core'));
+      unit.librarySource = unit.source = new StringSource('', null);
 
       nullElement.enclosingElement = library;
       _nullType = nullElement.type;
@@ -627,10 +619,7 @@ class TestTypeProvider extends TypeProviderBase {
     }
     CompilationUnitElementImpl asyncUnit = new CompilationUnitElementImpl();
     LibraryElementImpl asyncLibrary = new LibraryElementImpl.forNode(
-        _context,
-        null,
-        AstTestFactory.libraryIdentifier2(["dart.async"]),
-        _isNonNullableByDefault);
+        _context, null, AstTestFactory.libraryIdentifier2(["dart.async"]));
     asyncLibrary.definingCompilationUnit = asyncUnit;
     asyncUnit.librarySource = asyncUnit.source = asyncSource;
 

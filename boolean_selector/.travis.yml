@@ -1,15 +1,14 @@
 language: dart
-
+sudo: false
 dart:
-  - 2.0.0
+  #- stable
   - dev
-
 dart_task:
   - test: -p vm
     xvfb: false
   # Set concurrency to 1 to avoid flakes on Travis
   - test: -p firefox -j 1
-  - dartanalyzer: --fatal-infos --fatal-warnings .
+  - dartanalyzer
 
 matrix:
   include:

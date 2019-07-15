@@ -5,7 +5,6 @@
 import 'dart:collection';
 import 'dart:math' as math;
 
-import 'package:analyzer/dart/analysis/features.dart';
 import 'package:analyzer/dart/ast/ast.dart' show AstNode;
 import 'package:analyzer/dart/ast/token.dart' show Keyword, TokenType;
 import 'package:analyzer/dart/element/element.dart';
@@ -33,8 +32,7 @@ import 'package:meta/meta.dart';
  * This is expressed by their topiness (higher = more toppy).
  */
 int _getTopiness(DartType t) {
-  // TODO(mfairhurst): switch legacy Top checks to true Top checks
-  assert(_isLegacyTop(t, orTrueTop: true), 'only Top types have a topiness');
+  assert(_isTop(t), 'only Top types have a topiness');
 
   // Highest top
   if (t.isVoid) return 3;
@@ -51,30 +49,9 @@ int _getTopiness(DartType t) {
 }
 
 bool _isBottom(DartType t) {
-  return (t.isBottom &&
-          (t as TypeImpl).nullabilitySuffix != NullabilitySuffix.question) ||
-      identical(t, UnknownInferredType.instance);
-}
-
-/// Is [t] the bottom of the legacy type hierarchy.
-bool _isLegacyBottom(DartType t, {@required bool orTrueBottom}) {
-  return (t.isBottom &&
-          (t as TypeImpl).nullabilitySuffix == NullabilitySuffix.question) ||
+  return t.isBottom ||
       t.isDartCoreNull ||
-      (orTrueBottom ? _isBottom(t) : false);
-}
-
-/// Is [t] the top of the legacy type hierarch.
-bool _isLegacyTop(DartType t, {@required bool orTrueTop}) {
-  if (t.isDartAsyncFutureOr) {
-    return _isLegacyTop((t as InterfaceType).typeArguments[0],
-        orTrueTop: orTrueTop);
-  }
-  if (t.isObject &&
-      (t as TypeImpl).nullabilitySuffix == NullabilitySuffix.none) {
-    return true;
-  }
-  return orTrueTop ? _isTop(t) : false;
+      identical(t, UnknownInferredType.instance);
 }
 
 bool _isTop(DartType t) {
@@ -82,8 +59,7 @@ bool _isTop(DartType t) {
     return _isTop((t as InterfaceType).typeArguments[0]);
   }
   return t.isDynamic ||
-      (t.isObject &&
-          (t as TypeImpl).nullabilitySuffix != NullabilitySuffix.none) ||
+      t.isObject ||
       t.isVoid ||
       identical(t, UnknownInferredType.instance);
 }
@@ -98,8 +74,7 @@ class Dart2TypeSystem extends TypeSystem {
       new HashSet<TypeComparison>();
 
   /**
-   * False if implicit casts should always be disallowed, otherwise the
-   * [FeatureSet] will be used.
+   * True if implicit casts should be allowed, otherwise false.
    *
    * This affects the behavior of [isAssignableTo].
    */
@@ -161,23 +136,16 @@ class Dart2TypeSystem extends TypeSystem {
 
     // For the purpose of GLB, we say some Tops are subtypes (less toppy) than
     // the others. Return the least toppy.
-    // TODO(mfairhurst): switch legacy Top checks to true Top checks
-    if (_isLegacyTop(type1, orTrueTop: true) &&
-        _isLegacyTop(type2, orTrueTop: true)) {
+    if (_isTop(type1) && _isTop(type2)) {
       return _getTopiness(type1) < _getTopiness(type2) ? type1 : type2;
     }
 
     // The GLB of top and any type is just that type.
     // Also GLB of bottom and any type is bottom.
-    // TODO(mfairhurst): switch legacy Top checks to true Top checks
-    // TODO(mfairhurst): switch legacy Bottom checks to true Bottom checks.
-    if (_isLegacyTop(type1, orTrueTop: true) ||
-        _isLegacyBottom(type2, orTrueBottom: true)) {
+    if (_isTop(type1) || _isBottom(type2)) {
       return type2;
     }
-    // TODO(mfairhurst): switch legacy Bottom checks to true Bottom checks
-    if (_isLegacyTop(type2, orTrueTop: true) ||
-        _isLegacyBottom(type1, orTrueBottom: true)) {
+    if (_isTop(type2) || _isBottom(type1)) {
       return type1;
     }
 
@@ -197,8 +165,7 @@ class Dart2TypeSystem extends TypeSystem {
     }
 
     // No subtype relation, so no known GLB.
-    // TODO(mfairhurst): implement fully NNBD GLB, and return Never (non-legacy)
-    return BottomTypeImpl.instanceLegacy;
+    return typeProvider.bottomType;
   }
 
   /**
@@ -227,12 +194,8 @@ class Dart2TypeSystem extends TypeSystem {
     inferrer.constrainGenericFunctionInContext(fnType, contextType);
 
     // Infer and instantiate the resulting type.
-    var inferredTypes = inferrer.infer(
-      fnType.typeFormals,
-      errorReporter: errorReporter,
-      errorNode: errorNode,
-    );
-    return fnType.instantiate(inferredTypes);
+    return inferrer.infer(fnType, fnType.typeFormals,
+        errorReporter: errorReporter, errorNode: errorNode);
   }
 
   /// Infers a generic type, function, method, or list/map literal
@@ -265,53 +228,10 @@ class Dart2TypeSystem extends TypeSystem {
       AstNode errorNode,
       bool downwards: false,
       bool isConst: false}) {
-    var inferredTypes = inferGenericFunctionOrType2(
-      genericType,
-      parameters,
-      argumentTypes,
-      returnContextType,
-      errorReporter: errorReporter,
-      errorNode: errorNode,
-      downwards: downwards,
-      isConst: isConst,
-    );
-    return genericType.instantiate(inferredTypes);
-  }
-
-  /// Infers type arguments for a generic type, function, method, or
-  /// list/map literal, using the downward context type as well as the
-  /// argument types if available.
-  ///
-  /// For example, given a function type with generic type parameters, this
-  /// infers the type parameters from the actual argument types, and returns the
-  /// instantiated function type.
-  ///
-  /// Concretely, given a function type with parameter types P0, P1, ... Pn,
-  /// result type R, and generic type parameters T0, T1, ... Tm, use the
-  /// argument types A0, A1, ... An to solve for the type parameters.
-  ///
-  /// For each parameter Pi, we want to ensure that Ai <: Pi. We can do this by
-  /// running the subtype algorithm, and when we reach a type parameter Tj,
-  /// recording the lower or upper bound it must satisfy. At the end, all
-  /// constraints can be combined to determine the type.
-  ///
-  /// All constraints on each type parameter Tj are tracked, as well as where
-  /// they originated, so we can issue an error message tracing back to the
-  /// argument values, type parameter "extends" clause, or the return type
-  /// context.
-  List<DartType> inferGenericFunctionOrType2<T extends ParameterizedType>(
-      T genericType,
-      List<ParameterElement> parameters,
-      List<DartType> argumentTypes,
-      DartType returnContextType,
-      {ErrorReporter errorReporter,
-      AstNode errorNode,
-      bool downwards: false,
-      bool isConst: false}) {
     // TODO(jmesserly): expose typeFormals on ParameterizedType.
     List<TypeParameterElement> typeFormals = typeFormalsAsElements(genericType);
     if (typeFormals.isEmpty) {
-      return null;
+      return genericType;
     }
 
     // Create a TypeSystem that will allow certain type parameters to be
@@ -338,7 +258,7 @@ class Dart2TypeSystem extends TypeSystem {
           genericType: genericType);
     }
 
-    return inferrer.infer(typeFormals,
+    return inferrer.infer(genericType, typeFormals,
         errorReporter: errorReporter,
         errorNode: errorNode,
         downwardsInferPhase: downwards);
@@ -378,7 +298,7 @@ class Dart2TypeSystem extends TypeSystem {
       Map<TypeParameterType, DartType> knownTypes}) {
     int count = typeFormals.length;
     if (count == 0) {
-      return const <DartType>[];
+      return null;
     }
 
     Set<TypeParameterType> all = new Set<TypeParameterType>();
@@ -480,8 +400,7 @@ class Dart2TypeSystem extends TypeSystem {
   }
 
   @override
-  bool isAssignableTo(DartType fromType, DartType toType,
-      {FeatureSet featureSet}) {
+  bool isAssignableTo(DartType fromType, DartType toType) {
     // An actual subtype
     if (isSubtypeOf(fromType, toType)) {
       return true;
@@ -490,21 +409,13 @@ class Dart2TypeSystem extends TypeSystem {
     // A call method tearoff
     if (fromType is InterfaceType && acceptsFunctionType(toType)) {
       var callMethodType = getCallMethodType(fromType);
-      if (callMethodType != null &&
-          isAssignableTo(callMethodType, toType, featureSet: featureSet)) {
+      if (callMethodType != null && isAssignableTo(callMethodType, toType)) {
         return true;
       }
     }
 
-    // First make sure --no-implicit-casts disables all downcasts, including
-    // dynamic casts.
     if (!implicitCasts) {
       return false;
-    }
-
-    // Now handle NNBD default behavior, where we disable non-dynamic downcasts.
-    if (featureSet != null && featureSet.isEnabled(Feature.non_nullable)) {
-      return fromType.isDynamic;
     }
 
     // Don't allow implicit downcasts between function types
@@ -525,7 +436,8 @@ class Dart2TypeSystem extends TypeSystem {
       return false;
     }
 
-    // If the subtype relation goes the other way, allow the implicit downcast.
+    // If the subtype relation goes the other way, allow the implicit
+    // downcast.
     if (isSubtypeOf(toType, fromType)) {
       // TODO(leafp,jmesserly): we emit warnings/hints for these in
       // src/task/strong/checker.dart, which is a bit inconsistent. That
@@ -542,17 +454,13 @@ class Dart2TypeSystem extends TypeSystem {
     if (t is TypeParameterType) {
       return false;
     }
-    // TODO(mfairhurst): switch legacy Top checks to true Top checks
-    if (_isLegacyTop(t, orTrueTop: true)) {
+    if (_isTop(t)) {
       return true;
     }
 
     if (t is FunctionType) {
-      // TODO(mfairhurst): switch legacy Top checks to true Top checks
-      // TODO(mfairhurst): switch legacy Bottom checks to true Bottom checks
-      if (!_isLegacyTop(t.returnType, orTrueTop: true) ||
-          anyParameterType(
-              t, (pt) => !_isLegacyBottom(pt, orTrueBottom: true))) {
+      if (!_isTop(t.returnType) ||
+          anyParameterType(t, (pt) => !_isBottom(pt))) {
         return false;
       } else {
         return true;
@@ -562,8 +470,7 @@ class Dart2TypeSystem extends TypeSystem {
     if (t is InterfaceType) {
       List<DartType> typeArguments = t.typeArguments;
       for (DartType typeArgument in typeArguments) {
-        // TODO(mfairhurst): switch legacy Top checks to true Top checks
-        if (!_isLegacyTop(typeArgument, orTrueTop: true)) return false;
+        if (!_isTop(typeArgument)) return false;
       }
       return true;
     }
@@ -595,88 +502,34 @@ class Dart2TypeSystem extends TypeSystem {
         p1.isCovariant && isSubtypeOf(p1.type, p2.type);
   }
 
-  /// Check if [_t1] is a subtype of [_t2].
-  ///
-  /// Partially updated to reflect
-  /// https://github.com/dart-lang/language/blob/da5adf7eb5f2d479069d8660ed7ca7b230098510/resources/type-system/subtyping.md
-  ///
-  /// However, it does not correllate 1:1 and does not specialize Null vs Never
-  /// cases. It also is not guaranteed to be exactly accurate vs the "spec"
-  /// because it has slightly different order of operations. These should be
-  /// brought in line or proven equivalent.
   @override
-  bool isSubtypeOf(DartType _t1, DartType _t2) {
-    var t1 = _t1 as TypeImpl;
-    var t2 = _t2 as TypeImpl;
-
-    // Convert Null to Never? so that NullabilitySuffix can handle more cases.
-    if (t1.isDartCoreNull) {
-      t1 = BottomTypeImpl.instanceNullable;
-    }
-    if (t2.isDartCoreNull) {
-      t2 = BottomTypeImpl.instanceNullable;
-    }
-
+  bool isSubtypeOf(DartType t1, DartType t2) {
     if (identical(t1, t2)) {
       return true;
     }
+
     // The types are void, dynamic, bottom, interface types, function types,
     // FutureOr<T> and type parameters.
     //
     // We proceed by eliminating these different classes from consideration.
 
-    // `?` is treated as a top and a bottom type during inference.
-    if (identical(t1, UnknownInferredType.instance) ||
-        identical(t2, UnknownInferredType.instance)) {
+    // Trivially true.
+    //
+    // Note that `?` is treated as a top and a bottom type during inference,
+    // so it's also covered here.
+    if (_isTop(t2) || _isBottom(t1)) {
       return true;
     }
 
-    // Trivial top case.
-    if (_isTop(t2)) {
-      return true;
-    }
-
-    // Legacy top case. Must be done now to find Object* <: Object.
-    // TODO: handle false positives like FutureOr<Object?>* and T* extends int?.
-    if (t1.nullabilitySuffix == NullabilitySuffix.star &&
-        _isLegacyTop(t2, orTrueTop: false)) {
-      return true;
-    }
-
-    // Having excluded RHS top, this now must be false.
-    if (_isTop(t1)) {
-      return false;
-    }
-
-    // Handle T1? <: T2
-    if (t1.nullabilitySuffix == NullabilitySuffix.question) {
-      if (t2.nullabilitySuffix == NullabilitySuffix.none) {
-        // If T2 is not FutureOr<S2>, then subtype is false.
-        if (!t2.isDartAsyncFutureOr) {
-          return false;
-        }
-
-        // T1? <: FutureOr<S2> is true if S2 is nullable.
-        final s2 = (t2 as InterfaceType).typeArguments[0];
-        if (!isNullable(s2)) {
-          return false;
-        }
-      }
-    }
-
-    // Legacy bottom cases
-    if (_isLegacyBottom(t1, orTrueBottom: true)) {
-      return true;
-    }
-
-    if (_isLegacyBottom(t2, orTrueBottom: true)) {
+    // Trivially false.
+    if (_isTop(t1) || _isBottom(t2)) {
       return false;
     }
 
     // Handle FutureOr<T> union type.
-    if (t1 is InterfaceTypeImpl && t1.isDartAsyncFutureOr) {
+    if (t1 is InterfaceType && t1.isDartAsyncFutureOr) {
       var t1TypeArg = t1.typeArguments[0];
-      if (t2 is InterfaceTypeImpl && t2.isDartAsyncFutureOr) {
+      if (t2 is InterfaceType && t2.isDartAsyncFutureOr) {
         var t2TypeArg = t2.typeArguments[0];
         // FutureOr<A> <: FutureOr<B> iff A <: B
         return isSubtypeOf(t1TypeArg, t2TypeArg);
@@ -688,7 +541,7 @@ class Dart2TypeSystem extends TypeSystem {
       return isSubtypeOf(t1Future, t2) && isSubtypeOf(t1TypeArg, t2);
     }
 
-    if (t2 is InterfaceTypeImpl && t2.isDartAsyncFutureOr) {
+    if (t2 is InterfaceType && t2.isDartAsyncFutureOr) {
       // given t2 is Future<A> | A, then:
       // t1 <: (Future<A> | A) iff t1 <: Future<A> or t1 <: A
       var t2TypeArg = t2.typeArguments[0];
@@ -700,26 +553,23 @@ class Dart2TypeSystem extends TypeSystem {
     //  T is not dynamic or object (handled above)
     //  True if T == S
     //  Or true if bound of S is S' and S' <: T
-    if (t1 is TypeParameterTypeImpl) {
-      if (t2 is TypeParameterTypeImpl &&
+    if (t1 is TypeParameterType) {
+      if (t2 is TypeParameterType &&
           t1.definition == t2.definition &&
           _typeParameterBoundsSubtype(t1.bound, t2.bound, true)) {
         return true;
       }
-
       DartType bound = t1.element.bound;
       return bound == null
           ? false
           : _typeParameterBoundsSubtype(bound, t2, false);
     }
-
     if (t2 is TypeParameterType) {
       return false;
     }
 
-    // We've eliminated void, dynamic, bottom, type parameters, FutureOr,
-    // nullable, and legacy nullable types. The only cases are the combinations
-    // of interface type and function type.
+    // We've eliminated void, dynamic, bottom, type parameters, and FutureOr.
+    // The only cases are the combinations of interface type and function type.
 
     // A function type can only subtype an interface type if
     // the interface type is Function
@@ -730,11 +580,11 @@ class Dart2TypeSystem extends TypeSystem {
     if (t1 is InterfaceType && t2 is FunctionType) return false;
 
     // Two interface types
-    if (t1 is InterfaceTypeImpl && t2 is InterfaceTypeImpl) {
+    if (t1 is InterfaceType && t2 is InterfaceType) {
       return _isInterfaceSubtypeOf(t1, t2, null);
     }
 
-    return _isFunctionSubtypeOf(t1 as FunctionType, t2 as FunctionType);
+    return _isFunctionSubtypeOf(t1, t2);
   }
 
   /// Given a [type] T that may have an unknown type `?`, returns a type
@@ -751,7 +601,7 @@ class Dart2TypeSystem extends TypeSystem {
 
   @override
   DartType refineBinaryExpressionType(DartType leftType, TokenType operator,
-      DartType rightType, DartType currentType, FeatureSet featureSet) {
+      DartType rightType, DartType currentType) {
     if (leftType is TypeParameterType &&
         leftType.element.bound == typeProvider.numType) {
       if (rightType == leftType || rightType == typeProvider.intType) {
@@ -761,9 +611,6 @@ class Dart2TypeSystem extends TypeSystem {
             operator == TokenType.PLUS_EQ ||
             operator == TokenType.MINUS_EQ ||
             operator == TokenType.STAR_EQ) {
-          if (featureSet.isEnabled(Feature.non_nullable)) {
-            return promoteToNonNull(leftType as TypeImpl);
-          }
           return leftType;
         }
       }
@@ -772,16 +619,13 @@ class Dart2TypeSystem extends TypeSystem {
             operator == TokenType.MINUS ||
             operator == TokenType.STAR ||
             operator == TokenType.SLASH) {
-          if (featureSet.isEnabled(Feature.non_nullable)) {
-            return promoteToNonNull(typeProvider.doubleType as TypeImpl);
-          }
           return typeProvider.doubleType;
         }
       }
       return currentType;
     }
-    return super.refineBinaryExpressionType(
-        leftType, operator, rightType, currentType, featureSet);
+    return super
+        .refineBinaryExpressionType(leftType, operator, rightType, currentType);
   }
 
   @override
@@ -1150,11 +994,8 @@ class Dart2TypeSystem extends TypeSystem {
       }
 
       return new FunctionTypeImpl.synthetic(
-        newReturnType,
-        type.typeFormals,
-        newParameters,
-        nullabilitySuffix: (type as TypeImpl).nullabilitySuffix,
-      );
+          newReturnType, type.typeFormals, newParameters,
+          nullabilitySuffix: (type as TypeImpl).nullabilitySuffix);
     }
     return type;
   }
@@ -1317,16 +1158,16 @@ class GenericInferrer {
     tryMatchSubtypeOf(declaredType, contextType, origin, covariant: true);
   }
 
-  /// Given the constraints that were given by calling [constrainArgument] and
-  /// [constrainReturnType], find the type arguments for the [typeFormals] that
-  /// satisfies these constraints.
+  /// Given the constraints that were given by calling [isSubtypeOf], find the
+  /// instantiation of the generic function that satisfies these constraints.
   ///
   /// If [downwardsInferPhase] is set, we are in the first pass of inference,
   /// pushing context types down. At that point we are allowed to push down
   /// `?` to precisely represent an unknown type. If [downwardsInferPhase] is
   /// false, we are on our final inference pass, have all available information
   /// including argument types, and must not conclude `?` for any type formal.
-  List<DartType> infer(List<TypeParameterElement> typeFormals,
+  T infer<T extends ParameterizedType>(
+      T genericType, List<TypeParameterElement> typeFormals,
       {bool considerExtendsClause: true,
       ErrorReporter errorReporter,
       AstNode errorNode,
@@ -1360,7 +1201,7 @@ class GenericInferrer {
     // If the downwards infer phase has failed, we'll catch this in the upwards
     // phase later on.
     if (downwardsInferPhase) {
-      return inferredTypes;
+      return genericType.instantiate(inferredTypes) as T;
     }
 
     // Check the inferred types against all of the constraints.
@@ -1419,8 +1260,8 @@ class GenericInferrer {
 
     // Use instantiate to bounds to finish things off.
     var hasError = new List<bool>.filled(fnTypeParams.length, false);
-    var result = _typeSystem.instantiateTypeFormalsToBounds(typeFormals,
-        hasError: hasError, knownTypes: knownTypes);
+    var result = _typeSystem.instantiateToBounds(genericType,
+        hasError: hasError, knownTypes: knownTypes) as T;
 
     // Report any errors from instantiateToBounds.
     for (int i = 0; i < hasError.length; i++) {
@@ -1438,7 +1279,6 @@ class GenericInferrer {
         ]);
       }
     }
-
     return result;
   }
 
@@ -1827,10 +1667,7 @@ class GenericInferrer {
       return false;
     }
 
-    // TODO(mfairhurst): switch legacy Bottom checks to true Bottom checks
-    // TODO(mfairhurst): switch legacy Top checks to true Top checks
-    if (_isLegacyBottom(t1, orTrueBottom: true) ||
-        _isLegacyTop(t2, orTrueTop: true)) return true;
+    if (_isBottom(t1) || _isTop(t2)) return true;
 
     if (t1 is InterfaceType && t2 is InterfaceType) {
       return _matchInterfaceSubtypeOf(t1, t2, visited, origin,
@@ -2010,24 +1847,16 @@ abstract class TypeSystem implements public.TypeSystem {
 
     // For the purpose of LUB, we say some Tops are subtypes (less toppy) than
     // the others. Return the most toppy.
-    // TODO(mfairhurst): switch legacy Top checks to true Top checks
-    if (_isLegacyTop(type1, orTrueTop: true) &&
-        _isLegacyTop(type2, orTrueTop: true)) {
+    if (_isTop(type1) && _isTop(type2)) {
       return _getTopiness(type1) > _getTopiness(type2) ? type1 : type2;
     }
 
     // The least upper bound of top and any type T is top.
     // The least upper bound of bottom and any type T is T.
-    // TODO(mfairhurst): switch legacy Top checks to true Top checks
-    // TODO(mfairhurst): switch legacy Bottom checks to true Bottom checks
-    if (_isLegacyTop(type1, orTrueTop: true) ||
-        _isLegacyBottom(type2, orTrueBottom: true)) {
+    if (_isTop(type1) || _isBottom(type2)) {
       return type1;
     }
-    // TODO(mfairhurst): switch legacy Top checks to true Top checks
-    // TODO(mfairhurst): switch legacy Bottom checks to true Bottom checks
-    if (_isLegacyTop(type2, orTrueTop: true) ||
-        _isLegacyBottom(type1, orTrueBottom: true)) {
+    if (_isTop(type2) || _isBottom(type1)) {
       return type2;
     }
 
@@ -2094,11 +1923,9 @@ abstract class TypeSystem implements public.TypeSystem {
 
   /**
    * Return `true` if the [leftType] is assignable to the [rightType] (that is,
-   * if leftType <==> rightType). Accepts a [FeatureSet] to correctly handle
-   * NNBD implicit downcasts.
+   * if leftType <==> rightType).
    */
-  bool isAssignableTo(DartType leftType, DartType rightType,
-      {FeatureSet featureSet});
+  bool isAssignableTo(DartType leftType, DartType rightType);
 
   /**
    * Return `true` if the [leftType] is more specific than the [rightType]
@@ -2112,28 +1939,21 @@ abstract class TypeSystem implements public.TypeSystem {
   bool isNonNullable(DartType type) {
     if (type.isDynamic || type.isVoid || type.isDartCoreNull) {
       return false;
-    } else if ((type as TypeImpl).nullabilitySuffix ==
-        NullabilitySuffix.question) {
-      return false;
     } else if (type.isDartAsyncFutureOr) {
-      return isNonNullable((type as InterfaceType).typeArguments[0]);
-    } else if (type is TypeParameterType) {
-      return isNonNullable(type.bound);
+      isNonNullable((type as InterfaceType).typeArguments[0]);
     }
-    return true;
+    return (type as TypeImpl).nullabilitySuffix != NullabilitySuffix.question &&
+        (type is TypeParameterType ? isNonNullable(type.bound) : true);
   }
 
   @override
   bool isNullable(DartType type) {
     if (type.isDynamic || type.isVoid || type.isDartCoreNull) {
       return true;
-    } else if ((type as TypeImpl).nullabilitySuffix ==
-        NullabilitySuffix.question) {
-      return true;
     } else if (type.isDartAsyncFutureOr) {
-      return isNullable((type as InterfaceType).typeArguments[0]);
+      isNullable((type as InterfaceType).typeArguments[0]);
     }
-    return false;
+    return (type as TypeImpl).nullabilitySuffix != NullabilitySuffix.none;
   }
 
   /// Check that [f1] is a subtype of [f2] for a member override.
@@ -2160,13 +1980,6 @@ abstract class TypeSystem implements public.TypeSystem {
     return getLeastUpperBound(leftType, rightType);
   }
 
-  /// Returns a nullable version of [type].  The result would be equivalent to
-  /// the union `type | Null` (if we supported union types).
-  DartType makeNullable(TypeImpl type) {
-    // TODO(paulberry): handle type parameter types
-    return type.withNullability(NullabilitySuffix.question);
-  }
-
   /// Attempts to find the appropriate substitution for [typeParameters] that can
   /// be applied to [src] to make it equal to [dest].  If no such substitution can
   /// be found, `null` is returned.
@@ -2178,13 +1991,8 @@ abstract class TypeSystem implements public.TypeSystem {
       inferrer.constrainReturnType(srcs[i], dests[i]);
       inferrer.constrainReturnType(dests[i], srcs[i]);
     }
-
-    var inferredTypes = inferrer.infer(
-      typeParameters,
-      considerExtendsClause: false,
-    );
-    var result = mixinElement.type.instantiate(inferredTypes);
-
+    var result = inferrer.infer(mixinElement.type, typeParameters,
+        considerExtendsClause: false);
     for (int i = 0; i < srcs.length; i++) {
       if (!srcs[i]
           .substitute2(result.typeArguments, mixinElement.type.typeArguments)
@@ -2221,31 +2029,17 @@ abstract class TypeSystem implements public.TypeSystem {
     return null;
   }
 
-  /// Returns a non-nullable version of [type].  This is equivalent to the
-  /// operation `NonNull` defined in the spec.
-  DartType promoteToNonNull(TypeImpl type) {
-    if (type.isDartCoreNull) return BottomTypeImpl.instance;
-    // TODO(mfairhurst): handle type parameter types
-    return type.withNullability(NullabilitySuffix.none);
-  }
-
   /**
-   * Determine the type of a binary expression with the given [operator] whose
-   * left operand has the type [leftType] and whose right operand has the type
-   * [rightType], given that resolution has so far produced the [currentType].
-   * The [featureSet] is used to determine whether any features that effect the
-   * computation have been enabled.
+   * Attempts to make a better guess for the type of a binary with the given
+   * [operator], given that resolution has so far produced the [currentType].
    */
   DartType refineBinaryExpressionType(DartType leftType, TokenType operator,
-      DartType rightType, DartType currentType, FeatureSet featureSet) {
+      DartType rightType, DartType currentType) {
     // bool
     if (operator == TokenType.AMPERSAND_AMPERSAND ||
         operator == TokenType.BAR_BAR ||
         operator == TokenType.EQ_EQ ||
         operator == TokenType.BANG_EQ) {
-      if (featureSet.isEnabled(Feature.non_nullable)) {
-        return promoteToNonNull(typeProvider.boolType as TypeImpl);
-      }
       return typeProvider.boolType;
     }
     DartType intType = typeProvider.intType;
@@ -2261,9 +2055,6 @@ abstract class TypeSystem implements public.TypeSystem {
           operator == TokenType.STAR_EQ) {
         DartType doubleType = typeProvider.doubleType;
         if (rightType == doubleType) {
-          if (featureSet.isEnabled(Feature.non_nullable)) {
-            return promoteToNonNull(doubleType as TypeImpl);
-          }
           return doubleType;
         }
       }
@@ -2279,9 +2070,6 @@ abstract class TypeSystem implements public.TypeSystem {
           operator == TokenType.STAR_EQ ||
           operator == TokenType.TILDE_SLASH_EQ) {
         if (rightType == intType) {
-          if (featureSet.isEnabled(Feature.non_nullable)) {
-            return promoteToNonNull(intType as TypeImpl);
-          }
           return intType;
         }
       }
@@ -2352,30 +2140,8 @@ abstract class TypeSystem implements public.TypeSystem {
    *   Return a function type with those types.
    */
   DartType _functionLeastUpperBound(FunctionType f, FunctionType g) {
-    var fTypeFormals = f.typeFormals;
-    var gTypeFormals = g.typeFormals;
-
-    // If F and G differ in their number of type parameters, then the
-    // least upper bound of F and G is Function.
-    if (fTypeFormals.length != gTypeFormals.length) {
-      return typeProvider.functionType;
-    }
-
-    // If F and G differ in bounds of their of type parameters, then the
-    // least upper bound of F and G is Function.
-    var freshTypeFormalTypes =
-        FunctionTypeImpl.relateTypeFormals(f, g, (t, s, _, __) => t == s);
-    if (freshTypeFormalTypes == null) {
-      return typeProvider.functionType;
-    }
-
-    var typeFormals = freshTypeFormalTypes
-        .map<TypeParameterElement>((t) => t.element)
-        .toList();
-
-    f = f.instantiate(freshTypeFormalTypes);
-    g = g.instantiate(freshTypeFormalTypes);
-
+    // TODO(rnystrom): Right now, this assumes f and g do not have any type
+    // parameters. Revisit that in the presence of generic methods.
     List<DartType> fRequired = f.normalParameterTypes;
     List<DartType> gRequired = g.normalParameterTypes;
 
@@ -2426,14 +2192,7 @@ abstract class TypeSystem implements public.TypeSystem {
 
     // Calculate the LUB of the return type.
     DartType returnType = getLeastUpperBound(f.returnType, g.returnType);
-
-    if (AnalysisDriver.useSummary2) {
-      return FunctionTypeImpl.synthetic(returnType, typeFormals, parameters);
-    }
-
-    var element = FunctionElementImpl.synthetic(parameters, returnType);
-    element.typeParameters = typeFormals;
-    return element.type;
+    return new FunctionElementImpl.synthetic(parameters, returnType).type;
   }
 
   /**

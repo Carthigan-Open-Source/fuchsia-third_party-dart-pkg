@@ -45,7 +45,7 @@ class FunctionTypeBuilder extends TypeBuilder {
   ) {
     return FunctionTypeBuilder(
       node.typeParameters?.typeParameters
-              ?.map((n) => n.declaredElement)
+              ?.map((n) => n.declaredElement as TypeParameterElement)
               ?.toList() ??
           [],
       node.parameters.parameters.map((n) {

@@ -23,9 +23,6 @@ import 'package:analyzer/src/summary/idl.dart';
 import 'package:analyzer/src/summary/link.dart';
 import 'package:analyzer/src/summary/summarize_ast.dart';
 import 'package:analyzer/src/summary/summarize_elements.dart';
-import 'package:analyzer/src/summary2/link.dart' as summary2;
-import 'package:analyzer/src/summary2/linked_element_factory.dart' as summary2;
-import 'package:analyzer/src/summary2/reference.dart' as summary2;
 
 class SummaryBuilder {
   final Iterable<Source> librarySources;
@@ -76,7 +73,6 @@ class _Builder {
 
   final Set<String> libraryUris = new Set<String>();
   final Map<String, UnlinkedUnit> unlinkedMap = <String, UnlinkedUnit>{};
-  final List<summary2.LinkInputLibrary> inputLibraries = [];
 
   final PackageBundleAssembler bundleAssembler = new PackageBundleAssembler();
 
@@ -99,8 +95,6 @@ class _Builder {
     }, DeclaredVariables(), context.analysisOptions);
     map.forEach(bundleAssembler.addLinkedLibrary);
 
-    _link2();
-
     return bundleAssembler.assemble().toBuffer();
   }
 
@@ -109,16 +103,8 @@ class _Builder {
     if (!libraryUris.add(uriStr)) {
       return;
     }
-
-    var inputUnits = <summary2.LinkInputUnit>[];
-
-    CompilationUnit definingUnit = _parse(source);
-    _addUnlinked(source, definingUnit);
-    inputUnits.add(
-      summary2.LinkInputUnit(null, source, false, definingUnit),
-    );
-
-    for (Directive directive in definingUnit.directives) {
+    CompilationUnit unit = _addUnlinked(source);
+    for (Directive directive in unit.directives) {
       if (directive is NamespaceDirective) {
         String libUri = directive.uri.stringValue;
         Source libSource = context.sourceFactory.resolveUri(source, libUri);
@@ -126,35 +112,18 @@ class _Builder {
       } else if (directive is PartDirective) {
         String partUri = directive.uri.stringValue;
         Source partSource = context.sourceFactory.resolveUri(source, partUri);
-        CompilationUnit partUnit = _parse(partSource);
-        _addUnlinked(partSource, partUnit);
-        inputUnits.add(
-          summary2.LinkInputUnit(partUri, partSource, false, partUnit),
-        );
+        _addUnlinked(partSource);
       }
     }
-
-    inputLibraries.add(
-      summary2.LinkInputLibrary(source, inputUnits),
-    );
   }
 
-  void _addUnlinked(Source source, CompilationUnit unit) {
+  CompilationUnit _addUnlinked(Source source) {
     String uriStr = source.uri.toString();
+    CompilationUnit unit = _parse(source);
     UnlinkedUnitBuilder unlinked = serializeAstUnlinked(unit);
     unlinkedMap[uriStr] = unlinked;
     bundleAssembler.addUnlinkedUnit(source, unlinked);
-  }
-
-  void _link2() {
-    var elementFactory = summary2.LinkedElementFactory(
-      context,
-      null,
-      summary2.Reference.root(),
-    );
-
-    var linkResult = summary2.link(elementFactory, inputLibraries);
-    bundleAssembler.setBundle2(linkResult.bundle);
+    return unit;
   }
 
   CompilationUnit _parse(Source source) {

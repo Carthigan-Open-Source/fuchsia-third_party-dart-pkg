@@ -19,7 +19,7 @@ abstract class TypeAliasBuilder<T extends TypeBuilder, R>
   final List<TypeVariableBuilder<T, R>> typeVariables;
 
   TypeAliasBuilder(
-      List<MetadataBuilder> metadata,
+      List<MetadataBuilder<T>> metadata,
       String name,
       this.typeVariables,
       this.type,

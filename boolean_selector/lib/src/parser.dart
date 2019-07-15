@@ -18,7 +18,7 @@ class Parser {
   /// The scanner that tokenizes the selector.
   final Scanner _scanner;
 
-  Parser(String selector) : _scanner = Scanner(selector);
+  Parser(String selector) : _scanner = new Scanner(selector);
 
   /// Parses the selector.
   ///
@@ -27,7 +27,7 @@ class Parser {
     var selector = _conditional();
 
     if (_scanner.peek().type != TokenType.endOfFile) {
-      throw SourceSpanFormatException(
+      throw new SourceSpanFormatException(
           "Expected end of input.", _scanner.peek().span);
     }
 
@@ -45,11 +45,12 @@ class Parser {
 
     var whenTrue = _conditional();
     if (!_scanner.scan(TokenType.colon)) {
-      throw SourceSpanFormatException('Expected ":".', _scanner.peek().span);
+      throw new SourceSpanFormatException(
+          'Expected ":".', _scanner.peek().span);
     }
 
     var whenFalse = _conditional();
-    return ConditionalNode(condition, whenTrue, whenFalse);
+    return new ConditionalNode(condition, whenTrue, whenFalse);
   }
 
   /// Parses a logical or:
@@ -59,7 +60,7 @@ class Parser {
   Node _or() {
     var left = _and();
     if (!_scanner.scan(TokenType.or)) return left;
-    return OrNode(left, _or());
+    return new OrNode(left, _or());
   }
 
   /// Parses a logical and:
@@ -69,7 +70,7 @@ class Parser {
   Node _and() {
     var left = _simpleExpression();
     if (!_scanner.scan(TokenType.and)) return left;
-    return AndNode(left, _and());
+    return new AndNode(left, _and());
   }
 
   /// Parses a simple expression:
@@ -83,21 +84,21 @@ class Parser {
     switch (token.type) {
       case TokenType.not:
         var child = _simpleExpression();
-        return NotNode(child, token.span.expand(child.span));
+        return new NotNode(child, token.span.expand(child.span));
 
       case TokenType.leftParen:
         var child = _conditional();
         if (!_scanner.scan(TokenType.rightParen)) {
-          throw SourceSpanFormatException(
+          throw new SourceSpanFormatException(
               'Expected ")".', _scanner.peek().span);
         }
         return child;
 
       case TokenType.identifier:
-        return VariableNode((token as IdentifierToken).name, token.span);
+        return new VariableNode((token as IdentifierToken).name, token.span);
 
       default:
-        throw SourceSpanFormatException("Expected expression.", token.span);
+        throw new SourceSpanFormatException("Expected expression.", token.span);
     }
   }
 }

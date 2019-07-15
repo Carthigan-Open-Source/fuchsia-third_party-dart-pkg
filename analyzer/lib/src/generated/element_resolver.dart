@@ -169,7 +169,7 @@ class ElementResolver extends SimpleAstVisitor<void> {
         if (_shouldReportInvalidMember(staticType, staticMethod)) {
           _recordUndefinedToken(
               staticType.element,
-              StaticTypeWarningCode.UNDEFINED_OPERATOR,
+              StaticTypeWarningCode.UNDEFINED_METHOD,
               operator,
               [methodName, staticType.displayName]);
         }
@@ -1743,10 +1743,14 @@ class ElementResolver extends SimpleAstVisitor<void> {
 
   /**
    * Return `true` if we should report an error for a [member] lookup that found
-   * no match on the given [type].
+   * no match on the given [type], or accessing a [member] on a nullable type.
    */
-  bool _shouldReportInvalidMember(DartType type, Element member) =>
-      type != null && member == null && !type.isDynamic;
+  bool _shouldReportInvalidMember(DartType type, Element member) {
+    return type != null &&
+        member == null &&
+        !type.isDynamic &&
+        !type.isDartCoreNull;
+  }
 
   /**
    * Checks whether the given [expression] is a reference to a class. If it is

@@ -86,15 +86,10 @@ class Server {
     return _server.port;
   }
 
-  Future<void> stop({String message, int failureType}) async {
-    message ??= '';
-    failureType ??= 0;
-    if (message.isNotEmpty && failureType != 0) {
+  Future<void> stop({String message}) async {
+    if (message?.isNotEmpty ?? false) {
       for (var connection in _buildTargetManager.allChannels) {
-        connection.sink
-            .add(jsonEncode(_serializers.serialize(ShutdownNotification((b) => b
-              ..message = message
-              ..failureType = failureType))));
+        connection.sink.add(ShutdownNotification((b) => b.message));
       }
     }
     _timeout.cancel();

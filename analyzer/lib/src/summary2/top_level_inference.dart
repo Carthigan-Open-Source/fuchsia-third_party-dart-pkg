@@ -50,7 +50,7 @@ class ConstantInitializersResolver {
       _library = builder.element;
       for (var unitContext in builder.context.units) {
         for (var unitMember in unitContext.unit.declarations) {
-          _scope = builder.scope;
+          _scope = builder.libraryScope;
           if (unitMember is TopLevelVariableDeclaration) {
             _variableDeclarationList(unitMember.variables);
           } else if (unitMember is ClassOrMixinDeclaration) {
@@ -67,14 +67,12 @@ class ConstantInitializersResolver {
   }
 
   void _variableDeclarationList(VariableDeclarationList node) {
-    var typeNode = node.type;
-    if (node.isConst && typeNode != null) {
+    if (node.isConst && node.type != null) {
       for (var variable in node.variables) {
-        if (variable.initializer != null) {
-          InferenceContext.setType(variable.initializer, typeNode.type);
+        var initializer = variable.initializer;
+        if (initializer != null) {
           var astResolver = AstResolver(linker, _library, _scope);
-          astResolver.rewriteAst(variable.initializer);
-          astResolver.resolve(variable.initializer);
+          astResolver.resolve(initializer, doAstRewrite: true);
         }
       }
     }
@@ -280,8 +278,7 @@ class _InferenceNode extends graph.Node<_InferenceNode> {
 
   void _resolveInitializer() {
     var astResolver = AstResolver(_walker._linker, _library, _scope);
-    astResolver.rewriteAst(_node.initializer);
-    astResolver.resolve(_node.initializer);
+    astResolver.resolve(_node.initializer, doAstRewrite: true);
   }
 }
 
@@ -332,7 +329,7 @@ class _InitializerInference {
         unit.types.forEach(_addClassElementFields);
         unit.mixins.forEach(_addClassElementFields);
 
-        _scope = builder.scope;
+        _scope = builder.libraryScope;
         for (var element in unit.topLevelVariables) {
           _addNode(element);
         }

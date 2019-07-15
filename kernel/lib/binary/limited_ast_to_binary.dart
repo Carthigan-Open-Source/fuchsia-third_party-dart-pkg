@@ -23,11 +23,8 @@ class LimitedBinaryPrinter extends BinaryPrinter {
   final bool excludeUriToSource;
 
   LimitedBinaryPrinter(
-      Sink<List<int>> sink, this.predicate, this.excludeUriToSource,
-      {bool includeOffsets = true})
-      : super(sink,
-            includeSources: !excludeUriToSource,
-            includeOffsets: includeOffsets);
+      Sink<List<int>> sink, this.predicate, this.excludeUriToSource)
+      : super(sink, includeSources: !excludeUriToSource);
 
   @override
   void computeCanonicalNames(Component component) {

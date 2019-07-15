@@ -4,7 +4,6 @@
 
 import 'package:analyzer/dart/analysis/declared_variables.dart';
 import 'package:analyzer/src/context/context.dart';
-import 'package:analyzer/src/dart/analysis/session.dart';
 import 'package:analyzer/src/generated/engine.dart';
 import 'package:analyzer/src/generated/resolver.dart';
 import 'package:analyzer/src/generated/source.dart';
@@ -15,36 +14,42 @@ import 'package:analyzer/src/generated/type_system.dart';
 /// functionality (which is task based), except what we intend to expose
 /// through the new API.
 class RestrictedAnalysisContext implements AnalysisContextImpl {
-  final SynchronousSession synchronousSession;
+  @override
+  final AnalysisOptionsImpl analysisOptions;
+
+  @override
+  final DeclaredVariables declaredVariables;
 
   @override
   final SourceFactory sourceFactory;
 
-  RestrictedAnalysisContext(this.synchronousSession, this.sourceFactory);
+  TypeProvider _typeProvider;
+
+  TypeSystem _typeSystem;
+
+  RestrictedAnalysisContext(
+      this.analysisOptions, this.declaredVariables, this.sourceFactory);
 
   @override
-  AnalysisOptionsImpl get analysisOptions => synchronousSession.analysisOptions;
-
-  @override
-  DeclaredVariables get declaredVariables =>
-      synchronousSession.declaredVariables;
-
-  @override
-  TypeProvider get typeProvider => synchronousSession.typeProvider;
+  TypeProvider get typeProvider => _typeProvider;
 
   @override
   set typeProvider(TypeProvider typeProvider) {
-    synchronousSession.typeProvider = typeProvider;
+    if (_typeProvider != null) {
+      throw StateError('TypeProvider can be set only once.');
+    }
+    _typeProvider = typeProvider;
   }
 
   @override
-  TypeSystem get typeSystem => synchronousSession.typeSystem;
+  TypeSystem get typeSystem {
+    return _typeSystem ??= Dart2TypeSystem(
+      typeProvider,
+      implicitCasts: analysisOptions.implicitCasts,
+    );
+  }
 
   noSuchMethod(Invocation invocation) {
     return super.noSuchMethod(invocation);
-  }
-
-  void clearTypeProvider() {
-    synchronousSession.clearTypeProvider();
   }
 }

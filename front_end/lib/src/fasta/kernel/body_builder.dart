@@ -171,7 +171,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
   @override
   final Uri uri;
 
-  final TypeInferrer typeInferrer;
+  final TypeInferrer _typeInferrer;
 
   @override
   final TypePromoter typePromoter;
@@ -262,7 +262,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
       this.classBuilder,
       this.isInstanceMember,
       this.uri,
-      this.typeInferrer)
+      this._typeInferrer)
       : enableNative =
             library.loader.target.backendTarget.enableNative(library.uri),
         stringExpectedAfterNative =
@@ -271,7 +271,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
             (library.uri.path == "_builtin" || library.uri.path == "ui"),
         needsImplicitSuperInitializer =
             coreTypes?.objectClass != classBuilder?.cls,
-        typePromoter = typeInferrer?.typePromoter,
+        typePromoter = _typeInferrer?.typePromoter,
         legacyMode = library.legacyMode,
         super(enclosingScope);
 
@@ -306,7 +306,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
     return isInstanceMember || member is KernelConstructorBuilder;
   }
 
-  TypeEnvironment get typeEnvironment => typeInferrer?.typeSchemaEnvironment;
+  TypeEnvironment get typeEnvironment => _typeInferrer?.typeSchemaEnvironment;
 
   DartType get implicitTypeArgument =>
       legacyMode ? const DynamicType() : const ImplicitTypeArgument();
@@ -463,7 +463,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
 
   void inferAnnotations(List<Expression> annotations) {
     if (annotations != null) {
-      typeInferrer?.inferMetadata(this, annotations);
+      _typeInferrer?.inferMetadata(this, annotations);
       library.loader.transformListPostInference(
           annotations, transformSetLiterals, transformCollections);
     }
@@ -509,8 +509,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
       }
 
       ConstantContext savedConstantContext = pop();
-      if (expression is! StaticAccessGenerator &&
-          expression is! VariableUseGenerator) {
+      if (expression is! StaticAccessGenerator) {
         push(wrapInProblem(
             toValue(expression), fasta.messageExpressionNotMetadata, noLength));
       } else {
@@ -582,13 +581,9 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
           // Duplicate definition. The field might not be the correct one,
           // so we skip inference of the initializer.
           // Error reporting and recovery is handled elsewhere.
-        } else if (field.target.initializer != null) {
-          // The initializer was already compiled (e.g., if it appear in the
-          // outline, like constant field initializers) so we do not need to
-          // perform type inference or transformations.
         } else {
           field.initializer = initializer;
-          typeInferrer?.inferFieldInitializer(
+          _typeInferrer?.inferFieldInitializer(
               this, field.builtType, initializer);
           library.loader.transformPostInference(
               field.target, transformSetLiterals, transformCollections);
@@ -605,7 +600,25 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
       // `invalid-type`.
       buildDartType(pop()); // Type.
     }
-    pop(); // Annotations.
+    List<Expression> annotations = pop();
+    // Fields with duplicate names are sorted out in the else branch of the
+    // `declaration.next == null` above.
+    if (annotations != null && fields.isNotEmpty) {
+      inferAnnotations(annotations);
+      Field field = fields.first.target;
+      // The first (and often only field) will not get a clone.
+      for (int i = 0; i < annotations.length; i++) {
+        field.addAnnotation(annotations[i]);
+      }
+      for (int i = 1; i < fields.length; i++) {
+        // We have to clone the annotations on the remaining fields.
+        field = fields[i].target;
+        cloner ??= new CloneVisitor();
+        for (Expression annotation in annotations) {
+          field.addAnnotation(cloner.clone(annotation));
+        }
+      }
+    }
 
     resolveRedirectingFactoryTargets();
     finishVariableMetadata();
@@ -715,7 +728,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
       }
       initializer = buildInvalidInitializer(node, token.charOffset);
     }
-    typeInferrer?.inferInitializer(this, initializer);
+    _typeInferrer?.inferInitializer(this, initializer);
     if (member is KernelConstructorBuilder && !member.isExternal) {
       member.addInitializer(initializer, this);
     } else {
@@ -737,8 +750,8 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
   }
 
   @override
-  void finishFunction(
-      FormalParameters formals, AsyncMarker asyncModifier, Statement body) {
+  void finishFunction(List<Expression> annotations, FormalParameters formals,
+      AsyncMarker asyncModifier, Statement body) {
     debugEvent("finishFunction");
     typePromoter?.finished();
 
@@ -756,7 +769,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
                 null);
           }
           realParameter.initializer = initializer..parent = realParameter;
-          typeInferrer?.inferParameterInitializer(
+          _typeInferrer?.inferParameterInitializer(
               this, initializer, realParameter.type);
           library.loader.transformPostInference(
               realParameter, transformSetLiterals, transformCollections);
@@ -764,7 +777,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
       }
     }
 
-    typeInferrer?.inferFunctionBody(
+    _typeInferrer?.inferFunctionBody(
         this, _computeReturnTypeContext(member), asyncModifier, body);
     if (body != null) {
       library.loader.transformPostInference(
@@ -889,6 +902,11 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
           ..fileOffset = body.fileOffset;
       }
     }
+    Member target = builder.target;
+    inferAnnotations(annotations);
+    for (Expression annotation in annotations ?? const []) {
+      target.addAnnotation(annotation);
+    }
     if (builder is KernelConstructorBuilder) {
       finishConstructor(builder, asyncModifier);
     } else if (builder is KernelProcedureBuilder) {
@@ -911,7 +929,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
       // set its inferredType field.  If type inference is disabled, reach to
       // the outtermost parent to check if the node is a dead code.
       if (invocation.parent == null) continue;
-      if (typeInferrer != null) {
+      if (_typeInferrer != null) {
         if (invocation is FactoryConstructorInvocationJudgment &&
             invocation.inferredType == null) {
           continue;
@@ -1122,7 +1140,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
 
     ReturnJudgment fakeReturn = new ReturnJudgment(null, expression);
 
-    typeInferrer?.inferFunctionBody(
+    _typeInferrer?.inferFunctionBody(
         this, const DynamicType(), AsyncMarker.Sync, fakeReturn);
 
     return fakeReturn.expression;
@@ -1134,14 +1152,6 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
     Expression expression = popForValue();
     checkEmpty(token.charOffset);
     return expression;
-  }
-
-  Expression parseAnnotation(Token token) {
-    Parser parser = new Parser(this);
-    token = parser.parseMetadata(parser.syntheticPreviousToken(token));
-    Expression annotation = pop();
-    checkEmpty(token.charOffset);
-    return annotation;
   }
 
   void finishConstructor(
@@ -1833,12 +1843,8 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
         setter = declaration;
       } else if (declaration.isGetter) {
         setter = scope.lookupSetter(name, charOffset, uri);
-      } else if (declaration.isField) {
-        if (declaration.isFinal || declaration.isConst) {
-          setter = scope.lookupSetter(name, charOffset, uri);
-        } else {
-          setter = declaration;
-        }
+      } else if (declaration.isField && !declaration.isFinal) {
+        setter = declaration;
       }
       StaticAccessGenerator generator = new StaticAccessGenerator.fromBuilder(
           this, declaration, token, setter);
@@ -2092,7 +2098,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
         isConst: isConst)
       ..fileOffset = identifier.charOffset
       ..fileEqualsOffset = offsetForToken(equalsToken);
-    library.checkBoundsInVariableDeclaration(variable, typeEnvironment, uri);
+    library.checkBoundsInVariableDeclaration(variable, typeEnvironment);
     push(variable);
   }
 
@@ -2326,7 +2332,8 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
       return;
     }
 
-    if (constantContext != ConstantContext.none) {
+    if (constantContext != ConstantContext.none &&
+        !library.loader.target.enableConstantUpdate2018) {
       handleRecoverableError(
           fasta.templateCantUseControlFlowOrSpreadAsConstant
               .withArguments(forToken),
@@ -2464,7 +2471,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
         leftBracket,
         expressions,
         rightBracket);
-    library.checkBoundsInListLiteral(node, typeEnvironment, uri);
+    library.checkBoundsInListLiteral(node, typeEnvironment);
     push(node);
   }
 
@@ -2503,7 +2510,12 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
         leftBrace,
         expressions,
         leftBrace.endGroup);
-    library.checkBoundsInSetLiteral(node, typeEnvironment, uri);
+    library.checkBoundsInSetLiteral(node, typeEnvironment);
+    if (!library.loader.target.enableSetLiterals) {
+      internalProblem(
+          fasta.messageSetLiteralsNotSupported, node.fileOffset, uri);
+      return;
+    }
     push(node);
   }
 
@@ -2622,7 +2634,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
         leftBrace,
         entries,
         leftBrace.endGroup);
-    library.checkBoundsInMapLiteral(node, typeEnvironment, uri);
+    library.checkBoundsInMapLiteral(node, typeEnvironment);
     push(node);
   }
 
@@ -2694,15 +2706,14 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
         String name = getNodeName(prefix);
         String displayName = debugName(name, suffix.lexeme);
         int offset = offsetForToken(beginToken);
-        Message message = fasta.templateNotAType.withArguments(displayName);
-        library.addProblem(
-            message, offset, lengthOfSpan(beginToken, suffix), uri);
         push(new UnresolvedType<KernelTypeBuilder>(
             new KernelNamedTypeBuilder(name, null)
               ..bind(new KernelInvalidTypeBuilder(
                   name,
-                  message.withLocation(
-                      uri, offset, lengthOfSpan(beginToken, suffix)))),
+                  fasta.templateNotAType
+                      .withArguments(displayName)
+                      .withLocation(
+                          uri, offset, lengthOfSpan(beginToken, suffix)))),
             offset,
             uri));
         return;
@@ -2721,8 +2732,6 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
       }
     } else if (name is ProblemBuilder) {
       // TODO(ahe): Arguments could be passed here.
-      library.addProblem(
-          name.message, name.charOffset, name.name.length, name.fileUri);
       result = new KernelNamedTypeBuilder(name.name, null)
         ..bind(new KernelInvalidTypeBuilder(
             name.name,
@@ -2788,7 +2797,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
   void handleAsOperator(Token operator) {
     debugEvent("AsOperator");
     DartType type = buildDartType(pop());
-    library.checkBoundsInType(type, typeEnvironment, uri, operator.charOffset);
+    library.checkBoundsInType(type, typeEnvironment, operator.charOffset);
     Expression expression = popForValue();
     if (!library.loader.target.enableConstantUpdate2018 &&
         constantContext != ConstantContext.none) {
@@ -2810,8 +2819,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
     bool isInverted = not != null;
     Expression isExpression =
         forest.isExpression(operand, isOperator, not, type);
-    library.checkBoundsInType(
-        type, typeEnvironment, uri, isOperator.charOffset);
+    library.checkBoundsInType(type, typeEnvironment, isOperator.charOffset);
     if (operand is VariableGet) {
       typePromoter?.handleIsCheck(isExpression, isInverted, operand.variable,
           type, functionNestingLevel);
@@ -2983,7 +2991,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
   }
 
   @override
-  void endFunctionTypedFormalParameter(Token nameToken, Token question) {
+  void endFunctionTypedFormalParameter(Token nameToken) {
     debugEvent("FunctionTypedFormalParameter");
     if (inCatchClause || functionNestingLevel != 0) {
       exitLocalScope();
@@ -2991,7 +2999,6 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
     FormalParameters formals = pop();
     UnresolvedType<KernelTypeBuilder> returnType = pop();
     List<KernelTypeVariableBuilder> typeVariables = pop();
-    reportErrorIfNullableType(question);
     UnresolvedType<KernelTypeBuilder> type =
         formals.toFunctionType(returnType, typeVariables);
     exitLocalScope();
@@ -3368,7 +3375,7 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
           target, forest.castArguments(arguments),
           isConst: isConst)
         ..fileOffset = charOffset;
-      library.checkBoundsInConstructorInvocation(node, typeEnvironment, uri);
+      library.checkBoundsInConstructorInvocation(node, typeEnvironment);
       return node;
     } else {
       Procedure procedure = target;
@@ -3388,14 +3395,14 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
             target, forest.castArguments(arguments),
             isConst: isConst)
           ..fileOffset = charOffset;
-        library.checkBoundsInFactoryInvocation(node, typeEnvironment, uri);
+        library.checkBoundsInFactoryInvocation(node, typeEnvironment);
         return node;
       } else {
         StaticInvocation node = new StaticInvocation(
             target, forest.castArguments(arguments),
             isConst: isConst)
           ..fileOffset = charOffset;
-        library.checkBoundsInStaticInvocation(node, typeEnvironment, uri);
+        library.checkBoundsInStaticInvocation(node, typeEnvironment);
         return node;
       }
     }
@@ -4174,7 +4181,8 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
       return;
     }
 
-    if (constantContext != ConstantContext.none) {
+    if (constantContext != ConstantContext.none &&
+        !library.loader.target.enableConstantUpdate2018) {
       handleRecoverableError(
           fasta.templateCantUseControlFlowOrSpreadAsConstant
               .withArguments(forToken),
@@ -5115,12 +5123,19 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
     if (builder is KernelNamedTypeBuilder &&
         builder.declaration.isTypeVariable) {
       TypeParameter typeParameter = builder.declaration.target;
+      bool isConstant = constantContext != ConstantContext.none;
       LocatedMessage message;
+      bool suppressMessage = false;
       if (!isInstanceContext && typeParameter.parent is Class) {
         message = fasta.messageTypeVariableInStaticContext.withLocation(
             unresolved.fileUri,
             unresolved.charOffset,
             typeParameter.name.length);
+        if (!nonInstanceAccessIsError && !isConstant && legacyMode) {
+          // This is a warning in legacy mode.
+          addProblem(message.messageObject, message.charOffset, message.length);
+          suppressMessage = true;
+        }
       } else if (constantContext == ConstantContext.inferred) {
         message = fasta.messageTypeVariableInConstantContext.withLocation(
             unresolved.fileUri,
@@ -5129,10 +5144,10 @@ abstract class BodyBuilder extends ScopeListener<JumpTarget>
       } else {
         return unresolved;
       }
-      addProblem(message.messageObject, message.charOffset, message.length);
       return new UnresolvedType<KernelTypeBuilder>(
           new KernelNamedTypeBuilder(typeParameter.name, null)
-            ..bind(new KernelInvalidTypeBuilder(typeParameter.name, message)),
+            ..bind(new KernelInvalidTypeBuilder(typeParameter.name, message,
+                suppressMessage: suppressMessage)),
           unresolved.charOffset,
           unresolved.fileUri);
     }

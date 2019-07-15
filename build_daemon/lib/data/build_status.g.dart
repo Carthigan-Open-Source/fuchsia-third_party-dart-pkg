@@ -186,8 +186,7 @@ class _$DefaultBuildResult extends DefaultBuildResult {
   @override
   final bool isCached;
 
-  factory _$DefaultBuildResult(
-          [void Function(DefaultBuildResultBuilder) updates]) =>
+  factory _$DefaultBuildResult([void updates(DefaultBuildResultBuilder b)]) =>
       (new DefaultBuildResultBuilder()..update(updates)).build();
 
   _$DefaultBuildResult._(
@@ -202,8 +201,7 @@ class _$DefaultBuildResult extends DefaultBuildResult {
   }
 
   @override
-  DefaultBuildResult rebuild(
-          void Function(DefaultBuildResultBuilder) updates) =>
+  DefaultBuildResult rebuild(void updates(DefaultBuildResultBuilder b)) =>
       (toBuilder()..update(updates)).build();
 
   @override
@@ -290,7 +288,7 @@ class DefaultBuildResultBuilder
   }
 
   @override
-  void update(void Function(DefaultBuildResultBuilder) updates) {
+  void update(void updates(DefaultBuildResultBuilder b)) {
     if (updates != null) updates(this);
   }
 
@@ -312,7 +310,7 @@ class _$BuildResults extends BuildResults {
   @override
   final BuiltList<BuildResult> results;
 
-  factory _$BuildResults([void Function(BuildResultsBuilder) updates]) =>
+  factory _$BuildResults([void updates(BuildResultsBuilder b)]) =>
       (new BuildResultsBuilder()..update(updates)).build();
 
   _$BuildResults._({this.results}) : super._() {
@@ -322,7 +320,7 @@ class _$BuildResults extends BuildResults {
   }
 
   @override
-  BuildResults rebuild(void Function(BuildResultsBuilder) updates) =>
+  BuildResults rebuild(void updates(BuildResultsBuilder b)) =>
       (toBuilder()..update(updates)).build();
 
   @override
@@ -375,7 +373,7 @@ class BuildResultsBuilder
   }
 
   @override
-  void update(void Function(BuildResultsBuilder) updates) {
+  void update(void updates(BuildResultsBuilder b)) {
     if (updates != null) updates(this);
   }
 
@@ -400,4 +398,4 @@ class BuildResultsBuilder
   }
 }
 
-// ignore_for_file: always_put_control_body_on_new_line,always_specify_types,annotate_overrides,avoid_annotating_with_dynamic,avoid_as,avoid_catches_without_on_clauses,avoid_returning_this,lines_longer_than_80_chars,omit_local_variable_types,prefer_expression_function_bodies,sort_constructors_first,test_types_in_equals,unnecessary_const,unnecessary_new
+// ignore_for_file: always_put_control_body_on_new_line,annotate_overrides,avoid_annotating_with_dynamic,avoid_as,avoid_catches_without_on_clauses,avoid_returning_this,lines_longer_than_80_chars,omit_local_variable_types,prefer_expression_function_bodies,sort_constructors_first,test_types_in_equals,unnecessary_const,unnecessary_new

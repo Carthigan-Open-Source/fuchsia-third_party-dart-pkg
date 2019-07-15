@@ -6,6 +6,7 @@
 # Compile again with changing modules.
 
 type: newworld
+strong: true
 modules:
   foo:
     foo/foo.dart: |
