@@ -31,6 +31,9 @@ String _coerceRefType(String typeName) {
   return typeName;
 }
 
+String _typeRefListToString(List<TypeRef> types) =>
+    'const [' + types.map((e) => "'" + e.name + "'").join(',') + ']';
+
 final String _headerCode = r'''
 // Copyright (c) 2015, the Dart project authors.  Please see the AUTHORS file
 // for details. All rights reserved. Use of this source code is governed by a
@@ -144,7 +147,7 @@ final String _implCode = r'''
       String streamId = map['params']['streamId'];
       Map event = map['params']['event'];
       event['_data'] = data;
-      _getEventController(streamId).add(createServiceObject(event));
+      _getEventController(streamId).add(createServiceObject(event, const ['Event']));
     }
   }
 
@@ -178,7 +181,7 @@ final String _implCode = r'''
   void _processResponse(Map<String, dynamic> json) {
     Completer completer = _completers.remove(json['id']);
     String methodName = _methodCalls.remove(json['id']);
-
+    List<String> returnTypes = _methodReturnTypes[methodName];
     if (completer == null) {
       _log.severe('unmatched request response: ${jsonEncode(json)}');
     } else if (json['error'] != null) {
@@ -189,7 +192,7 @@ final String _implCode = r'''
       if (_typeFactories[type] == null) {
         completer.complete(Response.parse(result));
       } else {
-        completer.complete(createServiceObject(result));
+        completer.complete(createServiceObject(result, returnTypes));
       }
     }
   }
@@ -208,7 +211,7 @@ final String _implCode = r'''
     final Map params = json['params'];
     if (method == 'streamNotify') {
       String streamId = params['streamId'];
-      _getEventController(streamId).add(createServiceObject(params['event']));
+      _getEventController(streamId).add(createServiceObject(params['event'], const ['Event']));
     } else {
       await _routeRequest(method, params);
     }
@@ -387,7 +390,7 @@ class Api extends Member with ApiParseUtil {
     }
 
     for (Type type in types) {
-      type.removeDuplicateFieldDefs();
+      type.calculateFieldOverrides();
     }
 
     Method streamListenMethod =
@@ -454,13 +457,20 @@ const String undocumented = 'undocumented';
 /// This is useful for handling the results of the Stdout or Stderr events.
 String decodeBase64(String str) => utf8.decode(base64.decode(str));
 
-Object createServiceObject(dynamic json) {
+// Returns true if a response is the Dart `null` instance.
+bool _isNullInstance(Map json) => ((json['type'] == '@Instance') &&
+                                  (json['kind'] == 'Null'));
+
+Object createServiceObject(dynamic json, List<String> expectedTypes) {
   if (json == null) return null;
 
   if (json is List) {
-    return json.map((e) => createServiceObject(e)).toList();
+    return json.map((e) => createServiceObject(e, expectedTypes)).toList();
   } else if (json is Map) {
     String type = json['type'];
+    if (_isNullInstance(json) && (!expectedTypes.contains(type))) {
+      return null;
+    }
     if (_typeFactories[type] == null) {
       return null;
     } else {
@@ -499,9 +509,17 @@ typedef ServiceCallback = Future<Map<String, dynamic>> Function(
 
 ''');
     gen.writeln();
-    gen.write('Map<String, Function> _typeFactories = {');
+    gen.writeln('Map<String, Function> _typeFactories = {');
     types.forEach((Type type) {
       gen.writeln("'${type.rawName}': ${type.publicName}.parse,");
+    });
+    gen.writeln('};');
+    gen.writeln();
+
+    gen.writeln('Map<String, List<String>> _methodReturnTypes = {');
+    methods.forEach((Method method) {
+      String returnTypes = _typeRefListToString(method.returnType.types);
+      gen.writeln("'${method.name}' : $returnTypes,");
     });
     gen.writeln('};');
     gen.writeln();
@@ -1334,7 +1352,7 @@ class Type extends Member {
         if (name == 'AllocationProfile' && field.type.name == 'int') {
           gen.write(
               "${field.generatableName} = json['${field.name}'] is String ? "
-                  "int.parse(json['${field.name}']) : json['${field.name}']");
+              "int.parse(json['${field.name}']) : json['${field.name}']");
         } else {
           gen.write("${field.generatableName} = json['${field.name}']");
         }
@@ -1387,6 +1405,7 @@ class Type extends Member {
             "((dynamic list) => new List<int>.from(list)));");
       } else if (field.type.isArray) {
         TypeRef fieldType = field.type.types.first;
+        String typesList = _typeRefListToString(field.type.types);
         String ref = "json['${field.name}']";
         if (field.optional) {
           if (fieldType.isListTypeSimple) {
@@ -1394,7 +1413,7 @@ class Type extends Member {
                 "new List<${fieldType.listTypeArg}>.from($ref);");
           } else {
             gen.writeln("${field.generatableName} = $ref == null ? null : "
-                "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref));");
+                "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref, $typesList));");
           }
         } else {
           if (fieldType.isListTypeSimple) {
@@ -1412,16 +1431,17 @@ class Type extends Member {
             // field named 'samples' instead of 'instances'.
             if (name == 'InstanceSet') {
               gen.writeln("${field.generatableName} = "
-                  "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref ?? json['samples']));");
+                  "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref ?? json['samples'], $typesList));");
             } else {
               gen.writeln("${field.generatableName} = "
-                  "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref));");
+                  "new List<${fieldType.listTypeArg}>.from(createServiceObject($ref, $typesList));");
             }
           }
         }
       } else {
+        String typesList = _typeRefListToString(field.type.types);
         gen.writeln("${field.generatableName} = "
-            "createServiceObject(json['${field.name}']);");
+            "createServiceObject(json['${field.name}'], $typesList);");
       }
     });
     if (fields.isNotEmpty) {
@@ -1599,13 +1619,12 @@ Map<String, dynamic> toJson() {
     new TypeParser(token).parseInto(this);
   }
 
-  void removeDuplicateFieldDefs() {
+  void calculateFieldOverrides() {
     for (TypeField field in fields.toList()) {
       if (superName == null) continue;
 
       if (getSuper().hasField(field.name)) {
-        print('Removing duplicate field def: ${name}.${field.name}.');
-        fields.remove(field);
+        field.setOverrides();
       }
     }
   }
@@ -1633,8 +1652,13 @@ class TypeField extends Member {
   String name;
   bool optional = false;
   String defaultValue;
+  bool overrides = false;
 
   TypeField(this.parent, this._docs);
+
+  void setOverrides() {
+    overrides = true;
+  }
 
   String get docs {
     String str = _docs == null ? '' : _docs;
@@ -1653,6 +1677,7 @@ class TypeField extends Member {
   void generate(DartGenerator gen) {
     if (docs.isNotEmpty) gen.writeDocs(docs);
     if (optional) gen.write('@optional ');
+    if (overrides) gen.write('@override ');
     String typeName =
         api.isEnumName(type.name) ? '/*${type.name}*/ String' : type.name;
     gen.writeStatement('${typeName} ${generatableName};');
@@ -1749,7 +1774,7 @@ class TextOutputVisitor implements NodeVisitor {
   TextOutputVisitor();
 
   bool visitElementBefore(Element element) {
-    if (element.tag == 'em') {
+    if (element.tag == 'em' || element.tag == 'code') {
       buf.write('`');
       _em = true;
     } else if (element.tag == 'p') {
@@ -1759,9 +1784,6 @@ class TextOutputVisitor implements NodeVisitor {
       _blockquote = true;
     } else if (element.tag == 'a') {
       _href = true;
-    } else {
-      print('unknown tag: ${element.tag}');
-      buf.write(renderToHtml([element]));
     }
 
     return true;
@@ -1783,16 +1805,19 @@ class TextOutputVisitor implements NodeVisitor {
   }
 
   void visitElementAfter(Element element) {
-    if (element.tag == 'p') {
+    if (element.tag == 'em' || element.tag == 'code') {
+      buf.write('`');
+      _em = false;
+    } else if (element.tag == 'p') {
       buf.write('\n\n');
-    } else if (element.tag == 'a') {
-      _href = false;
     } else if (element.tag == 'blockquote') {
       //buf.write('```\n');
       _blockquote = false;
-    } else if (element.tag == 'em') {
-      buf.write('`');
-      _em = false;
+    } else if (element.tag == 'a') {
+      _href = false;
+    } else {
+      print('             </${element.tag}>');
+      buf.write(renderToHtml([element]));
     }
   }
 

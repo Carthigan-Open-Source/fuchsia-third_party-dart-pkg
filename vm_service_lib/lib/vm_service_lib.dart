@@ -17,7 +17,7 @@ import 'src/service_extension_registry.dart';
 
 export 'src/service_extension_registry.dart' show ServiceExtensionRegistry;
 
-const String vmServiceVersion = '3.21.0';
+const String vmServiceVersion = '3.22.0';
 
 /// @optional
 const String optional = 'optional';
@@ -29,13 +29,20 @@ const String undocumented = 'undocumented';
 /// This is useful for handling the results of the Stdout or Stderr events.
 String decodeBase64(String str) => utf8.decode(base64.decode(str));
 
-Object createServiceObject(dynamic json) {
+// Returns true if a response is the Dart `null` instance.
+bool _isNullInstance(Map json) =>
+    ((json['type'] == '@Instance') && (json['kind'] == 'Null'));
+
+Object createServiceObject(dynamic json, List<String> expectedTypes) {
   if (json == null) return null;
 
   if (json is List) {
-    return json.map((e) => createServiceObject(e)).toList();
+    return json.map((e) => createServiceObject(e, expectedTypes)).toList();
   } else if (json is Map) {
     String type = json['type'];
+    if (_isNullInstance(json) && (!expectedTypes.contains(type))) {
+      return null;
+    }
     if (_typeFactories[type] == null) {
       return null;
     } else {
@@ -142,6 +149,48 @@ Map<String, Function> _typeFactories = {
   'HeapSpace': HeapSpace.parse,
 };
 
+Map<String, List<String>> _methodReturnTypes = {
+  'addBreakpoint': const ['Breakpoint'],
+  'addBreakpointWithScriptUri': const ['Breakpoint'],
+  'addBreakpointAtEntry': const ['Breakpoint'],
+  'clearVMTimeline': const ['Success'],
+  'invoke': const ['InstanceRef', 'ErrorRef', 'Sentinel'],
+  'evaluate': const ['InstanceRef', 'ErrorRef', 'Sentinel'],
+  'evaluateInFrame': const ['InstanceRef', 'ErrorRef', 'Sentinel'],
+  'getAllocationProfile': const ['AllocationProfile'],
+  'getFlagList': const ['FlagList'],
+  'getInstances': const ['InstanceSet'],
+  'getIsolate': const ['Isolate', 'Sentinel'],
+  'getMemoryUsage': const ['MemoryUsage', 'Sentinel'],
+  'getScripts': const ['ScriptList'],
+  'getObject': const ['Obj', 'Sentinel'],
+  'getStack': const ['Stack'],
+  'getSourceReport': const ['SourceReport'],
+  'getVersion': const ['Version'],
+  'getVM': const ['VM'],
+  'getVMTimeline': const ['Timeline'],
+  'getVMTimelineFlags': const ['TimelineFlags'],
+  'getVMTimelineMicros': const ['Timestamp'],
+  'pause': const ['Success'],
+  'kill': const ['Success'],
+  'reloadSources': const ['ReloadReport'],
+  'removeBreakpoint': const ['Success'],
+  'resume': const ['Success'],
+  'setExceptionPauseMode': const ['Success'],
+  'setFlag': const ['Success'],
+  'setLibraryDebuggable': const ['Success'],
+  'setName': const ['Success'],
+  'setVMName': const ['Success'],
+  'setVMTimelineFlags': const ['Success'],
+  'streamCancel': const ['Success'],
+  'streamListen': const ['Success'],
+  '_collectAllGarbage': const ['Success'],
+  '_requestHeapSnapshot': const ['Success'],
+  '_clearCpuProfile': const ['Success'],
+  '_getCpuProfile': const ['_CpuProfile'],
+  '_registerService': const ['Success'],
+};
+
 /// A class representation of the Dart VM Service Protocol.
 ///
 /// Both clients and servers should implement this interface.
@@ -242,9 +291,8 @@ abstract class VmServiceInterface {
   ///
   /// If `disableBreakpoints` is provided and set to true, any breakpoints hit
   /// as a result of this invocation are ignored, including pauses resulting
-  /// from a call to <code>debugger()</code>debugger() from
-  /// <code>dart:developer</code>dart:developer. Defaults to false if not
-  /// provided.
+  /// from a call to `debugger()` from `dart:developer`. Defaults to false if
+  /// not provided.
   ///
   /// If `targetId` or any element of `argumentIds` is a temporary id which has
   /// expired, then the `Expired` [Sentinel] is returned.
@@ -364,9 +412,8 @@ abstract class VmServiceInterface {
   /// The `getInstances` RPC is used to retrieve a set of instances which are of
   /// a specific type.
   ///
-  /// `objectId` is the ID of the <code>Class</code>Class to retrieve instances
-  /// for. `objectId` must be the ID of a <code>Class</code>Class, otherwise an
-  /// error is returned.
+  /// `objectId` is the ID of the `Class` to retrieve instances for. `objectId`
+  /// must be the ID of a `Class`, otherwise an error is returned.
   ///
   /// `limit` is the maximum number of instances to be returned.
   ///
@@ -495,19 +542,16 @@ abstract class VmServiceInterface {
   ///
   /// The `timeOriginMicros` parameter is the beginning of the time range used
   /// to filter timeline events. It uses the same monotonic clock as
-  /// dart:developer's <code>Timeline.now</code>Timeline.now and the VM
-  /// embedding API's <code>Dart_TimelineGetMicros</code>Dart_TimelineGetMicros.
-  /// See [getVMTimelineMicros] for access to this clock through the service
-  /// protocol.
+  /// dart:developer's `Timeline.now` and the VM embedding API's
+  /// `Dart_TimelineGetMicros`. See [getVMTimelineMicros] for access to this
+  /// clock through the service protocol.
   ///
   /// The `timeExtentMicros` parameter specifies how large the time range used
   /// to filter timeline events should be.
   ///
   /// For example, given `timeOriginMicros` and `timeExtentMicros`, only
   /// timeline events from the following time range will be returned:
-  /// <code>(timeOriginMicros, timeOriginMicros +
-  /// timeExtentMicros)</code>(timeOriginMicros, timeOriginMicros +
-  /// timeExtentMicros).
+  /// `(timeOriginMicros, timeOriginMicros + timeExtentMicros)`.
   ///
   /// If `getVMTimeline` is invoked while the current recorder is one of Fuchsia
   /// or Systrace, the `114` error code, invalid timeline request, will be
@@ -524,11 +568,8 @@ abstract class VmServiceInterface {
   Future<TimelineFlags> getVMTimelineFlags();
 
   /// The `getVMTimelineMicros` RPC returns the current time stamp from the
-  /// clock used by the timeline, similar to
-  /// <code>Timeline.now</code>Timeline.now in
-  /// <code>dart:developer</code>dart:developer and
-  /// <code>Dart_TimelineGetMicros</code>Dart_TimelineGetMicros in the VM
-  /// embedding API.
+  /// clock used by the timeline, similar to `Timeline.now` in `dart:developer`
+  /// and `Dart_TimelineGetMicros` in the VM embedding API.
   ///
   /// See [Timestamp] and [getVMTimeline].
   Future<Timestamp> getVMTimelineMicros();
@@ -543,12 +584,22 @@ abstract class VmServiceInterface {
   Future<Success> pause(String isolateId);
 
   /// The `kill` RPC is used to kill an isolate as if by dart:isolate's
-  /// <code>Isolate.kill(IMMEDIATE)</code>Isolate.kill(IMMEDIATE).
+  /// `Isolate.kill(IMMEDIATE)`.
   ///
   /// The isolate is killed regardless of whether it is paused or running.
   ///
   /// See [Success].
   Future<Success> kill(String isolateId);
+
+  /// Registers a service that can be invoked by other VM service clients, where
+  /// `service` is the name of the service to advertise and `alias` is an
+  /// alternative name for the registered service.
+  ///
+  /// Requests made to the new service will be forwarded to the client which
+  /// originally registered the service.
+  ///
+  /// See [Success].
+  Future<Success> registerService(String service, String alias);
 
   /// The `reloadSources` RPC is used to perform a hot reload of an Isolate's
   /// sources.
@@ -681,6 +732,7 @@ abstract class VmServiceInterface {
   /// Extension | Extension
   /// Timeline | TimelineEvents
   /// Logging | Logging
+  /// Service | ServiceRegistered, ServiceUnregistered
   ///
   /// Additionally, some embedders provide the `Stdout` and `Stderr` streams.
   /// These streams allow the client to subscribe to writes to stdout and
@@ -713,8 +765,6 @@ abstract class VmServiceInterface {
   /// `tags` is one of UserVM, UserOnly, VMUser, VMOnly, or None.
   @undocumented
   Future<CpuProfile> getCpuProfile(String isolateId, String tags);
-  @undocumented
-  Future<Success> registerService(String service, String alias);
 }
 
 /// A Dart VM Service Protocol connection that delegates requests to a
@@ -927,6 +977,12 @@ class VmServerConnection {
             params['isolateId'],
           );
           break;
+        case 'registerService':
+          response = await _serviceImplementation.registerService(
+            params['service'],
+            params['alias'],
+          );
+          break;
         case 'reloadSources':
           response = await _serviceImplementation.reloadSources(
             params['isolateId'],
@@ -1119,6 +1175,9 @@ class VmService implements VmServiceInterface {
 
   // Logging
   Stream<Event> get onLoggingEvent => _getEventController('Logging').stream;
+
+  // ServiceRegistered, ServiceUnregistered
+  Stream<Event> get onServiceEvent => _getEventController('Service').stream;
 
   // WriteEvent
   Stream<Event> get onStdoutEvent => _getEventController('Stdout').stream;
@@ -1348,6 +1407,11 @@ class VmService implements VmServiceInterface {
   }
 
   @override
+  Future<Success> registerService(String service, String alias) {
+    return _call('registerService', {'service': service, 'alias': alias});
+  }
+
+  @override
   Future<ReloadReport> reloadSources(
     String isolateId, {
     bool force,
@@ -1466,12 +1530,6 @@ class VmService implements VmServiceInterface {
     return _call('_getCpuProfile', {'isolateId': isolateId, 'tags': tags});
   }
 
-  @undocumented
-  @override
-  Future<Success> registerService(String service, String alias) {
-    return _call('_registerService', {'service': service, 'alias': alias});
-  }
-
   /// Call an arbitrary service protocol method. This allows clients to call
   /// methods not explicitly exposed by this library.
   Future<Response> callMethod(String method, {String isolateId, Map args}) {
@@ -1557,7 +1615,8 @@ class VmService implements VmServiceInterface {
       String streamId = map['params']['streamId'];
       Map event = map['params']['event'];
       event['_data'] = data;
-      _getEventController(streamId).add(createServiceObject(event));
+      _getEventController(streamId)
+          .add(createServiceObject(event, const ['Event']));
     }
   }
 
@@ -1589,7 +1648,7 @@ class VmService implements VmServiceInterface {
   void _processResponse(Map<String, dynamic> json) {
     Completer completer = _completers.remove(json['id']);
     String methodName = _methodCalls.remove(json['id']);
-
+    List<String> returnTypes = _methodReturnTypes[methodName];
     if (completer == null) {
       _log.severe('unmatched request response: ${jsonEncode(json)}');
     } else if (json['error'] != null) {
@@ -1600,7 +1659,7 @@ class VmService implements VmServiceInterface {
       if (_typeFactories[type] == null) {
         completer.complete(Response.parse(result));
       } else {
-        completer.complete(createServiceObject(result));
+        completer.complete(createServiceObject(result, returnTypes));
       }
     }
   }
@@ -1619,7 +1678,8 @@ class VmService implements VmServiceInterface {
     final Map params = json['params'];
     if (method == 'streamNotify') {
       String streamId = params['streamId'];
-      _getEventController(streamId).add(createServiceObject(params['event']));
+      _getEventController(streamId)
+          .add(createServiceObject(params['event'], const ['Event']));
     } else {
       await _routeRequest(method, params);
     }
@@ -1741,6 +1801,7 @@ class EventStreams {
   static const String kExtension = 'Extension';
   static const String kTimeline = 'Timeline';
   static const String kLogging = 'Logging';
+  static const String kService = 'Service';
   static const String kStdout = 'Stdout';
   static const String kStderr = 'Stderr';
 }
@@ -2011,15 +2072,16 @@ class AllocationProfile extends Response {
 
   AllocationProfile._fromJson(Map<String, dynamic> json)
       : super._fromJson(json) {
-    memoryUsage = createServiceObject(json['memoryUsage']);
+    memoryUsage =
+        createServiceObject(json['memoryUsage'], const ['MemoryUsage']);
     dateLastAccumulatorReset = json['dateLastAccumulatorReset'] is String
         ? int.parse(json['dateLastAccumulatorReset'])
         : json['dateLastAccumulatorReset'];
     dateLastServiceGC = json['dateLastServiceGC'] is String
         ? int.parse(json['dateLastServiceGC'])
         : json['dateLastServiceGC'];
-    members =
-        new List<ClassHeapStats>.from(createServiceObject(json['members']));
+    members = new List<ClassHeapStats>.from(
+        createServiceObject(json['members'], const ['ClassHeapStats']));
   }
 
   @override
@@ -2059,8 +2121,9 @@ class BoundField {
   BoundField();
 
   BoundField._fromJson(Map<String, dynamic> json) {
-    decl = createServiceObject(json['decl']);
-    value = createServiceObject(json['value']);
+    decl = createServiceObject(json['decl'], const ['FieldRef']);
+    value =
+        createServiceObject(json['value'], const ['InstanceRef', 'Sentinel']);
   }
 
   Map<String, dynamic> toJson() {
@@ -2108,7 +2171,8 @@ class BoundVariable extends Response {
 
   BoundVariable._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    value = createServiceObject(json['value']);
+    value = createServiceObject(
+        json['value'], const ['InstanceRef', 'TypeArgumentsRef', 'Sentinel']);
     declarationTokenPos = json['declarationTokenPos'];
     scopeStartTokenPos = json['scopeStartTokenPos'];
     scopeEndTokenPos = json['scopeEndTokenPos'];
@@ -2166,7 +2230,8 @@ class Breakpoint extends Obj {
     breakpointNumber = json['breakpointNumber'];
     resolved = json['resolved'];
     isSyntheticAsyncContinuation = json['isSyntheticAsyncContinuation'];
-    location = createServiceObject(json['location']);
+    location = createServiceObject(
+        json['location'], const ['SourceLocation', 'UnresolvedSourceLocation']);
   }
 
   @override
@@ -2284,20 +2349,22 @@ class Class extends Obj {
 
   Class._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    error = createServiceObject(json['error']);
+    error = createServiceObject(json['error'], const ['ErrorRef']);
     isAbstract = json['abstract'];
     isConst = json['const'];
-    library = createServiceObject(json['library']);
-    location = createServiceObject(json['location']);
-    superClass = createServiceObject(json['super']);
-    superType = createServiceObject(json['superType']);
-    interfaces =
-        new List<InstanceRef>.from(createServiceObject(json['interfaces']));
-    mixin = createServiceObject(json['mixin']);
-    fields = new List<FieldRef>.from(createServiceObject(json['fields']));
-    functions = new List<FuncRef>.from(createServiceObject(json['functions']));
-    subclasses =
-        new List<ClassRef>.from(createServiceObject(json['subclasses']));
+    library = createServiceObject(json['library'], const ['ObjRef']);
+    location = createServiceObject(json['location'], const ['SourceLocation']);
+    superClass = createServiceObject(json['super'], const ['ClassRef']);
+    superType = createServiceObject(json['superType'], const ['InstanceRef']);
+    interfaces = new List<InstanceRef>.from(
+        createServiceObject(json['interfaces'], const ['InstanceRef']));
+    mixin = createServiceObject(json['mixin'], const ['InstanceRef']);
+    fields = new List<FieldRef>.from(
+        createServiceObject(json['fields'], const ['FieldRef']));
+    functions = new List<FuncRef>.from(
+        createServiceObject(json['functions'], const ['FuncRef']));
+    subclasses = new List<ClassRef>.from(
+        createServiceObject(json['subclasses'], const ['ClassRef']));
   }
 
   @override
@@ -2366,7 +2433,7 @@ class ClassHeapStats extends Response {
     bytesCurrent = json['bytesCurrent'];
     instancesAccumulated = json['instancesAccumulated'];
     instancesCurrent = json['instancesCurrent'];
-    classRef = createServiceObject(json['class']);
+    classRef = createServiceObject(json['class'], const ['ClassRef']);
     new_ = json['new'] == null ? null : new List<int>.from(json['new']);
     old = json['old'] == null ? null : new List<int>.from(json['old']);
     promotedBytes = json['promotedBytes'];
@@ -2403,7 +2470,8 @@ class ClassList extends Response {
   ClassList();
 
   ClassList._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    classes = new List<ClassRef>.from(createServiceObject(json['classes']));
+    classes = new List<ClassRef>.from(
+        createServiceObject(json['classes'], const ['ClassRef']));
   }
 
   @override
@@ -2544,9 +2612,9 @@ class Context extends Obj {
 
   Context._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     length = json['length'];
-    parent = createServiceObject(json['parent']);
-    variables =
-        new List<ContextElement>.from(createServiceObject(json['variables']));
+    parent = createServiceObject(json['parent'], const ['Context']);
+    variables = new List<ContextElement>.from(
+        createServiceObject(json['variables'], const ['ContextElement']));
   }
 
   @override
@@ -2579,7 +2647,8 @@ class ContextElement {
   ContextElement();
 
   ContextElement._fromJson(Map<String, dynamic> json) {
-    value = createServiceObject(json['value']);
+    value =
+        createServiceObject(json['value'], const ['InstanceRef', 'Sentinel']);
   }
 
   Map<String, dynamic> toJson() {
@@ -2657,8 +2726,8 @@ class Error extends Obj {
   Error._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     kind = json['kind'];
     message = json['message'];
-    exception = createServiceObject(json['exception']);
-    stacktrace = createServiceObject(json['stacktrace']);
+    exception = createServiceObject(json['exception'], const ['InstanceRef']);
+    stacktrace = createServiceObject(json['stacktrace'], const ['InstanceRef']);
   }
 
   @override
@@ -2843,28 +2912,28 @@ class Event extends Response {
 
   Event._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     kind = json['kind'];
-    isolate = createServiceObject(json['isolate']);
-    vm = createServiceObject(json['vm']);
+    isolate = createServiceObject(json['isolate'], const ['IsolateRef']);
+    vm = createServiceObject(json['vm'], const ['VMRef']);
     timestamp = json['timestamp'];
-    breakpoint = createServiceObject(json['breakpoint']);
+    breakpoint = createServiceObject(json['breakpoint'], const ['Breakpoint']);
     pauseBreakpoints = json['pauseBreakpoints'] == null
         ? null
-        : new List<Breakpoint>.from(
-            createServiceObject(json['pauseBreakpoints']));
-    topFrame = createServiceObject(json['topFrame']);
-    exception = createServiceObject(json['exception']);
+        : new List<Breakpoint>.from(createServiceObject(
+            json['pauseBreakpoints'], const ['Breakpoint']));
+    topFrame = createServiceObject(json['topFrame'], const ['Frame']);
+    exception = createServiceObject(json['exception'], const ['InstanceRef']);
     bytes = json['bytes'];
-    inspectee = createServiceObject(json['inspectee']);
+    inspectee = createServiceObject(json['inspectee'], const ['InstanceRef']);
     extensionRPC = json['extensionRPC'];
     extensionKind = json['extensionKind'];
     extensionData = ExtensionData.parse(json['extensionData']);
     timelineEvents = json['timelineEvents'] == null
         ? null
-        : new List<TimelineEvent>.from(
-            createServiceObject(json['timelineEvents']));
+        : new List<TimelineEvent>.from(createServiceObject(
+            json['timelineEvents'], const ['TimelineEvent']));
     atAsyncSuspension = json['atAsyncSuspension'];
     status = json['status'];
-    logRecord = createServiceObject(json['logRecord']);
+    logRecord = createServiceObject(json['logRecord'], const ['LogRecord']);
     service = json['service'];
     method = json['method'];
     alias = json['alias'];
@@ -2935,8 +3004,9 @@ class FieldRef extends ObjRef {
 
   FieldRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    owner = createServiceObject(json['owner']);
-    declaredType = createServiceObject(json['declaredType']);
+    owner = createServiceObject(json['owner'], const ['ObjRef']);
+    declaredType =
+        createServiceObject(json['declaredType'], const ['InstanceRef']);
     isConst = json['const'];
     isFinal = json['final'];
     isStatic = json['static'];
@@ -3002,13 +3072,15 @@ class Field extends Obj {
 
   Field._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    owner = createServiceObject(json['owner']);
-    declaredType = createServiceObject(json['declaredType']);
+    owner = createServiceObject(json['owner'], const ['ObjRef']);
+    declaredType =
+        createServiceObject(json['declaredType'], const ['InstanceRef']);
     isConst = json['const'];
     isFinal = json['final'];
     isStatic = json['static'];
-    staticValue = createServiceObject(json['staticValue']);
-    location = createServiceObject(json['location']);
+    staticValue =
+        createServiceObject(json['staticValue'], const ['InstanceRef']);
+    location = createServiceObject(json['location'], const ['SourceLocation']);
   }
 
   @override
@@ -3090,7 +3162,8 @@ class FlagList extends Response {
   FlagList();
 
   FlagList._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    flags = new List<Flag>.from(createServiceObject(json['flags']));
+    flags =
+        new List<Flag>.from(createServiceObject(json['flags'], const ['Flag']));
   }
 
   @override
@@ -3132,12 +3205,13 @@ class Frame extends Response {
 
   Frame._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     index = json['index'];
-    function = createServiceObject(json['function']);
-    code = createServiceObject(json['code']);
-    location = createServiceObject(json['location']);
+    function = createServiceObject(json['function'], const ['FuncRef']);
+    code = createServiceObject(json['code'], const ['CodeRef']);
+    location = createServiceObject(json['location'], const ['SourceLocation']);
     vars = json['vars'] == null
         ? null
-        : new List<BoundVariable>.from(createServiceObject(json['vars']));
+        : new List<BoundVariable>.from(
+            createServiceObject(json['vars'], const ['BoundVariable']));
     kind = json['kind'];
   }
 
@@ -3182,7 +3256,8 @@ class FuncRef extends ObjRef {
 
   FuncRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    owner = createServiceObject(json['owner']);
+    owner = createServiceObject(
+        json['owner'], const ['LibraryRef', 'ClassRef', 'FuncRef']);
     isStatic = json['static'];
     isConst = json['const'];
   }
@@ -3234,9 +3309,10 @@ class Func extends Obj {
 
   Func._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    owner = createServiceObject(json['owner']);
-    location = createServiceObject(json['location']);
-    code = createServiceObject(json['code']);
+    owner = createServiceObject(
+        json['owner'], const ['LibraryRef', 'ClassRef', 'FuncRef']);
+    location = createServiceObject(json['location'], const ['SourceLocation']);
+    code = createServiceObject(json['code'], const ['CodeRef']);
   }
 
   @override
@@ -3351,14 +3427,15 @@ class InstanceRef extends ObjRef {
 
   InstanceRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     kind = json['kind'];
-    classRef = createServiceObject(json['class']);
+    classRef = createServiceObject(json['class'], const ['ClassRef']);
     valueAsString = json['valueAsString'];
     valueAsStringIsTruncated = json['valueAsStringIsTruncated'] ?? false;
     length = json['length'];
     name = json['name'];
-    typeClass = createServiceObject(json['typeClass']);
-    parameterizedClass = createServiceObject(json['parameterizedClass']);
-    pattern = createServiceObject(json['pattern']);
+    typeClass = createServiceObject(json['typeClass'], const ['ClassRef']);
+    parameterizedClass =
+        createServiceObject(json['parameterizedClass'], const ['ClassRef']);
+    pattern = createServiceObject(json['pattern'], const ['InstanceRef']);
   }
 
   @override
@@ -3395,6 +3472,10 @@ class Instance extends Obj {
 
   /// What kind of instance is this?
   /*InstanceKind*/ String kind;
+
+  /// Instance references always include their class.
+  @override
+  ClassRef classRef;
 
   /// The value of this instance as a string.
   ///
@@ -3553,13 +3634,14 @@ class Instance extends Obj {
   @optional
   FuncRef closureFunction;
 
-  /// TODO(devoncarew): this can return an InstanceRef
-  ///
   /// The context associated with a Closure instance.
   ///
   /// Provided for instance kinds:
-  /// - Closure@Context closureContext [optional]; The referent of a
-  /// MirrorReference instance.
+  ///  - Closure
+  @optional
+  ContextRef closureContext;
+
+  /// The referent of a MirrorReference instance.
   ///
   /// Provided for instance kinds:
   ///  - MirrorReference
@@ -3642,36 +3724,47 @@ class Instance extends Obj {
 
   Instance._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     kind = json['kind'];
+    classRef = createServiceObject(json['class'], const ['ClassRef']);
     valueAsString = json['valueAsString'];
     valueAsStringIsTruncated = json['valueAsStringIsTruncated'] ?? false;
     length = json['length'];
     offset = json['offset'];
     count = json['count'];
     name = json['name'];
-    typeClass = createServiceObject(json['typeClass']);
-    parameterizedClass = createServiceObject(json['parameterizedClass']);
+    typeClass = createServiceObject(json['typeClass'], const ['ClassRef']);
+    parameterizedClass =
+        createServiceObject(json['parameterizedClass'], const ['ClassRef']);
     fields = json['fields'] == null
         ? null
-        : new List<BoundField>.from(createServiceObject(json['fields']));
+        : new List<BoundField>.from(
+            createServiceObject(json['fields'], const ['BoundField']));
     elements = json['elements'] == null
         ? null
-        : new List<dynamic>.from(createServiceObject(json['elements']));
+        : new List<dynamic>.from(
+            createServiceObject(json['elements'], const ['dynamic']));
     associations = json['associations'] == null
         ? null
         : new List<MapAssociation>.from(
             _createSpecificObject(json['associations'], MapAssociation.parse));
     bytes = json['bytes'];
-    closureFunction = createServiceObject(json['closureFunction']);
-    mirrorReferent = createServiceObject(json['mirrorReferent']);
+    closureFunction =
+        createServiceObject(json['closureFunction'], const ['FuncRef']);
+    closureContext =
+        createServiceObject(json['closureContext'], const ['ContextRef']);
+    mirrorReferent =
+        createServiceObject(json['mirrorReferent'], const ['InstanceRef']);
     pattern = json['pattern'];
     isCaseSensitive = json['isCaseSensitive'];
     isMultiLine = json['isMultiLine'];
-    propertyKey = createServiceObject(json['propertyKey']);
-    propertyValue = createServiceObject(json['propertyValue']);
-    typeArguments = createServiceObject(json['typeArguments']);
+    propertyKey =
+        createServiceObject(json['propertyKey'], const ['InstanceRef']);
+    propertyValue =
+        createServiceObject(json['propertyValue'], const ['InstanceRef']);
+    typeArguments =
+        createServiceObject(json['typeArguments'], const ['TypeArgumentsRef']);
     parameterIndex = json['parameterIndex'];
-    targetType = createServiceObject(json['targetType']);
-    bound = createServiceObject(json['bound']);
+    targetType = createServiceObject(json['targetType'], const ['InstanceRef']);
+    bound = createServiceObject(json['bound'], const ['InstanceRef']);
   }
 
   @override
@@ -3680,6 +3773,7 @@ class Instance extends Obj {
     json['type'] = 'Instance';
     json.addAll({
       'kind': kind,
+      'class': classRef.toJson(),
     });
     _setIfNotNull(json, 'valueAsString', valueAsString);
     _setIfNotNull(
@@ -3697,6 +3791,7 @@ class Instance extends Obj {
         json, 'associations', associations?.map((f) => f?.toJson())?.toList());
     _setIfNotNull(json, 'bytes', bytes);
     _setIfNotNull(json, 'closureFunction', closureFunction?.toJson());
+    _setIfNotNull(json, 'closureContext', closureContext?.toJson());
     _setIfNotNull(json, 'mirrorReferent', mirrorReferent?.toJson());
     _setIfNotNull(json, 'pattern', pattern);
     _setIfNotNull(json, 'isCaseSensitive', isCaseSensitive);
@@ -3714,7 +3809,8 @@ class Instance extends Obj {
 
   operator ==(other) => other is Instance && id == other.id;
 
-  String toString() => '[Instance type: ${type}, id: ${id}, kind: ${kind}]';
+  String toString() => '[Instance ' //
+      'type: ${type}, id: ${id}, kind: ${kind}, classRef: ${classRef}]';
 }
 
 /// `IsolateRef` is a reference to an `Isolate` object.
@@ -3827,13 +3923,13 @@ class Isolate extends Response {
     runnable = json['runnable'];
     livePorts = json['livePorts'];
     pauseOnExit = json['pauseOnExit'];
-    pauseEvent = createServiceObject(json['pauseEvent']);
-    rootLib = createServiceObject(json['rootLib']);
-    libraries =
-        new List<LibraryRef>.from(createServiceObject(json['libraries']));
-    breakpoints =
-        new List<Breakpoint>.from(createServiceObject(json['breakpoints']));
-    error = createServiceObject(json['error']);
+    pauseEvent = createServiceObject(json['pauseEvent'], const ['Event']);
+    rootLib = createServiceObject(json['rootLib'], const ['LibraryRef']);
+    libraries = new List<LibraryRef>.from(
+        createServiceObject(json['libraries'], const ['LibraryRef']));
+    breakpoints = new List<Breakpoint>.from(
+        createServiceObject(json['breakpoints'], const ['Breakpoint']));
+    error = createServiceObject(json['error'], const ['Error']);
     exceptionPauseMode = json['exceptionPauseMode'];
     extensionRPCs = json['extensionRPCs'] == null
         ? null
@@ -3886,8 +3982,8 @@ class InstanceSet extends Response {
 
   InstanceSet._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     totalCount = json['totalCount'];
-    instances = new List<ObjRef>.from(
-        createServiceObject(json['instances'] ?? json['samples']));
+    instances = new List<ObjRef>.from(createServiceObject(
+        json['instances'] ?? json['samples'], const ['ObjRef']));
   }
 
   @override
@@ -3981,10 +4077,14 @@ class Library extends Obj {
     debuggable = json['debuggable'];
     dependencies = new List<LibraryDependency>.from(
         _createSpecificObject(json['dependencies'], LibraryDependency.parse));
-    scripts = new List<ScriptRef>.from(createServiceObject(json['scripts']));
-    variables = new List<FieldRef>.from(createServiceObject(json['variables']));
-    functions = new List<FuncRef>.from(createServiceObject(json['functions']));
-    classes = new List<ClassRef>.from(createServiceObject(json['classes']));
+    scripts = new List<ScriptRef>.from(
+        createServiceObject(json['scripts'], const ['ScriptRef']));
+    variables = new List<FieldRef>.from(
+        createServiceObject(json['variables'], const ['FieldRef']));
+    functions = new List<FuncRef>.from(
+        createServiceObject(json['functions'], const ['FuncRef']));
+    classes = new List<ClassRef>.from(
+        createServiceObject(json['classes'], const ['ClassRef']));
   }
 
   @override
@@ -4034,7 +4134,7 @@ class LibraryDependency {
     isImport = json['isImport'];
     isDeferred = json['isDeferred'];
     prefix = json['prefix'];
-    target = createServiceObject(json['target']);
+    target = createServiceObject(json['target'], const ['LibraryRef']);
   }
 
   Map<String, dynamic> toJson() {
@@ -4087,14 +4187,14 @@ class LogRecord extends Response {
   LogRecord();
 
   LogRecord._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    message = createServiceObject(json['message']);
+    message = createServiceObject(json['message'], const ['InstanceRef']);
     time = json['time'];
     level = json['level'];
     sequenceNumber = json['sequenceNumber'];
-    loggerName = createServiceObject(json['loggerName']);
-    zone = createServiceObject(json['zone']);
-    error = createServiceObject(json['error']);
-    stackTrace = createServiceObject(json['stackTrace']);
+    loggerName = createServiceObject(json['loggerName'], const ['InstanceRef']);
+    zone = createServiceObject(json['zone'], const ['InstanceRef']);
+    error = createServiceObject(json['error'], const ['InstanceRef']);
+    stackTrace = createServiceObject(json['stackTrace'], const ['InstanceRef']);
   }
 
   @override
@@ -4130,8 +4230,9 @@ class MapAssociation {
   MapAssociation();
 
   MapAssociation._fromJson(Map<String, dynamic> json) {
-    key = createServiceObject(json['key']);
-    value = createServiceObject(json['value']);
+    key = createServiceObject(json['key'], const ['InstanceRef', 'Sentinel']);
+    value =
+        createServiceObject(json['value'], const ['InstanceRef', 'Sentinel']);
   }
 
   Map<String, dynamic> toJson() {
@@ -4146,7 +4247,7 @@ class MapAssociation {
   String toString() => '[MapAssociation key: ${key}, value: ${value}]';
 }
 
-/// An `MemoryUsage` object provides heap usage information for a specific
+/// A `MemoryUsage` object provides heap usage information for a specific
 /// isolate at a given point in time.
 class MemoryUsage extends Response {
   static MemoryUsage parse(Map<String, dynamic> json) =>
@@ -4228,8 +4329,8 @@ class Message extends Response {
     name = json['name'];
     messageObjectId = json['messageObjectId'];
     size = json['size'];
-    handler = createServiceObject(json['handler']);
-    location = createServiceObject(json['location']);
+    handler = createServiceObject(json['handler'], const ['FuncRef']);
+    location = createServiceObject(json['location'], const ['SourceLocation']);
   }
 
   @override
@@ -4257,14 +4358,23 @@ class NullValRef extends InstanceRef {
   static NullValRef parse(Map<String, dynamic> json) =>
       json == null ? null : new NullValRef._fromJson(json);
 
+  /// Always 'null'.
+  @override
+  String valueAsString;
+
   NullValRef();
 
-  NullValRef._fromJson(Map<String, dynamic> json) : super._fromJson(json);
+  NullValRef._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
+    valueAsString = json['valueAsString'];
+  }
 
   @override
   Map<String, dynamic> toJson() {
     var json = super.toJson();
     json['type'] = '@Null';
+    json.addAll({
+      'valueAsString': valueAsString,
+    });
     return json;
   }
 
@@ -4273,7 +4383,8 @@ class NullValRef extends InstanceRef {
   operator ==(other) => other is NullValRef && id == other.id;
 
   String toString() => '[NullValRef ' //
-      'type: ${type}, id: ${id}, kind: ${kind}, classRef: ${classRef}]';
+      'type: ${type}, id: ${id}, kind: ${kind}, classRef: ${classRef}, ' //
+      'valueAsString: ${valueAsString}]';
 }
 
 /// A `NullVal` object represents the Dart language value null.
@@ -4281,14 +4392,23 @@ class NullVal extends Instance {
   static NullVal parse(Map<String, dynamic> json) =>
       json == null ? null : new NullVal._fromJson(json);
 
+  /// Always 'null'.
+  @override
+  String valueAsString;
+
   NullVal();
 
-  NullVal._fromJson(Map<String, dynamic> json) : super._fromJson(json);
+  NullVal._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
+    valueAsString = json['valueAsString'];
+  }
 
   @override
   Map<String, dynamic> toJson() {
     var json = super.toJson();
     json['type'] = 'Null';
+    json.addAll({
+      'valueAsString': valueAsString,
+    });
     return json;
   }
 
@@ -4296,7 +4416,9 @@ class NullVal extends Instance {
 
   operator ==(other) => other is NullVal && id == other.id;
 
-  String toString() => '[NullVal type: ${type}, id: ${id}, kind: ${kind}]';
+  String toString() => '[NullVal ' //
+      'type: ${type}, id: ${id}, kind: ${kind}, classRef: ${classRef}, ' //
+      'valueAsString: ${valueAsString}]';
 }
 
 /// `ObjRef` is a reference to a `Obj`.
@@ -4382,7 +4504,7 @@ class Obj extends Response {
   Obj._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     id = json['id'];
     fixedId = json['fixedId'];
-    classRef = createServiceObject(json['class']);
+    classRef = createServiceObject(json['class'], const ['ClassRef']);
     size = json['size'];
   }
 
@@ -4587,7 +4709,7 @@ class Script extends Obj {
 
   Script._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     uri = json['uri'];
-    library = createServiceObject(json['library']);
+    library = createServiceObject(json['library'], const ['LibraryRef']);
     lineOffset = json['lineOffset'];
     columnOffset = json['columnOffset'];
     source = json['source'];
@@ -4630,7 +4752,8 @@ class ScriptList extends Response {
   ScriptList();
 
   ScriptList._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    scripts = new List<ScriptRef>.from(createServiceObject(json['scripts']));
+    scripts = new List<ScriptRef>.from(
+        createServiceObject(json['scripts'], const ['ScriptRef']));
   }
 
   @override
@@ -4665,7 +4788,7 @@ class SourceLocation extends Response {
   SourceLocation();
 
   SourceLocation._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    script = createServiceObject(json['script']);
+    script = createServiceObject(json['script'], const ['ScriptRef']);
     tokenPos = json['tokenPos'];
     endTokenPos = json['endTokenPos'];
   }
@@ -4710,7 +4833,8 @@ class SourceReport extends Response {
   SourceReport._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     ranges = new List<SourceReportRange>.from(
         _createSpecificObject(json['ranges'], SourceReportRange.parse));
-    scripts = new List<ScriptRef>.from(createServiceObject(json['scripts']));
+    scripts = new List<ScriptRef>.from(
+        createServiceObject(json['scripts'], const ['ScriptRef']));
   }
 
   @override
@@ -4812,7 +4936,7 @@ class SourceReportRange {
     startPos = json['startPos'];
     endPos = json['endPos'];
     compiled = json['compiled'];
-    error = createServiceObject(json['error']);
+    error = createServiceObject(json['error'], const ['ErrorRef']);
     coverage =
         _createSpecificObject(json['coverage'], SourceReportCoverage.parse);
     possibleBreakpoints = json['possibleBreakpoints'] == null
@@ -4857,14 +4981,18 @@ class Stack extends Response {
   Stack();
 
   Stack._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    frames = new List<Frame>.from(createServiceObject(json['frames']));
+    frames = new List<Frame>.from(
+        createServiceObject(json['frames'], const ['Frame']));
     asyncCausalFrames = json['asyncCausalFrames'] == null
         ? null
-        : new List<Frame>.from(createServiceObject(json['asyncCausalFrames']));
+        : new List<Frame>.from(
+            createServiceObject(json['asyncCausalFrames'], const ['Frame']));
     awaiterFrames = json['awaiterFrames'] == null
         ? null
-        : new List<Frame>.from(createServiceObject(json['awaiterFrames']));
-    messages = new List<Message>.from(createServiceObject(json['messages']));
+        : new List<Frame>.from(
+            createServiceObject(json['awaiterFrames'], const ['Frame']));
+    messages = new List<Message>.from(
+        createServiceObject(json['messages'], const ['Message']));
   }
 
   @override
@@ -4922,8 +5050,8 @@ class Timeline extends Response {
   Timeline();
 
   Timeline._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
-    traceEvents =
-        new List<TimelineEvent>.from(createServiceObject(json['traceEvents']));
+    traceEvents = new List<TimelineEvent>.from(
+        createServiceObject(json['traceEvents'], const ['TimelineEvent']));
     timeOriginMicros = json['timeOriginMicros'];
     timeExtentMicros = json['timeExtentMicros'];
   }
@@ -5081,7 +5209,8 @@ class TypeArguments extends Obj {
 
   TypeArguments._fromJson(Map<String, dynamic> json) : super._fromJson(json) {
     name = json['name'];
-    types = new List<InstanceRef>.from(createServiceObject(json['types']));
+    types = new List<InstanceRef>.from(
+        createServiceObject(json['types'], const ['InstanceRef']));
   }
 
   @override
@@ -5145,7 +5274,7 @@ class UnresolvedSourceLocation extends Response {
 
   UnresolvedSourceLocation._fromJson(Map<String, dynamic> json)
       : super._fromJson(json) {
-    script = createServiceObject(json['script']);
+    script = createServiceObject(json['script'], const ['ScriptRef']);
     scriptUri = json['scriptUri'];
     tokenPos = json['tokenPos'];
     line = json['line'];
@@ -5269,7 +5398,8 @@ class VM extends Response {
     version = json['version'];
     pid = json['pid'];
     startTime = json['startTime'];
-    isolates = new List<IsolateRef>.from(createServiceObject(json['isolates']));
+    isolates = new List<IsolateRef>.from(
+        createServiceObject(json['isolates'], const ['IsolateRef']));
   }
 
   @override
@@ -5382,7 +5512,7 @@ class CodeRegion {
     kind = json['kind'];
     inclusiveTicks = json['inclusiveTicks'];
     exclusiveTicks = json['exclusiveTicks'];
-    code = createServiceObject(json['code']);
+    code = createServiceObject(json['code'], const ['CodeRef']);
   }
 
   Map<String, dynamic> toJson() {
@@ -5421,7 +5551,7 @@ class ProfileFunction {
     kind = json['kind'];
     inclusiveTicks = json['inclusiveTicks'];
     exclusiveTicks = json['exclusiveTicks'];
-    function = createServiceObject(json['function']);
+    function = createServiceObject(json['function'], const ['FuncRef']);
     codes = new List<int>.from(json['codes']);
   }
 
