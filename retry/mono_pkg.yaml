@@ -1,8 +1,0 @@
-dart:
-- stable
-stages:
-- analyze:
-  - dartanalyzer
-  - dartfmt
-- tests:
-  - test
