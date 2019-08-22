@@ -106,8 +106,7 @@ $logEndMarker'''));
             message: 'Build script updated. Shutting down the Build Daemon.',
             failureType: 75);
       }));
-      await daemon.start(requestedOptions, builder, builder.changeProvider,
-          timeout: Duration(seconds: 60));
+      await daemon.start(requestedOptions, builder, builder.changeProvider);
       stdout.writeln(readyToConnectLog);
       await logSub.cancel();
       await daemon.onDone.whenComplete(() async {
