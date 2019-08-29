@@ -8,7 +8,7 @@ import 'dart:math';
 
 import 'package:collection/collection.dart';
 import 'package:intl/intl.dart';
-import 'package:vm_service_lib/vm_service_lib.dart';
+import 'package:vm_service/vm_service.dart';
 
 bool collectionEquals(e1, e2) => const DeepCollectionEquality().equals(e1, e2);
 
@@ -19,6 +19,9 @@ elementum tellus turpis nec arcu. Suspendisse erat nisl, rhoncus ut nisi in, lac
 ultrices, tincidunt quam sit amet, cursus lectus. Integer justo turpis, vestibulum condimentum lectus eget,
 sodales suscipit risus. Nullam consequat sit amet turpis vitae facilisis. Integer sit amet tempus arcu.
 ''';
+
+// 2^52 is the max int for dart2js.
+final int maxJsInt = pow(2, 52) as int;
 
 String getLoremText([int paragraphCount = 1]) {
   String str = '';
@@ -49,8 +52,6 @@ String getLoremFragment([int wordCount]) {
 String escape(String text) => text == null ? '' : htmlEscape.convert(text);
 
 final NumberFormat nf = NumberFormat.decimalPattern();
-
-String percent(double d) => '${(d * 100).toStringAsFixed(1)}%';
 
 String percent2(double d) => '${(d * 100).toStringAsFixed(2)}%';
 
@@ -100,7 +101,7 @@ String funcRefName(FuncRef ref) {
   } else if (ref.owner is ClassRef) {
     return '${ref.owner.name}.${ref.name}';
   } else if (ref.owner is FuncRef) {
-    return '${funcRefName(ref.owner)}.${ref.name}';
+    return '${funcRefName(ref.owner as FuncRef)}.${ref.name}';
   } else {
     return ref.name;
   }
@@ -145,15 +146,29 @@ String longestFittingSubstring(
   return originalText.substring(0, i);
 }
 
-/// Returns a trimmed vm service uri without any trailing characters.
+/// Whether a given code unit is a letter (A-Z or a-z).
+bool isLetter(int codeUnit) =>
+    (codeUnit >= 65 && codeUnit <= 90) || (codeUnit >= 97 && codeUnit <= 122);
+
+/// Returns a simplified version of a StackFrame name.
 ///
-/// For example, given a [value] of http://127.0.0.1:60667/72K34Xmq0X0=/#/vm,
-/// this method will return the URI http://127.0.0.1:60667/72K34Xmq0X0=/.
-Uri getTrimmedUri(String value) {
-  final uri = Uri.parse(value.trim());
-  return uri
-      .removeFragment()
-      .replace(path: uri.path.endsWith('/') ? uri.path : '${uri.path}/');
+/// Given an input such as
+/// `_WidgetsFlutterBinding&BindingBase&GestureBinding.handleBeginFrame`, this
+/// method will strip off all the leading class names and return
+/// `GestureBinding.handleBeginFrame`.
+///
+/// See (https://github.com/dart-lang/sdk/issues/36999).
+String getSimpleStackFrameName(String name) {
+  final newName = name.replaceAll('<anonymous closure>', '<closure>');
+
+  // If the class name contains a space, then it is not a valid Dart name. We
+  // throw out simplified names with spaces to prevent simplifying C++ class
+  // signatures, where the '&' char signifies a reference variable - not
+  // appended class names.
+  if (newName.contains(' ')) {
+    return newName;
+  }
+  return newName.split('&').last;
 }
 
 class Property<T> {
@@ -234,20 +249,20 @@ class JsonUtils {
   static String getStringMember(Map<String, Object> json, String memberName) {
     // TODO(jacobr): should we handle non-string values with a reasonable
     // toString differently?
-    return json[memberName];
+    return json[memberName] as String;
   }
 
   static int getIntMember(Map<String, Object> json, String memberName) {
-    return json[memberName] ?? -1;
+    return json[memberName] as int ?? -1;
   }
 
   static List<String> getValues(Map<String, Object> json, String member) {
-    final List<Object> values = json[member];
+    final List<dynamic> values = json[member] as List;
     if (values == null || values.isEmpty) {
       return const [];
     }
 
-    return values.toList();
+    return values.cast();
   }
 
   static bool hasJsonData(String data) {
@@ -362,6 +377,8 @@ class TimeRange {
   Duration get end => _end;
 
   Duration _end;
+
+  bool contains(Duration target) => target >= start && target <= end;
 
   set end(Duration value) {
     if (singleAssignment) {

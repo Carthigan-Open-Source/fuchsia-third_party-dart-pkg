@@ -4,7 +4,8 @@
 
 import 'dart:async';
 
-import 'package:vm_service_lib/vm_service_lib.dart';
+import 'package:meta/meta.dart';
+import 'package:vm_service/vm_service.dart';
 
 class VmServiceWrapper implements VmService {
   VmServiceWrapper(
@@ -24,14 +25,11 @@ class VmServiceWrapper implements VmService {
   }
 
   VmService _vmService;
+  Version _protocolVersion;
   final bool trackFutures;
   final Map<String, Future<Success>> _activeStreams = {};
 
-  // TODO(dantup): Remove this ignore, change to `{}` and bump SDK requirements
-  // in pubspec.yaml (devtools + devtools_server) once Flutter stable includes
-  // Dart SDK >= v2.2.
-  // ignore: prefer_collection_literals
-  final Set<TrackedFuture<Object>> activeFutures = Set();
+  final Set<TrackedFuture<Object>> activeFutures = {};
   Completer<bool> _allFuturesCompleter = Completer<bool>()
     // Mark the future as completed by default so if we don't track any
     // futures but someone tries to wait on [allFuturesCompleted] they don't
@@ -95,21 +93,20 @@ class VmServiceWrapper implements VmService {
         ));
   }
 
-  @override
-  Future<Success> clearCpuProfile(String isolateId) {
-    return _trackFuture(
-        'clearCpuProfile', _vmService.clearCpuProfile(isolateId));
+  Future<Success> clearCpuProfile(String isolateId) async {
+    final response = await _trackFuture('clearCpuProfile',
+        callMethod('_clearCpuProfile', isolateId: isolateId));
+    return response as Success;
   }
 
   @override
-  Future<Success> clearVMTimeline() {
+  Future<Success> clearVMTimeline() async {
+    if (await isProtocolVersionLessThan(major: 3, minor: 19)) {
+      final response =
+          await _trackFuture('clearVMTimeline', callMethod('_clearVMTimeline'));
+      return response as Success;
+    }
     return _trackFuture('clearVMTimeline', _vmService.clearVMTimeline());
-  }
-
-  @override
-  Future<Success> collectAllGarbage(String isolateId) {
-    return _trackFuture(
-        'collectAllGarbage', _vmService.collectAllGarbage(isolateId));
   }
 
   @override
@@ -156,17 +153,27 @@ class VmServiceWrapper implements VmService {
   @override
   Future<AllocationProfile> getAllocationProfile(
     String isolateId, {
-    String gc,
     bool reset,
-  }) {
+    bool gc,
+  }) async {
+    if (await isProtocolVersionLessThan(major: 3, minor: 18)) {
+      final Map<String, dynamic> args = {};
+      if (gc != null && gc) {
+        args['gc'] = 'full';
+      }
+      if (reset != null && reset) {
+        args['reset'] = reset;
+      }
+      final response = await _trackFuture(
+        'getAllocationProfile',
+        callMethod('_getAllocationProfile', isolateId: isolateId, args: args),
+      );
+      return AllocationProfile.parse(response.json);
+    }
     return _trackFuture(
-        'getAllocationProfile', _vmService.getAllocationProfile(isolateId));
-  }
-
-  @override
-  Future<CpuProfile> getCpuProfile(String isolateId, String tags) {
-    return _trackFuture(
-        'getCpuProfile', _vmService.getCpuProfile(isolateId, tags));
+      'getAllocationProfile',
+      _vmService.getAllocationProfile(isolateId, reset: reset, gc: gc),
+    );
   }
 
   // TODO(kenzie): keep track of all private methods we are currently using to
@@ -191,9 +198,27 @@ class VmServiceWrapper implements VmService {
       _trackFuture('getFlagList', _vmService.getFlagList());
 
   @override
-  Future<ObjRef> getInstances(String isolateId, String classId, int limit) {
+  Future<InstanceSet> getInstances(
+    String isolateId,
+    String objectId,
+    int limit, {
+    String classId,
+  }) async {
+    if (await isProtocolVersionLessThan(major: 3, minor: 20)) {
+      final response = await _trackFuture(
+        'getInstances',
+        callMethod('_getInstances', args: {
+          'isolateId': isolateId,
+          'classId': classId,
+          'limit': limit,
+        }),
+      );
+      return InstanceSet.parse(response.json);
+    }
     return _trackFuture(
-        'getInstances', _vmService.getInstances(isolateId, classId, limit));
+      'getInstances',
+      _vmService.getInstances(isolateId, objectId, limit),
+    );
   }
 
   @override
@@ -246,8 +271,32 @@ class VmServiceWrapper implements VmService {
   Future<VM> getVM() => _trackFuture('getVM', _vmService.getVM());
 
   @override
-  Future<Response> getVMTimeline() =>
-      _trackFuture('getVMTimeline', _vmService.getVMTimeline());
+  Future<Timeline> getVMTimeline({
+    int timeOriginMicros,
+    int timeExtentMicros,
+  }) async {
+    if (await isProtocolVersionLessThan(major: 3, minor: 19)) {
+      final Response response =
+          await _trackFuture('getVMTimeline', callMethod('_getVMTimeline'));
+      return Timeline.parse(response.json);
+    }
+    return _trackFuture(
+      'getVMTimeline',
+      _vmService.getVMTimeline(
+        timeOriginMicros: timeOriginMicros,
+        timeExtentMicros: timeExtentMicros,
+      ),
+    );
+  }
+
+  @override
+  Future<TimelineFlags> getVMTimelineFlags() {
+    return _trackFuture('getVMTimelineFlags', _vmService.getVMTimelineFlags());
+  }
+
+  @override
+  Future<Timestamp> getVMTimelineMicros() =>
+      _trackFuture('getVMTimelineMicros', _vmService.getVMTimelineMicros());
 
   @override
   Future<Version> getVersion() =>
@@ -274,6 +323,14 @@ class VmServiceWrapper implements VmService {
           argumentIds,
           disableBreakpoints: disableBreakpoints,
         ));
+  }
+
+  @override
+  Future<Success> requestHeapSnapshot(String isolateId) {
+    return _trackFuture(
+      'requestHeapSnapshot',
+      _vmService.requestHeapSnapshot(isolateId),
+    );
   }
 
   @override
@@ -309,6 +366,9 @@ class VmServiceWrapper implements VmService {
   Stream<String> get onSend => _vmService.onSend;
 
   @override
+  Stream<Event> get onServiceEvent => _vmService.onServiceEvent;
+
+  @override
   Stream<Event> get onStderrEvent => _vmService.onStderrEvent;
 
   @override
@@ -318,14 +378,35 @@ class VmServiceWrapper implements VmService {
   Stream<Event> get onVMEvent => _vmService.onVMEvent;
 
   @override
+  Stream<Event> get onHeapSnapshotEvent => _vmService.onHeapSnapshotEvent;
+
+  @override
   Future<Success> pause(String isolateId) {
     return _trackFuture('pause', _vmService.pause(isolateId));
   }
 
   @override
-  Future<Success> registerService(String service, String alias) {
-    return _trackFuture(
-        'registerService $service', _vmService.registerService(service, alias));
+  Future<Success> registerService(String service, String alias) async {
+    // Handle registerService method name change based on protocol version.
+    final registerServiceMethodName =
+        await isProtocolVersionLessThan(major: 3, minor: 22)
+            ? '_registerService'
+            : 'registerService';
+
+    final response = await _trackFuture(
+      '$registerServiceMethodName $service',
+      callMethod(registerServiceMethodName,
+          args: {'service': service, 'alias': alias}),
+    );
+
+    return response as Success;
+
+    // TODO(dantup): When we no longer need to support clients on older VMs
+    // that don't support public registerService (added in July 2019, VM service
+    // v3.22) we can replace the above with a direct call to vm_service_lib's
+    // registerService (as long as we're pinned to version >= 3.22.0).
+    // return _trackFuture(
+    //     'registerService $service', _vmService.registerService(service, alias));
   }
 
   @override
@@ -356,16 +437,6 @@ class VmServiceWrapper implements VmService {
   Future<Success> removeBreakpoint(String isolateId, String breakpointId) {
     return _trackFuture('removeBreakpoint',
         _vmService.removeBreakpoint(isolateId, breakpointId));
-  }
-
-  @override
-  Future<Success> requestHeapSnapshot(
-    String isolateId,
-    String roots,
-    bool collectGarbage,
-  ) {
-    return _trackFuture('requestHeapSnapshot',
-        _vmService.requestHeapSnapshot(isolateId, roots, collectGarbage));
   }
 
   @override
@@ -406,9 +477,20 @@ class VmServiceWrapper implements VmService {
   }
 
   @override
-  Future<Success> setVMTimelineFlags(List<String> recordedStreams) {
+  Future<Success> setVMTimelineFlags(List<String> recordedStreams) async {
+    if (await isProtocolVersionLessThan(major: 3, minor: 19)) {
+      final response = await _trackFuture(
+          'setVMTimelineFlags',
+          callMethod(
+            '_setVMTimelineFlags',
+            args: {'recordedStreams': recordedStreams},
+          ));
+      return response as Success;
+    }
     return _trackFuture(
-        'setVMTimelineFlags', _vmService.setVMTimelineFlags(recordedStreams));
+      'setVMTimelineFlags',
+      _vmService.setVMTimelineFlags(recordedStreams),
+    );
   }
 
   @override
@@ -445,6 +527,31 @@ class VmServiceWrapper implements VmService {
     activeFutures.clear();
   }
 
+  Future<bool> isProtocolVersionLessThan({
+    @required int major,
+    @required int minor,
+  }) async {
+    _protocolVersion ??= await getVersion();
+    return protocolVersionLessThan(major: major, minor: minor);
+  }
+
+  bool protocolVersionLessThan({
+    @required int major,
+    @required int minor,
+  }) {
+    assert(_protocolVersion != null);
+    return _protocolVersion.major < major ||
+        (_protocolVersion.major == major && _protocolVersion.minor < minor);
+  }
+
+  /// Gets the name of the service stream for the connected VM service. Pre-v3.22
+  /// this was a private API and named _Service and in v3.22 (July 2019) it was
+  /// made public ("Service").
+  Future<String> get serviceStreamName async =>
+      (await isProtocolVersionLessThan(major: 3, minor: 22))
+          ? '_Service'
+          : 'Service';
+
   Future<T> _trackFuture<T>(String name, Future<T> future) {
     if (!trackFutures) {
       return future;
@@ -468,6 +575,30 @@ class VmServiceWrapper implements VmService {
     );
     return future;
   }
+
+  @override
+  Future getInboundReferences(
+      String isolateId, String targetId, int limit) async {
+    Future future;
+
+    if (await isProtocolVersionLessThan(major: 3, minor: 25)) {
+      future = _vmService.callMethod(
+        '_getInboundReferences',
+        isolateId: isolateId,
+        args: {'targetId': targetId, 'limit': limit},
+      );
+    } else {
+      future = _vmService.getInboundReferences(isolateId, targetId, limit);
+    }
+
+    return _trackFuture('getInboundReferences', future);
+  }
+
+  @override
+  Future<RetainingPath> getRetainingPath(
+          String isolateId, String targetId, int limit) =>
+      _trackFuture('getRetainingPath',
+          _vmService.getRetainingPath(isolateId, targetId, limit));
 }
 
 class TrackedFuture<T> {

@@ -4,15 +4,19 @@
 
 import 'dart:async';
 
-import 'package:dwds/src/debugging/remote_debugger.dart';
+import 'package:dwds/src/utilities/shared.dart';
 import 'package:vm_service/vm_service.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
+import '../../dwds.dart' show LogWriter;
+import '../handlers/asset_handler.dart';
 import '../services/chrome_proxy_service.dart';
 import '../utilities/dart_uri.dart';
 import '../utilities/domain.dart';
 import '../utilities/objects.dart';
+import 'dart_scope.dart';
 import 'location.dart';
+import 'remote_debugger.dart';
 import 'sources.dart';
 
 /// Converts from ExceptionPauseMode strings to [PauseState] enums.
@@ -26,13 +30,13 @@ const _pauseModePauseStates = {
 };
 
 class Debugger extends Domain {
-  final RemoteDebugger _remoteDebugger;
-
   final AssetHandler _assetHandler;
-  final StreamNotify _streamNotify;
+  final LogWriter _logWriter;
+  final RemoteDebugger _remoteDebugger;
 
   /// The root URI from which the application is served.
   final String _root;
+  final StreamNotify _streamNotify;
 
   Debugger._(
     this._assetHandler,
@@ -41,6 +45,7 @@ class Debugger extends Domain {
     AppInspectorProvider provider,
     // TODO(401) - Remove.
     this._root,
+    this._logWriter,
   )   : _breakpoints = _Breakpoints(provider),
         super(provider);
 
@@ -55,6 +60,15 @@ class Debugger extends Domain {
   int _nextBreakpointId = 1;
 
   Stack _pausedStack;
+
+  /// The JS frames corresponding to [_pausedStack].
+  ///
+  /// The most important thing here is that frames are identified by
+  /// frameIndex in the Dart API, but by frame Id in Chrome, so we need
+  /// to keep the JS frames and their Ids around.
+  // TODO(alanknight): It would be nice to keep these as CallFrame instances,
+  // but they don't map enough of the data yet.
+  List<Map<String, dynamic>> _pausedJsStack;
 
   bool _isStepping = false;
 
@@ -125,11 +139,13 @@ class Debugger extends Domain {
   }
 
   static Future<Debugger> create(
-      AssetHandler assetHandler,
-      RemoteDebugger remoteDebugger,
-      StreamNotify streamNotify,
-      AppInspectorProvider appInspectorProvider,
-      String root) async {
+    AssetHandler assetHandler,
+    RemoteDebugger remoteDebugger,
+    StreamNotify streamNotify,
+    AppInspectorProvider appInspectorProvider,
+    String root,
+    LogWriter logWriter,
+  ) async {
     var debugger = Debugger._(
       assetHandler,
       remoteDebugger,
@@ -137,13 +153,14 @@ class Debugger extends Domain {
       appInspectorProvider,
       // TODO(401) - Remove.
       root,
+      logWriter,
     );
     await debugger._initialize();
     return debugger;
   }
 
   Future<Null> _initialize() async {
-    sources = Sources(_assetHandler, _remoteDebugger);
+    sources = Sources(_assetHandler, _remoteDebugger, _logWriter);
     // We must add a listener before enabling the debugger otherwise we will
     // miss events.
     // Allow a null debugger/connection for unit tests.
@@ -280,8 +297,9 @@ class Debugger extends Domain {
       if (dartFrame != null) {
         dartFrame.code.name = functionName.isEmpty ? '<closure>' : functionName;
         dartFrame.index = index++;
-        dartFrame.vars =
-            await _variablesFor(frame['scopeChain'] as List<dynamic>);
+        dartFrame.vars = await variablesFor(
+            frame['scopeChain'] as List<dynamic>,
+            frame['callFrameId'] as String);
         dartFrames.add(dartFrame);
       }
     }
@@ -289,25 +307,34 @@ class Debugger extends Domain {
   }
 
   /// The variables visible in a frame in Dart protocol [BoundVariable] form.
-  Future<List<BoundVariable>> _variablesFor(List<dynamic> scopeChain) async {
-    // TODO: Much better logic for which frames to use. This is probably just
-    // the dynamically visible variables, so we should omit library scope.
-    return [
-      for (var scope in scopeChain.take(2)) ...await _boundVariables(scope)
-    ];
+  Future<List<BoundVariable>> variablesFor(
+      List<dynamic> scopeChain, String callFrameId) async {
+    // TODO(alanknight): Can these be moved to dart_scope.dart?
+    var properties = await visibleProperties(
+        scopeList: scopeChain.cast<Map<String, dynamic>>().toList(),
+        debugger: this,
+        callFrameId: callFrameId);
+    var boundVariables = await Future.wait(
+        properties.map((property) async => await _boundVariable(property)));
+    boundVariables = boundVariables.where((bv) => bv != null).toList();
+    boundVariables.sort((a, b) => a.name.compareTo(b.name));
+    return boundVariables;
   }
 
-  /// The [BoundVariable]s visible in a v8 'scope' object as found in the
-  /// 'scopeChain' field of the 'callFrames' in a DebuggerPausedEvent.
-  Future<Iterable<BoundVariable>> _boundVariables(dynamic scope) async {
-    var properties = await getProperties(scope['object']['objectId'] as String);
+  Future<BoundVariable> _boundVariable(Property property) async {
     // We return one level of properties from this object. Sub-properties are
     // another round trip.
-    var refs = properties
-        .map<Future<BoundVariable>>((property) async => BoundVariable()
-          ..name = property.name
-          ..value = await inspector.instanceRefFor(property.value));
-    return Future.wait(refs);
+    var instanceRef =
+        await inspector.instanceHelper.instanceRefFor(property.value);
+    // Skip null instance refs, which we get for weird objects, e.g.
+    // properties that are getter/setter pairs.
+    // TODO(alanknight): Handle these properly.
+    if (instanceRef == null) return null;
+    return BoundVariable()
+      ..name = property.name
+      ..value = instanceRef
+      // TODO(grouma) - Provide an actual token position.
+      ..declarationTokenPos = -1;
   }
 
   /// Calls the Chrome Runtime.getProperties API for the object with [id].
@@ -345,7 +372,9 @@ class Debugger extends Domain {
     var script =
         await inspector?.scriptRefFor(bestLocation.dartLocation.uri.serverPath);
     return Frame()
-      ..code = (CodeRef()..kind = CodeKind.kDart)
+      ..code = (CodeRef()
+        ..id = createId()
+        ..kind = CodeKind.kDart)
       ..location = (SourceLocation()
         ..tokenPos = bestLocation.tokenPos
         ..script = script)
@@ -377,6 +406,7 @@ class Debugger extends Domain {
     _pausedStack = Stack()
       ..frames = frames
       ..messages = [];
+    _pausedJsStack = jsFrames;
     if (frames.isNotEmpty) event.topFrame = frames.first;
     isolate.pauseEvent = event;
     _streamNotify('Debug', event);
@@ -389,11 +419,41 @@ class Debugger extends Domain {
     var isolate = inspector?.isolate;
     if (isolate == null) return;
     _pausedStack = null;
+    _pausedJsStack = null;
     var event = Event()
       ..kind = EventKind.kResume
       ..isolate = inspector.isolateRef;
     isolate.pauseEvent = event;
     _streamNotify('Debug', event);
+  }
+
+  /// Evaluate [expression] by calling Chrome's Runtime.evaluateOnCallFrame on
+  /// the call frame with index [frameIndex] in the currently saved stack.
+  ///
+  /// If the program is not paused, so there is no current stack, throws a
+  /// [StateError].
+  Future<RemoteObject> evaluateJsOnCallFrameIndex(
+      int frameIndex, String expression) {
+    if (_pausedJsStack == null) {
+      throw StateError(
+          'Cannot evaluate on a call frame when the program is not paused');
+    }
+    return evaluateJsOnCallFrame(
+        _pausedJsStack[frameIndex]['callFrameId'] as String, expression);
+  }
+
+  /// Evaluate [expression] by calling Chrome's Runtime.evaluateOnCallFrame on
+  /// the call frame with id [callFrameId].
+  Future<RemoteObject> evaluateJsOnCallFrame(
+      String callFrameId, String expression) async {
+    // TODO(alanknight): Support a version with arguments if needed.
+    WipResponse result;
+    result = await _remoteDebugger.sendCommand('Debugger.evaluateOnCallFrame',
+        params: {'callFrameId': callFrameId, 'expression': expression});
+    handleErrorIfPresent(result, evalContents: expression, additionalDetails: {
+      'Dart expression': expression,
+    });
+    return RemoteObject(result.result['result'] as Map<String, dynamic>);
   }
 }
 

@@ -1,3 +1,13 @@
+## 0.1.6
+
+- Rev to using the latest version of `package:vm_service` (1.1.1).
+
+## 0.1.4
+- The `launchDevTools` service will now register with VMs using public APIs when available, falling back to private APIs otherwise.
+
+## 0.1.3
+- vm_service_lib dependency has been pinned to 3.21.0
+
 ## 0.1.2
 - The `launchDevTools` service will now return well-formed errors if it fails to
   launch the browser for any reason.

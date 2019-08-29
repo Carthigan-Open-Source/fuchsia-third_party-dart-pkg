@@ -6,7 +6,7 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:pedantic/pedantic.dart';
-import 'package:vm_service_lib/vm_service_lib.dart';
+import 'package:vm_service/vm_service.dart';
 
 import 'connected_app.dart';
 import 'eval_on_dart_library.dart';
@@ -26,14 +26,10 @@ class ServiceConnectionManager {
     _serviceExtensionManager = serviceExtensionManager;
   }
 
-  final StreamController<Null> _stateController =
-      StreamController<Null>.broadcast();
   final StreamController<VmServiceWrapper> _connectionAvailableController =
       StreamController<VmServiceWrapper>.broadcast();
-  final StreamController<Null> _connectionClosedController =
-      StreamController<Null>.broadcast();
 
-  final Completer<Null> serviceAvailable = Completer();
+  final serviceAvailable = Completer<void>();
 
   VmServiceCapabilities _serviceCapabilities;
 
@@ -69,12 +65,14 @@ class ServiceConnectionManager {
 
   bool get hasConnection => service != null;
 
-  Stream<Null> get onStateChange => _stateController.stream;
+  Stream<void> get onStateChange => _stateController.stream;
+  final _stateController = StreamController<void>.broadcast();
 
   Stream<VmServiceWrapper> get onConnectionAvailable =>
       _connectionAvailableController.stream;
 
-  Stream<Null> get onConnectionClosed => _connectionClosedController.stream;
+  Stream<void> get onConnectionClosed => _connectionClosedController.stream;
+  final _connectionClosedController = StreamController<void>.broadcast();
 
   /// Call a service that is registered by exactly one client.
   Future<Response> callService(
@@ -120,7 +118,7 @@ class ServiceConnectionManager {
     VmServiceWrapper service, {
     @required Future<void> onClosed,
   }) async {
-    const kServiceStream = '_Service';
+    final serviceStreamName = await service.serviceStreamName;
 
     final vm = await service.getVM();
     this.vm = vm;
@@ -134,7 +132,7 @@ class ServiceConnectionManager {
 
     connectedApp = ConnectedApp();
 
-    service.onEvent(kServiceStream).listen((e) {
+    void handleServiceEvent(Event e) {
       if (e.kind == EventKind.kServiceRegistered) {
         if (!_registeredMethodsForService.containsKey(e.service)) {
           _registeredMethodsForService[e.service] = [e.method];
@@ -145,7 +143,9 @@ class ServiceConnectionManager {
           _registeredMethodsForService[e.service].add(e.method);
         }
       }
-    });
+    }
+
+    service.onEvent(serviceStreamName).listen(handleServiceEvent);
 
     _isolateManager._service = service;
     _serviceExtensionManager._service = service;
@@ -169,11 +169,12 @@ class ServiceConnectionManager {
       EventStreams.kGC,
       EventStreams.kTimeline,
       EventStreams.kExtension,
-      kServiceStream,
+      serviceStreamName
     ];
 
-    // The following streams are not yet supported by Flutter Web.
-    if (!await connectedApp.isFlutterWebApp) {
+    // The following streams are not yet supported by Flutter Web / Dart web
+    // apps.
+    if (!await connectedApp.isDartWebApp) {
       streamIds.addAll(['_Graph', '_Logging', EventStreams.kLogging]);
     }
 
@@ -181,10 +182,11 @@ class ServiceConnectionManager {
       try {
         await service.streamListen(id);
       } catch (e) {
-        // Don't complain about '_Logging' or 'Logging' events (newer VMs don't
-        // support '_Logging' and older VMs don't support 'Logging').
         // TODO(devoncarew): Remove this check on or after approx. Oct 1 2019.
-        if (!id.endsWith('Logging')) {
+        if (id.endsWith('Logging')) {
+          // Don't complain about '_Logging' or 'Logging' events (new VMs don't
+          // have the private names, and older ones don't have the public ones).
+        } else {
           print("Service client stream not supported: '$id'\n  $e");
         }
       }
@@ -231,7 +233,7 @@ class IsolateManager {
   final StreamController<IsolateRef> _selectedIsolateController =
       StreamController<IsolateRef>.broadcast();
 
-  Completer<Null> selectedIsolateAvailable = Completer();
+  var selectedIsolateAvailable = Completer<void>();
 
   List<LibraryRef> selectedIsolateLibraries;
 
@@ -380,7 +382,7 @@ class ServiceExtensionManager {
   // ignore: prefer_collection_literals
   final Set<String> _pendingServiceExtensions = Set<String>();
 
-  Completer<Null> extensionStatesUpdated = Completer();
+  var extensionStatesUpdated = Completer<void>();
 
   Future<void> _handleExtensionEvent(Event event) async {
     switch (event.extensionKind) {
@@ -393,10 +395,17 @@ class ServiceExtensionManager {
         final String valueFromJson =
             event.json['extensionData']['value'].toString();
 
-        final extension = extensions.toggleableExtensionsWhitelist[name];
+        final extension = extensions.serviceExtensionsWhitelist[name];
         if (extension != null) {
           final dynamic value = _getExtensionValueFromJson(name, valueFromJson);
-          final bool enabled = value == extension.enabledValue;
+
+          final enabled =
+              extension is extensions.ToggleableServiceExtensionDescription
+                  ? value == extension.enabledValue
+                  // For extensions that have more than two states
+                  // (enabled / disabled), we will always consider them to be
+                  // enabled with the current value.
+                  : true;
 
           await setServiceExtensionState(
             name,
@@ -410,7 +419,7 @@ class ServiceExtensionManager {
 
   dynamic _getExtensionValueFromJson(String name, String valueFromJson) {
     final expectedValueType =
-        extensions.toggleableExtensionsWhitelist[name].enabledValue.runtimeType;
+        extensions.serviceExtensionsWhitelist[name].values.first.runtimeType;
     switch (expectedValueType) {
       case bool:
         return valueFromJson == 'true' ? true : false;
@@ -499,23 +508,25 @@ class ServiceExtensionManager {
     _serviceExtensions.add(name);
     streamController.add(true);
 
-    // Set any extensions that are already enabled on the device. This will
-    // enable extension states in DevTools on page refresh or initial start.
-    await _restoreExtensionFromDevice(name);
-
-    // Restore any previously enabled states by calling their service extension.
-    // This will restore extension states on the device after a hot restart.
     if (_enabledServiceExtensions.containsKey(name)) {
+      // Restore any previously enabled states by calling their service
+      // extension. This will restore extension states on the device after a hot
+      // restart. [_enabledServiceExtensions] will be empty on page refresh or
+      // initial start.
       await _callServiceExtension(name, _enabledServiceExtensions[name].value);
+    } else {
+      // Set any extensions that are already enabled on the device. This will
+      // enable extension states in DevTools on page refresh or initial start.
+      await _restoreExtensionFromDevice(name);
     }
   }
 
   Future<void> _restoreExtensionFromDevice(String name) async {
-    if (!extensions.toggleableExtensionsWhitelist.containsKey(name)) {
+    if (!extensions.serviceExtensionsWhitelist.containsKey(name)) {
       return;
     }
     final expectedValueType =
-        extensions.toggleableExtensionsWhitelist[name].enabledValue.runtimeType;
+        extensions.serviceExtensionsWhitelist[name].values.first.runtimeType;
 
     try {
       final response = await _service.callServiceExtension(
@@ -552,7 +563,13 @@ class ServiceExtensionManager {
   }
 
   Future<void> _maybeRestoreExtension(String name, dynamic value) async {
-    if (value == extensions.toggleableExtensionsWhitelist[name].enabledValue) {
+    final extensionDescription = extensions.serviceExtensionsWhitelist[name];
+    if (extensionDescription
+        is extensions.ToggleableServiceExtensionDescription) {
+      if (value == extensionDescription.enabledValue) {
+        await setServiceExtensionState(name, true, value, callExtension: false);
+      }
+    } else {
       await setServiceExtensionState(name, true, value, callExtension: false);
     }
   }
@@ -589,6 +606,7 @@ class ServiceExtensionManager {
   void resetAvailableExtensions() {
     extensionStatesUpdated = Completer();
     _firstFrameEventReceived = false;
+    _pendingServiceExtensions.clear();
     _serviceExtensions.clear();
     _serviceExtensionController
         .forEach((String name, StreamController<bool> stream) {

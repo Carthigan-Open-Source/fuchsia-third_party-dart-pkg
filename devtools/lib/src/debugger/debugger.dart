@@ -6,10 +6,9 @@ import 'dart:async';
 import 'dart:html' as html;
 
 import 'package:codemirror/codemirror.dart';
-import 'package:devtools/src/ui/theme.dart';
 import 'package:meta/meta.dart';
 import 'package:split/split.dart' as split;
-import 'package:vm_service_lib/vm_service_lib.dart';
+import 'package:vm_service/vm_service.dart';
 
 import '../core/message_bus.dart';
 import '../debugger/breakpoints_view.dart';
@@ -25,6 +24,7 @@ import '../ui/analytics_platform.dart' as ga_platform;
 import '../ui/elements.dart';
 import '../ui/icons.dart';
 import '../ui/primer.dart';
+import '../ui/theme.dart';
 import '../ui/ui_utils.dart';
 
 // TODO(devoncarew): improve selection behavior in the left nav area
@@ -50,6 +50,7 @@ class DebuggerScreen extends Screen {
           disabled: disabled,
           disabledTooltip: disabledTooltip,
         ) {
+    shortcutCallback = debuggerShortcuts;
     deviceStatus = StatusItem();
     addStatusItem(deviceStatus);
   }
@@ -61,28 +62,81 @@ class DebuggerScreen extends Screen {
   StatusItem deviceStatus;
 
   CoreElement _breakpointsCountDiv;
+
   CoreElement _sourcePathDiv;
+
   CoreElement _popupTextfield;
+
   PopupView _popupView;
 
   SourceEditor sourceEditor;
+
   CallStackView callStackView;
+
   VariablesView variablesView;
+
   BreakpointsView breakpointsView;
+
   ScriptsView scriptsView;
+
   ScriptsView popupScriptsView;
+
   ConsoleArea consoleArea;
 
   ScriptsMatcher _matcher;
+
+  List<CoreElement> _navEditorPanels;
+
+  CoreElement _sourceArea;
+
+  CoreElement _consoleDiv;
+
+  // Handle shortcut keys
+  //
+  // All shortcut keys start with CTRL key plus another alphanumeric key.
+  //
+  // Shortcut keys supported:
+  //
+  //   O - open (letter O) a script file, sets focus to the script_name field
+  //       in the Scripts views list.
+  //
+  bool debuggerShortcuts(bool ctrlKey, bool shiftKey, bool altKey, String key) {
+    if (ctrlKey) {
+      switch (key) {
+        case 'o': // CTRL + o
+          if (_matcher != null && _matcher.active) {
+            _matcher.cancel();
+            _matcher = null;
+          }
+          _popupView.element.style.display = 'inline';
+
+          if (!_popupView.isPoppedUp) {
+            _popupView.showPopup();
+            _hookupListeners(_popupView.scriptsView);
+          } else {
+            _popupView.scriptsView.clearScripts();
+            _popupView.scriptsView.element.element.style.display = 'inline';
+          }
+
+          // Open a file set focus to the 'popup_script_name' textfield
+          // accepts key strokes.
+          _popupView.popupTextfield.element.focus();
+
+          ga.select(ga.debugger, ga.openShortcut);
+
+          return true;
+          break;
+      }
+    }
+
+    return false;
+  }
 
   @override
   CoreElement createContent(Framework framework) {
     ga_platform.setupDimensions();
 
-    final CoreElement screenDiv = div()..layoutVertical();
-
-    CoreElement sourceArea;
-    CoreElement consoleDiv;
+    final CoreElement screenDiv = div(c: 'custom-scrollbar')..layoutVertical();
 
     final PButton resumeButton =
         PButton.icon('Resume', FlutterIcons.resume_white_disabled_2x)
@@ -116,9 +170,12 @@ class DebuggerScreen extends Screen {
       _updatePauseButton(disabled: false);
     });
 
-    debuggerState.onPausedChanged.listen((bool isPaused) {
-      _updatePauseButton(disabled: isPaused);
-      _updateResumeButton(disabled: !isPaused);
+    // TODO(#926): Is this necessary?
+    _updatePauseButton(disabled: debuggerState.isPaused.value);
+    _updateResumeButton(disabled: !debuggerState.isPaused.value);
+    debuggerState.isPaused.addListener(() {
+      _updatePauseButton(disabled: debuggerState.isPaused.value);
+      _updateResumeButton(disabled: !debuggerState.isPaused.value);
     });
 
     PButton stepOver, stepIn, stepOut;
@@ -128,17 +185,20 @@ class DebuggerScreen extends Screen {
     breakOnExceptionControl.onPauseModeChanged.listen((String mode) {
       debuggerState.setExceptionPauseMode(mode);
     });
-    debuggerState.onExceptionPauseModeChanged.listen((String mode) {
-      breakOnExceptionControl.exceptionPauseMode = mode;
+    // TODO(#926): Is this necessary?
+    breakOnExceptionControl.exceptionPauseMode =
+        debuggerState.exceptionPauseMode.value;
+    debuggerState.exceptionPauseMode.addListener(() {
+      breakOnExceptionControl.exceptionPauseMode =
+          debuggerState.exceptionPauseMode.value;
     });
 
     consoleArea = ConsoleArea();
-    List<CoreElement> navEditorPanels;
 
     _popupTextfield =
         CoreElement('input', classes: 'form-control input-sm popup-textfield')
           ..setAttribute('type', 'text')
-          ..setAttribute('placeholder', 'filter')
+          ..setAttribute('placeholder', 'search')
           ..id = 'popup_script_name'
           ..focus(() {
             _matcher ??= ScriptsMatcher(debuggerState);
@@ -179,7 +239,7 @@ class DebuggerScreen extends Screen {
       div(c: 'section')
         ..flex()
         ..layoutHorizontal()
-        ..add(navEditorPanels = <CoreElement>[
+        ..add(_navEditorPanels = <CoreElement>[
           div(c: 'debugger-menu')
             ..layoutVertical()
             ..add(<CoreElement>[
@@ -192,7 +252,7 @@ class DebuggerScreen extends Screen {
               div(c: 'section flex-wrap')
                 ..layoutHorizontal()
                 ..add(<CoreElement>[
-                  div(c: 'btn-group collapsible-700 flex-no-wrap')
+                  div(c: 'btn-group collapsible-785 flex-no-wrap')
                     ..add(<CoreElement>[
                       pauseButton,
                       resumeButton,
@@ -207,12 +267,12 @@ class DebuggerScreen extends Screen {
                   div(c: 'margin-right')..flex(),
                   breakOnExceptionControl,
                 ]),
-              sourceArea = div(c: 'section table-border')
+              _sourceArea = div(c: 'section table-border')
                 ..layoutVertical()
                 ..add(<CoreElement>[
                   _sourcePathDiv = div(c: 'source-head'),
                 ]),
-              consoleDiv = div(c: 'section table-border')
+              _consoleDiv = div(c: 'section table-border')
                 ..layoutVertical()
                 ..add(consoleArea.element),
             ]),
@@ -223,7 +283,7 @@ class DebuggerScreen extends Screen {
       _popupTextfield,
       _popupView = PopupView(
         popupScriptsView,
-        sourceArea,
+        _sourceArea,
         _sourcePathDiv,
         _popupTextfield,
       )
@@ -231,24 +291,8 @@ class DebuggerScreen extends Screen {
 
     _sourcePathDiv.setInnerHtml('&nbsp;');
 
-    // configure the navigation / editor splitter
-    split.flexSplit(
-      navEditorPanels.map((e) => e.element).toList(),
-      gutterSize: defaultSplitterWidth,
-      sizes: [22, 78],
-      minSize: [200, 600],
-    );
-
-    // configure the editor / console splitter
-    split.flexSplit(
-      [sourceArea.element, consoleDiv.element],
-      horizontal: false,
-      gutterSize: defaultSplitterWidth,
-      sizes: [80, 20],
-      minSize: [200, 60],
-    );
-
-    debuggerState.onSupportsStepping.listen((bool value) {
+    void updateStepCapabilities() {
+      final value = debuggerState.supportsStepping.value;
       stepIn.enabled = value;
 
       // Only enable step over and step out if we're paused at a frame. When
@@ -256,7 +300,11 @@ class DebuggerScreen extends Screen {
       // meaningful.
       stepOver.enabled = value && (debuggerState.lastEvent.topFrame != null);
       stepOut.enabled = value && (debuggerState.lastEvent.topFrame != null);
-    });
+    }
+
+    // TODO(#926): Is this necessary?
+    updateStepCapabilities();
+    debuggerState.supportsStepping.addListener(updateStepCapabilities);
 
     stepOver.click(() => debuggerState.stepOver());
     stepIn.click(() => debuggerState.stepIn());
@@ -268,23 +316,24 @@ class DebuggerScreen extends Screen {
       'gutters': <String>['breakpoints'],
     };
     final CodeMirror codeMirror =
-        CodeMirror.fromElement(sourceArea.element, options: options);
+        CodeMirror.fromElement(_sourceArea.element, options: options);
     codeMirror.setReadOnly(true);
     if (isDarkTheme) {
-      codeMirror.setTheme('zenburn');
+      codeMirror.setTheme('darcula');
     }
     final codeMirrorElement = _sourcePathDiv.element.parent.children[1];
     codeMirrorElement.setAttribute('flex', '');
 
     sourceEditor = SourceEditor(codeMirror, debuggerState);
 
-    debuggerState.onBreakpointsChanged
-        .listen((List<Breakpoint> breakpoints) async {
-      sourceEditor.setBreakpoints(breakpoints);
+    // TODO(#926): Is this necessary?
+    sourceEditor.setBreakpoints(debuggerState.breakpoints.value);
+    debuggerState.breakpoints.addListener(() {
+      sourceEditor.setBreakpoints(debuggerState.breakpoints.value);
     });
 
-    debuggerState.onPausedChanged.listen((bool paused) async {
-      if (paused) {
+    void updateFrames() async {
+      if (debuggerState.isPaused.value) {
         // Check for async causal frames; fall back to using regular sync frames.
         final Stack stack = await debuggerState.getStack();
         List<Frame> frames = stack.asyncCausalFrames ?? stack.frames;
@@ -317,11 +366,15 @@ class DebuggerScreen extends Screen {
         callStackView.clearFrames();
         sourceEditor.clearExecutionPoint();
       }
-    });
+    }
 
-    // Update the status line.
-    debuggerState.onPausedChanged.listen((bool paused) async {
-      if (paused && debuggerState.lastEvent.topFrame != null) {
+    // TODO(#926): Is this necessary?
+    updateFrames();
+    debuggerState.isPaused.addListener(updateFrames);
+
+    void updateStatusLine() async {
+      if (debuggerState.isPaused.value &&
+          debuggerState.lastEvent.topFrame != null) {
         final Frame topFrame = debuggerState.lastEvent.topFrame;
 
         final ScriptRef scriptRef = topFrame.location.script;
@@ -336,7 +389,11 @@ class DebuggerScreen extends Screen {
       } else {
         deviceStatus.element.text = '';
       }
-    });
+    }
+
+    // TODO(#926): Is this necessary?
+    updateStatusLine();
+    debuggerState.isPaused.addListener(updateStatusLine);
 
     callStackView.onSelectionChanged.listen((Frame frame) async {
       if (frame == null) {
@@ -374,46 +431,27 @@ class DebuggerScreen extends Screen {
       consoleArea.appendText('${event.data}\n\n');
     });
 
-    // Handle shortcut keys
-    //
-    // All shortcut keys start with CTRL key plus another alphanumeric key.
-    //
-    // Shortcut keys supported:
-    //
-    //   O - open (letter O) a script file, sets focus to the script_name field
-    //       in the Scripts views list.
-    //
-    html.window.onKeyDown.listen((html.KeyboardEvent e) {
-      if (e.ctrlKey) {
-        switch (e.key) {
-          case 'o': // CTRL + o
-            if (_matcher != null && _matcher.active) {
-              _matcher.cancel();
-              _matcher = null;
-            }
-            _popupView.element.style.display = 'inline';
-
-            if (!_popupView.isPoppedUp) {
-              _popupView.showPopup();
-              _hookupListeners(_popupView.scriptsView);
-            } else {
-              _popupView.scriptsView.clearScripts();
-              _popupView.scriptsView.element.element.style.display = 'inline';
-            }
-
-            // Open a file set focus to the 'popup_script_name' textfield
-            // accepts key strokes.
-            _popupView.popupTextfield.element.focus();
-
-            ga.select(ga.debugger, ga.openShortcut);
-
-            e.preventDefault();
-            break;
-        }
-      }
-    });
-
     return screenDiv;
+  }
+
+  @override
+  void onContentAttached() {
+    // configure the navigation / editor splitter
+    split.flexSplit(
+      _navEditorPanels.map((e) => e.element).toList(),
+      gutterSize: defaultSplitterWidth,
+      sizes: [22, 78],
+      minSize: [200, 600],
+    );
+
+    // configure the editor / console splitter
+    split.flexSplit(
+      [_sourceArea.element, _consoleDiv.element],
+      horizontal: false,
+      gutterSize: defaultSplitterWidth,
+      sizes: [80, 20],
+      minSize: [200, 60],
+    );
   }
 
   @override
@@ -530,7 +568,7 @@ class DebuggerScreen extends Screen {
     final CoreElement textfield =
         CoreElement('input', classes: 'form-control input-sm margin-left')
           ..setAttribute('type', 'text')
-          ..setAttribute('placeholder', 'filter')
+          ..setAttribute('placeholder', 'search')
           ..element.style.width = 'calc(100% - 105px)'
           ..id = 'script_name';
     final CoreElement scriptCountDiv = span(text: '-', c: 'counter')
@@ -600,8 +638,10 @@ class DebuggerScreen extends Screen {
       ..flex()
       ..layoutVertical();
 
-    debuggerState.onBreakpointsChanged.listen((List<Breakpoint> breakpoints) {
-      breakpointsView.showBreakpoints(breakpoints);
+    // TODO(#926): Is this necessary?
+    breakpointsView.showBreakpoints(debuggerState.breakpoints.value);
+    debuggerState.breakpoints.addListener(() {
+      breakpointsView.showBreakpoints(debuggerState.breakpoints.value);
     });
 
     return menu;

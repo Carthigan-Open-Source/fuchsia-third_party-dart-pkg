@@ -12,16 +12,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js' as js;
 
-import 'package:vm_service_lib/vm_service_lib.dart';
+import 'package:vm_service/vm_service.dart';
 
 import '../debugger/debugger.dart';
 import '../framework/framework.dart';
 import '../globals.dart';
 import '../logging/logging.dart';
+import '../logging/logging_controller.dart';
 import '../main.dart';
 
 class App {
   App(this.framework) {
+    _register<void>('devToolsReady', devToolsReady);
     _register<void>('echo', echo);
     _register<void>('switchPage', switchPage);
     _register<String>('currentPageId', currentPageId);
@@ -54,9 +56,8 @@ class App {
         'debugger.getConsoleContents', debuggerGetConsoleContents);
   }
 
-  static void register(PerfToolFramework framework) {
-    final App app = App(framework);
-    app._bind();
+  static App register(PerfToolFramework framework) {
+    return App(framework).._bind();
   }
 
   final PerfToolFramework framework;
@@ -77,6 +78,10 @@ class App {
     };
 
     js.context['devtools'] = binding;
+  }
+
+  Future<void> devToolsReady(dynamic message) async {
+    _sendNotification('app.devToolsReady', message);
   }
 
   Future<void> echo(dynamic message) async {
@@ -106,17 +111,17 @@ class App {
 
   Future<void> logsClearLogs([dynamic _]) async {
     final LoggingScreen screen = framework.getScreen('logging');
-    screen.loggingTable.setRows(<LogData>[]);
+    screen.controller.loggingTableModel.setRows(<LogData>[]);
   }
 
   Future<int> logsLogCount([dynamic _]) async {
     final LoggingScreen screen = framework.getScreen('logging');
-    return screen.loggingTable.rowCount;
+    return screen.controller.loggingTableModel.rowCount;
   }
 
   Future<String> debuggerGetState([dynamic _]) async {
     final DebuggerScreen screen = framework.getScreen('debugger');
-    return screen.debuggerState.isPaused ? 'paused' : 'running';
+    return screen.debuggerState.isPaused.value ? 'paused' : 'running';
   }
 
   Future<String> debuggerGetConsoleContents([dynamic _]) async {
@@ -157,9 +162,9 @@ class App {
 
   Future<List<String>> debuggerGetBreakpoints([dynamic _]) async {
     final DebuggerScreen screen = framework.getScreen('debugger');
-    return screen.debuggerState.breakpoints.map((Breakpoint breakpoint) {
-      return breakpoint.id;
-    }).toList();
+    return screen.debuggerState.breakpoints.value
+        .map((breakpoint) => breakpoint.id)
+        .toList();
   }
 
   Future<bool> debuggerSupportsScripts([dynamic _]) async {
@@ -241,6 +246,7 @@ class App {
     if (params != null) {
       map['params'] = params;
     }
+    // TODO(terry): Shouldn't print to console by default.
     print('[${jsonEncode(map)}]');
   }
 
@@ -251,6 +257,7 @@ class App {
     if (result != null) {
       map['result'] = result;
     }
+    // TODO(terry): Shouldn't print to console by default.
     print('[${jsonEncode(map)}]');
   }
 
@@ -262,6 +269,7 @@ class App {
         'stackTrace': stackTrace.toString(),
       },
     };
+    // TODO(terry): Better error message to user and log to GA too?
     print('[${jsonEncode(map)}]');
   }
 

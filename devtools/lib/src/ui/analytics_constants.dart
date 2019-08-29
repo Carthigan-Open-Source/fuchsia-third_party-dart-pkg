@@ -42,7 +42,7 @@ const String slowAnimation = 'slowAnimation';
 const String repaintRainbow = 'repaintRainbow';
 const String debugBanner = 'debugBanner';
 const String trackRebuilds = 'trackRebuilds';
-const String toggleIoS = 'iOS';
+const String togglePlatform = 'togglePlatform';
 const String selectWidgetMode = 'selectWidgetMode';
 
 // Timeline UX actions:
@@ -51,6 +51,7 @@ const String timelineFlameGpu = 'flameGPU'; // Selected a GPU flame
 const String timelineFlameUi = 'flameUI'; // Selected a UI flame
 
 // Memory UX actions:
+const String search = 'search';
 const String snapshot = 'snapshot';
 const String reset = 'reset';
 const String gC = 'gc';
@@ -69,3 +70,4 @@ const String allExceptions = 'allExceptions';
 
 // Logging UX actions:
 const String clearLogs = 'clearLogs';
+const String structuredErrors = 'structuredErrors';

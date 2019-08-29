@@ -20,7 +20,7 @@ import 'package:sse/client/sse_client.dart';
 // GENERATE:
 // pub run build_runner build web -o build -r
 void main() {
-  addListener(allowInterop((e) {
+  var startDebug = allowInterop((_) {
     var query = QueryInfo(active: true, currentWindow: true);
     Tab currentTab;
 
@@ -55,7 +55,15 @@ void main() {
     queryTabs(query, allowInterop((List tabs) {
       callback(List.from(tabs));
     }));
-  }));
+  });
+  addListener(startDebug);
+
+  // For testing only.
+  onFakeClick = allowInterop(() {
+    startDebug(null);
+  });
+
+  isDartDebugExtension = true;
 }
 
 // Starts an SSE client.
@@ -64,22 +72,11 @@ void main() {
 // and sends an [ExtensionEvent].
 Future<void> startSseClient(
     hostname, port, appId, instanceId, currentTab) async {
+  // Specifies whether the debugger is attached.
+  //
+  // A debugger is detached if it is closed by user or the target is closed.
+  var attached = true;
   var client = SseClient('http://$hostname:$port/\$debug');
-  await client.onOpen.first;
-  client.sink.add(jsonEncode(serializers.serialize(DevToolsRequest((b) => b
-    ..appId = appId as String
-    ..instanceId = instanceId as String
-    ..tabUrl = currentTab.url as String))));
-  sendCommand(Debuggee(tabId: currentTab.id), 'Runtime.enable', EmptyParam(),
-      allowInterop((e) {}));
-
-  // Notifies the backend of debugger events.
-  addDebuggerListener(
-      allowInterop((Debuggee source, String method, Object params) {
-    client.sink.add(jsonEncode(serializers.serialize(ExtensionEvent((b) => b
-      ..params = jsonEncode(json.decode(stringify(params)))
-      ..method = jsonEncode(method)))));
-  }));
 
   client.stream.listen((data) {
     var message = serializers.deserialize(jsonDecode(data));
@@ -95,9 +92,54 @@ Future<void> startSseClient(
               ..result = stringify(e)))));
       }));
     }
-  }, onError: (e) {
+  }, onDone: () {
+    attached = false;
     client.close();
+    return;
+  }, onError: (_) {
+    alert('Lost app connection.');
+    detach(Debuggee(tabId: currentTab.id), allowInterop(() {}));
   }, cancelOnError: true);
+
+  await client.onOpen.first;
+  client.sink.add(jsonEncode(serializers.serialize(DevToolsRequest((b) => b
+    ..appId = appId as String
+    ..instanceId = instanceId as String
+    ..tabUrl = currentTab.url as String))));
+
+  sendCommand(Debuggee(tabId: currentTab.id), 'Runtime.enable', EmptyParam(),
+      allowInterop((e) {}));
+
+  // Notifies the backend of debugger events.
+  //
+  // The listener of the `currentTab` receives events from all tabs.
+  // We want to forward an event only if it originates from `currentTab`.
+  // We know that if `source.tabId` and `currentTab.id` are the same.
+  addDebuggerListener(
+      allowInterop((Debuggee source, String method, Object params) {
+    if (source.tabId == currentTab.id && attached) {
+      client.sink.add(jsonEncode(serializers.serialize(ExtensionEvent((b) => b
+        ..params = jsonEncode(json.decode(stringify(params)))
+        ..method = jsonEncode(method)))));
+    }
+  }));
+
+  onDetachAddListener(allowInterop((Debuggee source, DetachReason reason) {
+    if (attached) {
+      if (source.tabId == currentTab.id) {
+        if (reason.toString() == 'canceled_by_user') {
+          alert('Debugger detached.'
+              'Click the extension to relaunch DevTools.');
+        } else if (reason.toString() == 'target_closed') {
+          alert('Debugger detached because a Dart app tab'
+              'using the debugger is closed.');
+        }
+      }
+      attached = false;
+      client.close();
+      return;
+    }
+  }));
 }
 
 @JS('chrome.browserAction.onClicked.addListener')
@@ -117,6 +159,9 @@ external void detach(Debuggee target, Function callback);
 @JS('chrome.debugger.onEvent.addListener')
 external dynamic addDebuggerListener(Function callback);
 
+@JS('chrome.debugger.onDetach.addListener')
+external dynamic onDetachAddListener(Function callback);
+
 @JS('chrome.tabs.query')
 external List<Tab> queryTabs(QueryInfo queryInfo, Function callback);
 
@@ -132,6 +177,13 @@ class QueryInfo {
   external bool get active;
   external bool get currentWindow;
   external factory QueryInfo({bool active, bool currentWindow});
+}
+
+@JS()
+@anonymous
+class RemoveInfo {
+  external int get windowId;
+  external bool get isWindowClosing;
 }
 
 @JS()
@@ -183,3 +235,18 @@ class ScriptIdParam {
   external String get scriptId;
   external factory ScriptIdParam({String scriptId});
 }
+
+@JS()
+@anonymous
+class DetachReason {}
+
+/// For testing only.
+//
+/// An automated click on the extension icon is not supported by WebDriver.
+/// We initiate a fake click from the `debug_extension_test`
+/// after the extension is loaded.
+@JS('fakeClick')
+external set onFakeClick(void Function() f);
+
+@JS('window.isDartDebugExtension')
+external set isDartDebugExtension(_);

@@ -10,14 +10,17 @@ import 'package:meta/meta.dart';
 
 import '../globals.dart';
 import '../main.dart';
-import '../timeline/timeline.dart';
+import '../message_manager.dart';
 import '../timeline/timeline_controller.dart';
+import '../timeline/timeline_model.dart';
+import '../timeline/timeline_screen.dart';
 import '../ui/analytics.dart' as ga;
 import '../ui/analytics_platform.dart' as ga_platform;
 import '../ui/custom.dart';
 import '../ui/elements.dart';
 import '../ui/primer.dart';
 import '../ui/ui_utils.dart';
+import '../url_utils.dart';
 import '../utils.dart';
 import 'framework_core.dart';
 
@@ -29,7 +32,8 @@ class Framework {
 
     globalStatus = StatusLine(CoreElement.from(queryId('global-status')));
     pageStatus = StatusLine(CoreElement.from(queryId('page-status')));
-    auxiliaryStatus = StatusLine(CoreElement.from(queryId('auxiliary-status')));
+    auxiliaryStatus = StatusLine(CoreElement.from(queryId('auxiliary-status')))
+      ..defaultStatus = defaultAuxiliaryStatus;
 
     globalActions =
         ActionsContainer(CoreElement.from(queryId('global-actions')));
@@ -49,17 +53,31 @@ class Framework {
 
   final Completer<void> screensReady = Completer();
 
+  final MessageManager messageManager = MessageManager();
+
   Screen current;
 
   Screen _previous;
 
   StatusLine globalStatus;
+
   StatusLine pageStatus;
+
   StatusLine auxiliaryStatus;
+
   ActionsContainer globalActions;
+
   ConnectDialog connectDialog;
+
   SnapshotMessage snapshotMessage;
+
   AnalyticsOptInDialog analyticsDialog;
+
+  final StatusItem defaultAuxiliaryStatus = createLinkStatusItem(
+    span()..add(span(text: 'DevTools Docs', c: 'optional-700')),
+    href: 'https://flutter.dev/docs/development/tools/devtools/overview',
+    title: 'Documentation on using Dart DevTools',
+  );
 
   void _initDragDrop() {
     window.addEventListener('dragover', (e) => _onDragOver(e), false);
@@ -139,12 +157,13 @@ class Framework {
   }
 
   void _importTimeline(Map<String, dynamic> import) {
-    final snapshot = TimelineSnapshot.parse(import);
-    if (snapshot.isEmpty) {
+    final offlineData = OfflineTimelineData.parse(import);
+    if (offlineData.isEmpty) {
       toast('Imported file does not contain timeline data.');
-      exitSnapshotMode();
       return;
     }
+
+    _enterOfflineMode();
 
     TimelineScreen timelineScreen = screens.firstWhere(
       (screen) => screen.id == timelineScreenId,
@@ -153,26 +172,28 @@ class Framework {
     if (timelineScreen == null) {
       addScreen(timelineScreen = TimelineScreen(disabled: false));
     }
-    _enterSnapshotMode();
     navigateTo(timelineScreenId);
-    loadTimelineSnapshotController.add(snapshot);
+
+    timelineScreen.clearTimeline();
+    timelineScreen.timelineController.loadOfflineData(offlineData);
   }
 
-  void _enterSnapshotMode() {
+  void _enterOfflineMode() {
     connectDialog.hide();
     snapshotMessage.hide();
-    snapshotMode = true;
+    offlineMode = true;
   }
 
-  void exitSnapshotMode() {
-    snapshotMode = false;
+  void exitOfflineMode() {
+    offlineMode = false;
     if (serviceManager.connectedApp == null) {
       showConnectionDialog();
       showSnapshotMessage();
       mainElement.clear();
       screens.removeWhere((screen) => screen.id == timelineScreenId);
+      auxiliaryStatus.defaultStatus = defaultAuxiliaryStatus;
     } else {
-      navigateTo(_previous.id);
+      navigateTo((_previous ?? current).id);
     }
   }
 
@@ -180,16 +201,21 @@ class Framework {
     screens.add(screen);
   }
 
-  void navigateTo(String id) {
-    ga.screen(id);
+  /// Returns false if the screen is disabled.
+  bool navigateTo(String id) {
     final Screen screen = getScreen(id);
     assert(screen != null);
+    if (screen.disabled) {
+      return false;
+    }
+    ga.screen(id);
 
     final String search = window.location.search;
     final String ref = search == null ? screen.ref : '$search${screen.ref}';
     window.history.pushState(null, screen.name, ref);
 
     load(screen);
+    return true;
   }
 
   void showAnalyticsDialog() {
@@ -204,7 +230,21 @@ class Framework {
     snapshotMessage.show();
   }
 
+  // Hookup for any keyDown event to handle shortcut keys for a screen.
+  void _hookupShortcuts() {
+    window.onKeyDown.listen((KeyboardEvent e) {
+      if (current != null &&
+          e.key.isNotEmpty &&
+          current.shortcutCallback != null &&
+          current.shortcutCallback(e.ctrlKey, e.shiftKey, e.altKey, e.key)) {
+        e.preventDefault();
+      }
+    });
+  }
+
   void loadScreenFromLocation() async {
+    _hookupShortcuts();
+
     await screensReady.future.whenComplete(() {
       // Screens are identified by the hash as that works better with the webdev
       // server.
@@ -214,7 +254,8 @@ class Framework {
         id = id.substring(1);
       }
       Screen screen = getScreen(id, onlyEnabled: true);
-      screen ??= screens.first;
+      screen ??= screens.firstWhere((screen) => !screen.disabled,
+          orElse: () => screens.first);
       if (screen != null) {
         ga_platform.setupAndGaScreen(id);
         load(screen);
@@ -249,6 +290,7 @@ class Framework {
       _previous.visible = false;
 
       pageStatus.removeAll();
+      messageManager.removeAll();
 
       _screenContents[_previous].hidden(true);
     }
@@ -269,6 +311,7 @@ class Framework {
       final CoreElement screenContent = current.createContent(this);
       screenContent.attribute('full');
       mainElement.add(screenContent);
+      current.onContentAttached();
 
       _screenContents[current] = screenContent;
 
@@ -290,6 +333,7 @@ class Framework {
     current.visible = true;
     current.entering();
     pageStatus.addAll(current.statusItems);
+    messageManager.showMessagesForScreen(current.id);
     auxiliaryStatus.defaultStatus = screen.helpStatus;
 
     updatePage();
@@ -304,13 +348,8 @@ class Framework {
     }
   }
 
-  void showInfo({String message, String title, List<CoreElement> children}) {
-    _showMessage(message: message, title: title, children: children);
-  }
-
-  void showWarning({String message, String title, List<CoreElement> children}) {
-    _showMessage(
-        message: message, title: title, children: children, warning: true);
+  void showMessage({@required Message message, String screenId = generalId}) {
+    messageManager.addMessage(message, screenId);
   }
 
   void showError(String title, [dynamic error]) {
@@ -323,44 +362,14 @@ class Framework {
         message = null;
       }
     }
-
-    _showMessage(message: message, title: title, error: true);
-  }
-
-  void _showMessage({
-    String message,
-    String title,
-    bool warning = false,
-    bool error = false,
-    List<CoreElement> children,
-  }) {
-    final PFlash flash = PFlash();
-    if (warning) {
-      flash.warning();
-    }
-    if (error) {
-      flash.error();
-    }
-    flash.addClose().click(clearMessages);
-    if (title != null) {
-      flash.add(label(text: title));
-    }
-    if (message != null) {
-      for (String text in message.split('\n\n')) {
-        flash.add(div(text: text));
-      }
-    }
-    if (children != null) {
-      children.forEach(flash.add);
-    }
-
-    final CoreElement errorContainer =
-        CoreElement.from(queryId('messages-container'));
-    errorContainer.add(flash);
+    messageManager.addMessage(
+      Message(MessageType.error, message: message, title: title),
+      generalId,
+    );
   }
 
   void clearMessages() {
-    queryId('messages-container').children.clear();
+    messageManager.removeAll();
   }
 
   void toast(
@@ -476,6 +485,10 @@ class ActionsContainer {
   }
 }
 
+// Each screen will get a chance to handle a shortcut key.
+typedef ShortCut = bool Function(
+    bool ctrlKey, bool shiftKey, bool altKey, String key);
+
 abstract class Screen {
   Screen({
     @required this.name,
@@ -483,11 +496,13 @@ abstract class Screen {
     this.iconClass,
     this.disabledTooltip = 'This screen is not available',
     bool disabled = false,
+    this.shortcutCallback,
+    this.showTab = true,
   })  : helpStatus = createLinkStatusItem(
           span()
             ..add(span(text: '$name', c: 'optional-700'))
             ..add(span(text: ' Docs')),
-          href: 'https://flutter.github.io/devtools/$id',
+          href: 'https://flutter.dev/docs/development/tools/devtools/$id',
           title: 'Documentation on using the $name page',
         ),
         disabled = allTabsEnabledByQuery ? false : disabled;
@@ -498,6 +513,10 @@ abstract class Screen {
   final StatusItem helpStatus;
   final String disabledTooltip;
   final bool disabled;
+  final bool showTab;
+
+  // Set to handle short-cut keys for a particular screen.
+  ShortCut shortcutCallback;
 
   bool needsResizing = false;
 
@@ -535,6 +554,13 @@ abstract class Screen {
 
   @override
   String toString() => 'Screen($id)';
+
+  /// Callback invoked after the content for the screen has been added to the
+  /// DOM.
+  ///
+  /// Certain libraries such as package:split behave badly if invoked on
+  /// elements that are not yet attached to the DOM.
+  void onContentAttached() {}
 }
 
 class SetStateMixin {
@@ -655,7 +681,7 @@ class ConnectDialog {
 
   void _tryConnect() {
     final InputElement inputElement = textfield.element;
-    final String value = inputElement.value.trim();
+    String value = inputElement.value.trim();
     final int port = int.tryParse(value);
 
     void handleConnectError() {
@@ -674,7 +700,12 @@ class ConnectDialog {
       });
     } else {
       try {
-        final uri = getTrimmedUri(value);
+        // Check to see if the user pasted in a urlencoded url ('://').
+        if (value.contains('%3A%2F%2F')) {
+          value = Uri.decodeFull(value);
+        }
+
+        final uri = getNormalizedTrimmedUri(value);
         if (uri != null && uri.isAbsolute) {
           _connect(uri).catchError((dynamic error) {
             handleConnectError();
@@ -768,38 +799,30 @@ class AnalyticsOptInDialog {
     parent.layoutVertical();
 
     parent.add([
-      h2(text: 'Analytics Data Collection'),
+      h2(text: 'Welcome to Dart DevTools'),
       CoreElement('dl', classes: 'form-group')
         ..add([
-          CoreElement('dt')
+          CoreElement('dd')
             ..add([
-              label(text: 'Welcome to Dart DevTools')
-                ..setAttribute('for', 'uri-field'),
+              span(
+                text: 'DevTools reports feature usage statistics and basic '
+                    'crash reports to Google in order to help Google improve '
+                    "the tool over time. See Google's ",
+              ),
+              a(
+                  text: 'privacy policy',
+                  href: 'https://www.google.com/intl/en/policies/privacy',
+                  target: '_blank'),
+              span(text: '.'),
+              p(),
             ]),
           CoreElement('dd')
             ..add([
-              p(
-                text: 'Dart DevTools reports features usage '
-                    'statistics and basic crash reports to Google in order '
-                    'to help Google contribute improvements to Dart DevTools '
-                    'over time.',
-              )..add([
-                  br(),
-                  a(
-                      text: 'See Google\'s privacy policy',
-                      c: 'note',
-                      href: 'https://www.google.com/intl/en/policies/privacy',
-                      target: '_blank'),
-                ]),
-            ]),
-          CoreElement('dd')
-            ..add([
-              p(text: 'Do you accept analytics collection for Dart DevTools?'),
-              acceptButton = PButton('I Accept')
+              p(text: 'Send usage statistics for DevTools?'),
+              acceptButton = PButton('Sounds good!')
                 ..small()
-                ..clazz('margin-left')
                 ..setAttribute('tabindex', '1'),
-              dontAcceptButton = PButton('I Do Not Accept')
+              dontAcceptButton = PButton('No thanks')
                 ..small()
                 ..clazz('margin-left')
                 ..setAttribute('tabindex', '2'),

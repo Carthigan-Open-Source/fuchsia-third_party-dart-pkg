@@ -6,18 +6,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dwds/src/debugging/remote_debugger.dart';
-import 'package:dwds/src/utilities/dart_uri.dart';
 import 'package:pub_semver/pub_semver.dart' as semver;
 import 'package:vm_service/vm_service.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
+import '../../dwds.dart' show LogWriter;
 import '../debugging/debugger.dart';
 import '../debugging/inspector.dart';
+import '../debugging/remote_debugger.dart';
+import '../handlers/asset_handler.dart';
+import '../utilities/dart_uri.dart';
 import '../utilities/shared.dart';
-
-/// A handler for application assets, e.g. Dart sources.
-typedef AssetHandler = Future<String> Function(String);
 
 /// Adds [event] to the stream with [streamId] if there is anybody listening
 /// on that stream.
@@ -30,6 +29,8 @@ typedef AppInspectorProvider = AppInspector Function();
 
 /// A proxy from the chrome debug protocol to the dart vm service protocol.
 class ChromeProxyService implements VmServiceInterface {
+  final LogWriter _logWriter;
+
   /// Cache of all existing StreamControllers.
   ///
   /// These are all created through [onEvent].
@@ -63,6 +64,7 @@ class ChromeProxyService implements VmServiceInterface {
     this.uri,
     this._assetHandler,
     this.remoteDebugger,
+    this._logWriter,
   );
 
   static Future<ChromeProxyService> create(
@@ -70,6 +72,7 @@ class ChromeProxyService implements VmServiceInterface {
     String tabUrl,
     AssetHandler assetHandler,
     String appInstanceId,
+    LogWriter logWriter,
   ) async {
     // TODO: What about `architectureBits`, `targetCPU`, `hostCPU` and `pid`?
     final vm = VM()
@@ -77,8 +80,8 @@ class ChromeProxyService implements VmServiceInterface {
       ..name = 'ChromeDebugProxy'
       ..startTime = DateTime.now().millisecondsSinceEpoch
       ..version = Platform.version;
-    var service =
-        ChromeProxyService._(vm, tabUrl, assetHandler, remoteDebugger);
+    var service = ChromeProxyService._(
+        vm, tabUrl, assetHandler, remoteDebugger, logWriter);
     await service._initialize();
     await service.createIsolate();
     return service;
@@ -91,6 +94,7 @@ class ChromeProxyService implements VmServiceInterface {
       _streamNotify,
       appInspectorProvider,
       uri,
+      _logWriter,
     );
   }
 
@@ -188,7 +192,7 @@ class ChromeProxyService implements VmServiceInterface {
     var stringArgs = args.map((k, v) => MapEntry(
         k is String ? k : jsonEncode(k), v is String ? v : jsonEncode(v)));
     var expression = '''
-require("dart_sdk").developer.invokeExtension(
+$loadModule("dart_sdk").developer.invokeExtension(
     "$method", JSON.stringify(${jsonEncode(stringArgs)}));
 ''';
     var response =
@@ -221,7 +225,7 @@ require("dart_sdk").developer.invokeExtension(
       {Map<String, String> scope, bool disableBreakpoints}) async {
     var remote = await _inspector?.evaluate(isolateId, targetId, expression,
         scope: scope, disableBreakpoints: disableBreakpoints);
-    return _inspector?.instanceRefFor(remote);
+    return _inspector?.instanceHelper?.instanceRefFor(remote);
   }
 
   @override
@@ -307,8 +311,8 @@ require("dart_sdk").developer.invokeExtension(
   }
 
   @override
-  Future invoke(String isolateId, String targetId, String selector,
-      List<String> argumentIds,
+  Future invoke(
+      String isolateId, String targetId, String selector, List argumentIds,
       {bool disableBreakpoints}) {
     throw UnimplementedError();
   }
@@ -466,7 +470,8 @@ require("dart_sdk").developer.invokeExtension(
 
   /// Listens for chrome console events and handles the ones we care about.
   void _setUpChromeConsoleListeners(IsolateRef isolateRef) {
-    _consoleSubscription = remoteDebugger.onConsoleAPICalled.listen((event) {
+    _consoleSubscription =
+        remoteDebugger.onConsoleAPICalled.listen((event) async {
       var isolate = _inspector?.isolate;
       if (isolate == null) return;
       if (event.type != 'debug') return;
@@ -496,13 +501,8 @@ require("dart_sdk").developer.invokeExtension(
           // All inspected objects should be real objects.
           if (event.args[1].type != 'object') break;
 
-          var inspectee = InstanceRef()
-            ..kind = InstanceKind.kPlainInstance
-            ..id = event.args[1].objectId
-            // TODO(jakemac): Create a real ClassRef, we need a way of looking
-            // up the library for a given instance to create it though.
-            // https://github.com/dart-lang/sdk/issues/36771.
-            ..classRef = ClassRef();
+          var inspectee =
+              await _inspector.instanceHelper.instanceRefFor(event.args[1]);
           _streamNotify(
               'Debug',
               Event()
@@ -536,6 +536,11 @@ require("dart_sdk").developer.invokeExtension(
   @override
   Future<RetainingPath> getRetainingPath(
       String isolateId, String targetId, int limit) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<Success> requestHeapSnapshot(String isolateId) {
     throw UnimplementedError();
   }
 }

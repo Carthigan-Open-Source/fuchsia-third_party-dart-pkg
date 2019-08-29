@@ -15,6 +15,7 @@ library fake_flutter;
 
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:meta/meta.dart';
 
@@ -26,6 +27,7 @@ export 'collections.dart';
 export 'dart_ui/dart_ui.dart' hide TextStyle;
 
 part 'assertions.dart';
+part 'change_notifier.dart';
 part 'diagnosticable.dart';
 part 'foundation.dart';
 part 'print.dart';

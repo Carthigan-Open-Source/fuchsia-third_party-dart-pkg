@@ -2,46 +2,98 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'dart:async';
 import 'dart:html';
 
+import 'package:devtools/src/ui/primer.dart';
 import 'package:meta/meta.dart';
 
 import 'framework/framework.dart';
+import 'table_data.dart';
+import 'trees.dart';
+import 'ui/custom.dart';
 import 'ui/elements.dart';
-import 'utils.dart';
 
-class Table<T> extends Object with SetStateMixin {
-  Table()
-      : element = div(a: 'flex', c: 'overflow-y table-border'),
-        _isVirtual = false {
-    _init();
-  }
+class HoverCell<T> extends HoverCellData<T> {
+  HoverCell(this.cell, T data) : super(data);
 
-  Table.virtual({this.rowHeight = 29.0})
-      : element = div(a: 'flex', c: 'overflow-y table-border table-virtual'),
-        _isVirtual = true {
-    _init();
+  final CoreElement cell;
+}
+
+class Table<T> with SetStateMixin implements TableDataClient<T> {
+  factory Table() => Table._(TableData<T>(), null, false);
+
+  factory Table.virtual({double rowHeight = 29.0}) =>
+      Table._(TableData<T>(), rowHeight, true);
+
+  Table._(
+    this.model,
+    this.rowHeight,
+    this.isVirtual, {
+    bool overflowAuto = false,
+  }) : assert(model.client == null) {
+    model.client = this;
+    element = isVirtual
+        ? div(
+            a: 'flex',
+            c: '${overflowAuto ? 'overflow-auto' : 'overflow-y'} '
+                'table-border table-virtual',
+          )
+        : div(a: 'flex', c: 'overflow-y table-border');
+    element.add(_table);
+
+    // Handle key events.
+    _table.onKeyDown.listen((KeyboardEvent e) {
+      int indexOffset;
+      // TODO(dantup): PgUp/PgDown/Home/End?
+      switch (e.keyCode) {
+        case KeyCode.UP:
+          indexOffset = -1;
+          break;
+        case KeyCode.DOWN:
+          indexOffset = 1;
+          break;
+        case KeyCode.LEFT:
+          model.handleLeftKey();
+          break;
+        case KeyCode.RIGHT:
+          model.handleRightKey();
+          break;
+        default:
+          break;
+      }
+
+      if (indexOffset == null) {
+        return;
+      }
+
+      e.preventDefault();
+
+      // Get the index of the currently selected row.
+      final int currentIndex = model.selectedObjectIndex;
+      // Offset it, or select index 0 if there was no prior selection.
+      int newIndex = currentIndex == null ? 0 : (currentIndex + indexOffset);
+      // Clamp to the first/last row.
+      final int maxRowIndex = (model.data?.length ?? 1) - 1;
+      newIndex = newIndex.clamp(0, maxRowIndex);
+
+      selectByIndex(newIndex);
+    });
 
     _spacerBeforeVisibleRows = CoreElement('tr');
     _spacerAfterVisibleRows = CoreElement('tr');
 
-    element.onScroll.listen((_) => _scheduleRebuild());
+    element.onScroll.listen((_) => model.scheduleRebuild());
   }
 
-  final CoreElement element;
-  final bool _isVirtual;
+  final double rowHeight;
+  final bool isVirtual;
 
-  double rowHeight;
-  bool _hasPendingRebuild = false;
+  void dispose() {
+    model?.dispose();
+  }
 
-  List<Column<T>> columns = <Column<T>>[];
-  List<T> data;
-
-  int get rowCount => data?.length ?? 0;
-
-  Column<T> _sortColumn;
-  SortOrder _sortDirection;
+  final TableData<T> model;
+  CoreElement element;
 
   final CoreElement _table = CoreElement('table')
     ..clazz('full-width')
@@ -54,84 +106,34 @@ class Table<T> extends Object with SetStateMixin {
   final CoreElement _dummyRowToForceAlternatingColor = CoreElement('tr')
     ..display = 'none';
 
-  final Map<Column<T>, CoreElement> _spanForColumn = <Column<T>, CoreElement>{};
+  final Map<ColumnData<T>, CoreElement> _spanForColumn =
+      <ColumnData<T>, CoreElement>{};
   final Map<Element, T> _dataForRow = <Element, T>{};
   final Map<int, CoreElement> _rowForIndex = <int, CoreElement>{};
 
-  final StreamController<T> _selectController = StreamController<T>.broadcast();
-  final StreamController<Null> _rowsChangedController =
-      StreamController.broadcast();
-
-  void _init() {
-    element.add(_table);
-
-    // handle hey events
-    _table.onKeyDown.listen((KeyboardEvent e) {
-      int indexOffset;
-      // TODO(dantup): PgUp/PgDown/Home/End?
-      if (e.keyCode == KeyCode.UP) {
-        indexOffset = -1;
-      } else if (e.keyCode == KeyCode.DOWN) {
-        indexOffset = 1;
-      }
-
-      if (indexOffset == null) {
-        return;
-      }
-
-      e.preventDefault();
-
-      // Get the index of the currently selected row.
-      final int currentIndex = _selectedObjectIndex;
-      // Offset it, or select index 0 if there was no prior selection.
-      int newIndex = currentIndex == null ? 0 : (currentIndex + indexOffset);
-      // Clamp to the first/last row.
-      final int maxRowIndex = (data?.length ?? 1) - 1;
-      newIndex = newIndex.clamp(0, maxRowIndex);
-
-      selectByIndex(newIndex);
-    });
+  ColumnRenderer<T> getColumnRenderer(ColumnData<T> columnModel) {
+    return ColumnRenderer(columnModel);
   }
 
-  void dispose() {}
-
-  Stream<T> get onSelect => _selectController.stream;
-
-  Stream<Null> get onRowsChanged => _rowsChangedController.stream;
-
-  void addColumn(Column<T> column) {
-    columns.add(column);
-  }
-
-  void setRows(List<T> data) {
-    // If the selected object is no longer valid, clear the selection and
-    // scroll to the top.
-    if (!data.contains(_selectedObject)) {
-      if (rowCount > 0) {
-        _scrollToIndex(0, scrollBehavior: 'auto');
-      }
-      _clearSelection();
-    }
-
-    // Copy the list, so that changes to it don't affect us.
-    this.data = data.toList();
-
-    _rowsChangedController.add(null);
-
+  @override
+  void onSetRows() {
     if (_thead == null) {
       _thead = CoreElement('thead')
         ..add(tr()
-          ..add(columns.map((Column<T> column) {
+          ..add(model.columns.map((ColumnData<T> column) {
             final CoreElement s = span(
                 text: column.title,
                 c: 'interactable${column.supportsSorting ? ' sortable' : ''}');
-            s.click(() => _columnClicked(column));
+            s.click(() => model.onColumnClicked(column));
             _spanForColumn[column] = s;
+
             final CoreElement header =
-                th(c: 'sticky-top ${column.numeric ? 'right' : 'left'}')
+                th(c: 'sticky-top ${getColumnRenderer(column).alignmentCss}')
                   ..add(s);
-            if (column.wide) {
-              header.clazz('wide');
+            if (column.fixedWidthPx != null) {
+              header.element.style.width = '${column.fixedWidthPx}px';
+            } else if (column.percentWidth != null) {
+              header.element.style.width = '${column.percentWidth}%';
             }
             return header;
           })));
@@ -143,100 +145,35 @@ class Table<T> extends Object with SetStateMixin {
       _tbody = CoreElement('tbody', classes: 'selectable');
       _table.add(_tbody);
     }
-
-    if (_sortColumn == null) {
-      final Column<T> column = columns
-          .firstWhere((Column<T> c) => c.supportsSorting, orElse: () => null);
-      if (column != null) {
-        setSortColumn(column);
-      }
-    }
-
-    if (_sortColumn != null) {
-      _doSort();
-    }
-
-    _scheduleRebuild();
   }
 
-  void scrollTo(T row, {String scrollBehavior = 'smooth'}) {
-    final index = data.indexOf(row);
-    if (index == -1) {
-      return;
-    }
-    if (_hasPendingRebuild) {
-      // Wait for the content to be rendered before we scroll otherwise we may
-      // not be able to scroll far enough.
-      setState(() {
-        // We assume the index is still valid. Alternately we search for the
-        // index again. The one thing we should absolutely not do is call the
-        // scrollTo helper method again as there is a significant risk scrollTo
-        // would never be called if items are added to the table every frame.
-        _scrollToIndex(index, scrollBehavior: scrollBehavior);
-      });
-      return;
-    }
-    _scrollToIndex(index, scrollBehavior: scrollBehavior);
-  }
-
-  void _scheduleRebuild() {
-    if (!_hasPendingRebuild) {
-      // Set a flag to ensure we don't schedule rebuilds if there's already one
-      // in the queue.
-      _hasPendingRebuild = true;
-
-      setState(() {
-        _hasPendingRebuild = false;
-        _rebuildTable();
-      });
-    }
-  }
-
-  void _doSort() {
-    final Column<T> column = _sortColumn;
-    final bool numeric = column.numeric;
-    final int direction = _sortDirection == SortOrder.ascending ? 1 : -1;
+  @override
+  void onColumnSortChanged(ColumnData<T> column, SortOrder sortDirection) {
+    // Update the UI to reflect the new column sort order.
+    // The base class will sort the actual data.
 
     // update the sort arrows
-    for (Column<T> c in columns) {
+    for (ColumnData<T> c in model.columns) {
       final CoreElement s = _spanForColumn[c];
-      if (c == _sortColumn) {
-        s.toggleClass('up', _sortDirection == SortOrder.ascending);
-        s.toggleClass('down', _sortDirection != SortOrder.ascending);
+      if (c == column) {
+        s.toggleClass('up', sortDirection == SortOrder.ascending);
+        s.toggleClass('down', sortDirection != SortOrder.ascending);
       } else {
         s.toggleClass('up', false);
         s.toggleClass('down', false);
       }
     }
-
-    data.sort((T a, T b) {
-      if (numeric) {
-        final num one = column.getValue(a);
-        final num two = column.getValue(b);
-        if (one == two) {
-          return 0;
-        }
-        if (_sortDirection == SortOrder.ascending) {
-          return one > two ? 1 : -1;
-        } else {
-          return one > two ? -1 : 1;
-        }
-      } else {
-        final String one = column.render(column.getValue(a));
-        final String two = column.render(column.getValue(b));
-        return one.compareTo(two) * direction;
-      }
-    });
   }
 
-  void _rebuildTable() {
+  @override
+  void rebuildTable() {
     // If we've never had any data set, we don't need to (and can't - since all
     // the elements aren't created) rebuild.
-    if (data == null) {
+    if (model.data == null) {
       return;
     }
 
-    if (_isVirtual) {
+    if (isVirtual) {
       _rebuildVirtualTable();
     } else {
       _rebuildStaticTable();
@@ -249,6 +186,8 @@ class Table<T> extends Object with SetStateMixin {
     // set of rows currently in the table are already correct. We also don't
     // need to build rows that are already in the table, just add and remove the
     // deltas.
+
+    final data = model.data;
 
     int firstRenderedRowInclusive = 0;
     int lastRenderedRowExclusive = data?.length ?? 0;
@@ -293,19 +232,22 @@ class Table<T> extends Object with SetStateMixin {
     }
 
     currentRowIndex = _buildTableRows(
-        firstRenderedRowInclusive: firstRenderedRowInclusive,
-        lastRenderedRowExclusive: lastRenderedRowExclusive,
-        currentRowIndex: currentRowIndex);
+      firstRenderedRowInclusive: firstRenderedRowInclusive,
+      lastRenderedRowExclusive: lastRenderedRowExclusive,
+      currentRowIndex: currentRowIndex,
+    );
 
     // Remove any additional rows that we had left that we didn't reuse above.
     if (currentRowIndex > 0 &&
         currentRowIndex < _tbody.element.children.length) {
-      // removeRange doesn't work in dart:html (UnimplementedError) so we have
-      // to remove them one at a time.
-      while (_tbody.element.children.length >= currentRowIndex) {
-        _tbody.element.children.removeLast();
-      }
+      _tbody.element.children.removeWhere((e) {
+        final rowElementsInUse =
+            _rowForIndex.values.map((CoreElement el) => el.element).toList();
+        return !rowElementsInUse.contains(e) &&
+            e != _spacerBeforeVisibleRows.element;
+      });
     }
+
     // Set the "after" spacer to the correct height to keep the scroll size
     // correct for the number of rows to come after.
     final double spacerAfterHeight =
@@ -317,7 +259,7 @@ class Table<T> extends Object with SetStateMixin {
   void _rebuildStaticTable() {
     _buildTableRows(
         firstRenderedRowInclusive: 0,
-        lastRenderedRowExclusive: data?.length ?? 0);
+        lastRenderedRowExclusive: model.data?.length ?? 0);
   }
 
   int _buildTableRows({
@@ -343,7 +285,7 @@ class Table<T> extends Object with SetStateMixin {
     for (int index = firstRenderedRowInclusive;
         index < lastRenderedRowExclusive;
         index++) {
-      final T dataObject = data[index];
+      final T dataObject = model.data[index];
       final bool isReusableRow =
           currentRowIndex < _tbody.element.children.length;
       // Reuse a row if one already exists in the table.
@@ -362,13 +304,23 @@ class Table<T> extends Object with SetStateMixin {
         _select(row, _dataForRow[row], index);
       }
 
+      void hoverCell(CoreElement row, CoreElement cell, int rowIndex) {
+        _selectCoreElement(cell, _dataForRow[row.element], rowIndex);
+      }
+
       // We also keep a lookup to get the row for the index of index to allow
       // easy changing of the selected row with keyboard (which needs to offset
       // the selected index).
       _rowForIndex[index] = tableRow;
 
       if (!isReusableRow) {
-        tableRow.click(() => selectRow(tableRow.element, index));
+        tableRow.click(() {
+          final rowElement = tableRow.element;
+          final dataForRow = _dataForRow[rowElement];
+          selectRow(rowElement, model.data.indexOf(dataForRow));
+          // TODO(kenzie): we should do less work on selection.
+          model.scheduleRebuild();
+        });
       }
 
       if (rowHeight != null) {
@@ -377,7 +329,7 @@ class Table<T> extends Object with SetStateMixin {
       }
 
       int currentColumnIndex = 0;
-      for (Column<T> column in columns) {
+      for (ColumnData<T> column in model.columns) {
         final bool isReusableColumn =
             currentColumnIndex < tableRow.element.children.length;
         // Reuse or create a cell.
@@ -387,6 +339,15 @@ class Table<T> extends Object with SetStateMixin {
 
         currentColumnIndex++;
 
+        if (column.hover) {
+          if (tableCell.over != hoverCell) {
+            tableCell.over(() => hoverCell(tableRow, tableCell, index));
+          }
+          if (tableCell.leave != hoverCell) {
+            tableCell.leave(() => hoverCell(tableRow, null, index));
+          }
+        }
+
         // TODO(dantup): Should we make CoreElement expose ClassList instead of
         // having flat strings?
         tableCell.element.classes.clear();
@@ -394,11 +355,10 @@ class Table<T> extends Object with SetStateMixin {
           column.cssClass.split(' ').forEach(tableCell.clazz);
         }
 
-        if (column.numeric) {
-          tableCell.clazz('right');
-        }
+        final columnRenderer = getColumnRenderer(column);
+        tableCell.clazz(columnRenderer.alignmentCss);
 
-        column.renderToElement(tableCell, dataObject);
+        columnRenderer.renderToElement(tableCell, dataObject);
 
         if (!isReusableColumn) {
           tableRow.add(tableCell);
@@ -406,8 +366,8 @@ class Table<T> extends Object with SetStateMixin {
       }
 
       // If this row represents our selected object, highlight it.
-      if (dataObject == _selectedObject) {
-        _select(tableRow.element, _selectedObject, index);
+      if (dataObject == model.selectedObject) {
+        _select(tableRow.element, model.selectedObject, index);
       } else {
         // Otherwise, ensure it's not marked as selected (the previous data
         // shown in this row may have been selected).
@@ -421,10 +381,6 @@ class Table<T> extends Object with SetStateMixin {
     return currentRowIndex;
   }
 
-  T _selectedObject;
-
-  int _selectedObjectIndex;
-
   void _select(Element row, T object, int index) {
     if (_tbody != null) {
       for (Element row in _tbody.element.querySelectorAll('.selected')) {
@@ -436,12 +392,11 @@ class Table<T> extends Object with SetStateMixin {
       row.classes.add('selected');
     }
 
-    if (_selectedObject != object) {
-      _selectController.add(object);
-    }
+    model.setSelection(object, index);
+  }
 
-    _selectedObject = object;
-    _selectedObjectIndex = index;
+  void _selectCoreElement(CoreElement coreElement, T object, int index) {
+    model.selectElementController.add(HoverCell<T>(coreElement, object));
   }
 
   /// Selects by index. Note: This is index of the row as it's rendered
@@ -450,19 +405,23 @@ class Table<T> extends Object with SetStateMixin {
   /// scrollBehaviour is a string as defined for the HTML scrollTo() method
   /// https://developer.mozilla.org/en-US/docs/Web/API/Window/scrollTo (eg.
   /// `smooth`, `instance`, `auto`).
-  @visibleForTesting
-  void selectByIndex(int newIndex,
-      {bool keepVisible = true, String scrollBehavior = 'smooth'}) {
+  @override
+  void selectByIndex(
+    int newIndex, {
+    bool keepVisible = true,
+    String scrollBehavior = 'smooth',
+  }) {
     final CoreElement row = _rowForIndex[newIndex];
-    final T dataObject = data[newIndex];
+    final T dataObject = model.data[newIndex];
     _select(row?.element, dataObject, newIndex);
 
     if (keepVisible) {
-      _scrollToIndex(newIndex, scrollBehavior: scrollBehavior);
+      scrollToIndex(newIndex, scrollBehavior: scrollBehavior);
     }
   }
 
-  void _scrollToIndex(int rowIndex, {String scrollBehavior = 'smooth'}) {
+  @override
+  void scrollToIndex(int rowIndex, {String scrollBehavior = 'smooth'}) {
     final double rowOffsetPixels = _rowOffset(rowIndex);
     final int visibleStartOffsetPixels = element.scrollTop;
     final int visibleEndOffsetPixels = element.scrollTop + element.offsetHeight;
@@ -483,7 +442,7 @@ class Table<T> extends Object with SetStateMixin {
         .clamp(0, element.scrollHeight);
 
     element.element.scrollTo(<String, dynamic>{
-      'left': 0,
+      'left': element.element.scrollLeft,
       'top': newScrollTop,
       'behavior': scrollBehavior,
     });
@@ -493,79 +452,117 @@ class Table<T> extends Object with SetStateMixin {
     return (rowIndex * rowHeight) + _thead.offsetHeight;
   }
 
-  void _clearSelection() => _select(null, null, null);
-
-  void setSortColumn(Column<T> column) {
-    _sortColumn = column;
-    _sortDirection =
-        column.numeric ? SortOrder.descending : SortOrder.ascending;
-  }
-
-  void _columnClicked(Column<T> column) {
-    if (!column.supportsSorting) {
-      return;
-    }
-
-    if (_sortColumn == column) {
-      _sortDirection = _sortDirection == SortOrder.ascending
-          ? SortOrder.descending
-          : SortOrder.ascending;
-    } else {
-      setSortColumn(column);
-    }
-
-    _doSort();
-    _scheduleRebuild();
-  }
+  @override
+  void clearSelection() => _select(null, null, null);
 }
 
-abstract class Column<T> {
-  Column(this.title, {this.wide = false});
+class ColumnRenderer<T> {
+  ColumnRenderer(this.model);
 
-  final String title;
-  final bool wide;
+  final ColumnData<T> model;
 
-  String get cssClass => null;
-
-  bool get numeric => false;
-
-  bool get supportsSorting => numeric;
-
-  bool get usesHtml => false;
-
-  /// Get the cell's value from the given [item].
-  dynamic getValue(T item);
-
-  /// Given a value from [getValue], render it to a String.
-  String render(dynamic value) {
-    if (numeric) {
-      return fastIntl(value);
-    }
-    return value.toString();
-  }
-
-  static String fastIntl(num value) {
-    if (value is int && value < 1000) {
-      return value.toString();
-    } else {
-      return nf.format(value);
-    }
-  }
-
-  @override
-  String toString() => title;
+  String get alignmentCss => _getAlignmentCss(model.alignment);
 
   void renderToElement(CoreElement cell, T dataObject) {
-    final String content = render(getValue(dataObject));
-    if (usesHtml) {
+    final String content = model.render(model.getDisplayValue(dataObject));
+    if (model.usesHtml) {
       cell.setInnerHtml(content);
     } else {
       cell.text = content;
     }
+    cell.tooltip = model.getTooltip(dataObject);
+  }
+
+  String _getAlignmentCss(ColumnAlignment alignment) {
+    switch (alignment) {
+      case ColumnAlignment.left:
+        return 'left';
+      case ColumnAlignment.right:
+        return 'right';
+      case ColumnAlignment.center:
+        return 'center';
+      default:
+        throw Exception('Invalid column alignment: $alignment');
+    }
   }
 }
 
-enum SortOrder {
-  ascending,
-  descending,
+class TreeColumnRenderer<T extends TreeNode<T>> extends ColumnRenderer<T> {
+  TreeColumnRenderer(TreeColumnData<T> model) : super(model);
+
+  @override
+  TreeColumnData<T> get model => super.model;
+
+  @override
+  void renderToElement(CoreElement cell, T dataObject) {
+    final container = div()
+      ..layoutHorizontal()
+      ..flex()
+      // Add spacer to beginning of element that reflects tree structure.
+      ..add(div()
+        ..element.style.minWidth = '${model.getNodeIndentPx(dataObject)}px');
+
+    if (dataObject.isExpandable) {
+      final TreeToggle treeToggle = TreeToggle(forceOpen: dataObject.isExpanded)
+        ..onOpen.listen((isOpen) {
+          if (isOpen) {
+            model.nodeExpandedController.add(dataObject);
+          } else {
+            model.nodeCollapsedController.add(dataObject);
+          }
+        });
+      container.add(treeToggle);
+    }
+
+    container.add(div(text: model.render(model.getDisplayValue(dataObject))));
+
+    cell
+      ..clear()
+      ..add(container)
+      ..tooltip = model.getTooltip(dataObject);
+  }
+}
+
+class TreeTable<T extends TreeNode<T>> extends Table<T> {
+  factory TreeTable() => TreeTable._(TreeTableData<T>(), null, false);
+
+  factory TreeTable.virtual({double rowHeight = 29.0}) =>
+      TreeTable._(TreeTableData<T>(), rowHeight, true);
+
+  TreeTable._(TreeTableData<T> model, double rowHeight, bool isVirtual)
+      : super._(model, rowHeight, isVirtual, overflowAuto: true);
+
+  @override
+  TreeTableData<T> get model => super.model;
+
+  @override
+  ColumnRenderer<T> getColumnRenderer(ColumnData<T> columnModel) {
+    return columnModel is TreeColumnData<T>
+        ? TreeColumnRenderer(columnModel)
+        : ColumnRenderer(columnModel);
+  }
+}
+
+class TreeTableToolbar<T extends TreeNode<T>> extends CoreElement {
+  TreeTableToolbar() : super('div') {
+    add(div(c: 'btn-group')
+      ..add([
+        PButton('Expand all')
+          ..small()
+          ..click(_expandAll),
+        PButton('Collapse all')
+          ..small()
+          ..click(_collapseAll),
+      ]));
+  }
+
+  TreeTable<T> treeTable;
+
+  void _expandAll() {
+    treeTable.model.expandAll();
+  }
+
+  void _collapseAll() {
+    treeTable.model.collapseAll();
+  }
 }

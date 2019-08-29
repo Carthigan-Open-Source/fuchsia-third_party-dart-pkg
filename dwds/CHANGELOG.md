@@ -1,3 +1,15 @@
+## 0.5.2
+
+- Fix issue where certain required fields of VM service protocol objects were
+  null.
+- Properly display `Closure` names in the debug view.
+
+## 0.5.1
+
+- Fix an issue where missing source maps would cause a crash. A warning will
+  now be logged to the console instead.
+- Depend on the latest `package:webkit_inspection_protocol`.
+
 ## 0.5.0
 
 - Fix an issue where we source map paths were not normalized.

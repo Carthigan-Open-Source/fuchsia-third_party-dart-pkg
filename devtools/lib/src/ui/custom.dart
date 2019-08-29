@@ -43,9 +43,15 @@ class ProgressElement extends CoreElement {
 }
 
 class Spinner extends CoreElement {
-  Spinner() : super('div') {
+  Spinner({List<String> classes = const []}) : super('div') {
     clazz('spinner');
+    classes.forEach(clazz);
   }
+
+  static Spinner centered({List<String> classes = const []}) =>
+      Spinner(classes: ['centered']..addAll(classes));
+
+  void remove() => element.remove();
 }
 
 typedef ListRenderer<T> = CoreElement Function(T item);
@@ -326,14 +332,18 @@ class SelectableTree<T> extends CoreElement
   }
 }
 
+// TODO(kenzie): wrap this element in a larger div to increase tap target.
 class TreeToggle extends CoreElement {
-  TreeToggle({bool empty = false})
+  TreeToggle({bool empty = false, bool forceOpen = false})
       : super('div', classes: 'tree-toggle octicon') {
     if (!empty) {
       click(toggle);
-    }
-    if (!empty) {
-      clazz('octicon-triangle-right');
+      if (forceOpen) {
+        _isOpen = true;
+        clazz('octicon-triangle-down');
+      } else {
+        clazz('octicon-triangle-right');
+      }
     }
   }
 

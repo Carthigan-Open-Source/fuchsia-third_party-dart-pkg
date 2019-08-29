@@ -3,11 +3,12 @@
 // found in the LICENSE file.
 import 'dart:async';
 
-import 'package:vm_service_lib/vm_service_lib.dart';
+import 'package:vm_service/vm_service.dart';
 
 import '../globals.dart';
 import '../vm_service_wrapper.dart';
 import 'memory_protocol.dart';
+import 'memory_service.dart';
 
 /// This class contains the business logic for [memory.dart].
 ///
@@ -21,13 +22,14 @@ class MemoryController {
 
   final StreamController<MemoryTracker> _memoryTrackerController =
       StreamController<MemoryTracker>.broadcast();
+
   Stream<MemoryTracker> get onMemory => _memoryTrackerController.stream;
 
-  final StreamController<void> _disconnectController =
-      StreamController<void>.broadcast();
   Stream<void> get onDisconnect => _disconnectController.stream;
+  final _disconnectController = StreamController<void>.broadcast();
 
   MemoryTracker _memoryTracker;
+
   MemoryTracker get memoryTracker => _memoryTracker;
 
   bool get hasStarted => _memoryTracker != null;
@@ -42,7 +44,7 @@ class MemoryController {
     _memoryTracker = MemoryTracker(service);
     _memoryTracker.start();
 
-    _memoryTracker.onChange.listen((Null _) {
+    _memoryTracker.onChange.listen((_) {
       _memoryTrackerController.add(_memoryTracker);
     });
   }
@@ -51,7 +53,7 @@ class MemoryController {
     _memoryTracker?.stop();
     _memoryTrackerController.add(_memoryTracker);
 
-    _disconnectController.add(Null);
+    _disconnectController.add(null);
     hasStopped = true;
   }
 
@@ -73,65 +75,76 @@ class MemoryController {
   // 'reset': true to reset the object allocation accumulators
   Future<List<ClassHeapDetailStats>> getAllocationProfile(
       {bool reset = false}) async {
-    final Map resetArg = reset ? {'reset': 'true'} : {};
-
-    final Response response = await serviceManager.service.callMethod(
-      '_getAllocationProfile',
-      isolateId: _isolateId,
-      args: resetArg,
+    final AllocationProfile allocationProfile =
+        await serviceManager.service.getAllocationProfile(
+      _isolateId,
+      reset: reset,
     );
-
-    final List<dynamic> members = response.json['members'];
-
-    final List<ClassHeapDetailStats> heapStats = members
-        .cast<Map<String, dynamic>>()
-        .map((Map<String, dynamic> d) => ClassHeapDetailStats(d))
+    return allocationProfile.members
+        .map((ClassHeapStats stats) => ClassHeapDetailStats(stats.json))
         .where((ClassHeapDetailStats stats) {
       return stats.instancesCurrent > 0 || stats.instancesAccumulated > 0;
     }).toList();
-
-    return heapStats;
   }
 
   Future<List<InstanceSummary>> getInstances(
       String classRef, String className, int maxInstances) async {
-    final List<InstanceSummary> result = [];
-
     // TODO(terry): Expose as a stream to reduce stall when querying for 1000s
     // TODO(terry): of instances.
-    final Map params = {
-      'classId': classRef,
-      'limit': maxInstances,
-    };
-    final Response response = await serviceManager.service.callMethod(
-      '_getInstances',
-      isolateId: _isolateId,
-      args: params,
+    final InstanceSet instanceSet = await serviceManager.service.getInstances(
+      _isolateId,
+      classRef,
+      maxInstances,
+      classId: classRef,
     );
 
-    final List instances = response.json['samples'];
-
-    for (Map instance in instances) {
-      final String objectRef = instance['id'];
-      result.add(InstanceSummary(classRef, className, objectRef));
-    }
-
-    return result;
+    return instanceSet.instances
+        .map((ObjRef ref) => InstanceSummary(classRef, className, ref.id))
+        .toList();
   }
 
-  Future<Instance> getObject(String objectRef) async =>
+  Future<dynamic> getObject(String objectRef) async =>
       await serviceManager.service.getObject(
         _isolateId,
         objectRef,
       );
 
   Future<void> gc() async {
-    await serviceManager.service.callMethod(
-      '_getAllocationProfile',
-      isolateId: _isolateId,
-      args: {
-        'gc': 'full',
-      },
+    await serviceManager.service.getAllocationProfile(
+      _isolateId,
+      gc: true,
     );
+  }
+
+  // Temporary hack to allow accessing private fields(e.g., _extra) using eval
+  // of '_extra.hashCode' to fetch the hashCode of the object of that field.
+  // Used to find the object which allocated/references the object being viewed.
+  Future<bool> matchObject(
+      String objectRef, String fieldName, int instanceHashCode) async {
+    final dynamic object = await getObject(objectRef);
+    if (object is Instance) {
+      final Instance instance = object;
+      final List<BoundField> fields = instance.fields;
+      for (var field in fields) {
+        if (field.decl.name == fieldName) {
+          final InstanceRef ref = field.value;
+
+          if (ref == null) continue;
+
+          final evalResult = await evaluate(ref.id, 'hashCode');
+          final int objHashCode = int.parse(evalResult?.valueAsString);
+          if (objHashCode == instanceHashCode) {
+            return true;
+          }
+        }
+      }
+    }
+
+    if (object is Sentinel) {
+      // TODO(terry): Need more graceful handling of sentinels.
+      print('Trying to matchObject with a Sentinel $objectRef');
+    }
+
+    return false;
   }
 }

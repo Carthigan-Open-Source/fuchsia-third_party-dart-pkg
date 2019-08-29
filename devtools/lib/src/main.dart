@@ -5,7 +5,7 @@
 import 'dart:async';
 import 'dart:html' as html;
 
-import 'package:vm_service_lib/vm_service_lib.dart';
+import 'package:vm_service/vm_service.dart';
 
 import 'core/message_bus.dart';
 import 'debugger/debugger.dart';
@@ -15,9 +15,10 @@ import 'inspector/inspector.dart';
 import 'logging/logging.dart';
 import 'memory/memory.dart';
 import 'model/model.dart';
-import 'performance/performance.dart';
+import 'performance/performance_screen.dart';
 import 'service_registrations.dart' as registrations;
-import 'timeline/timeline.dart';
+import 'settings/settings_screen.dart';
+import 'timeline/timeline_screen.dart';
 import 'ui/analytics.dart' as ga;
 import 'ui/analytics_platform.dart' as ga_platform;
 import 'ui/custom.dart';
@@ -29,25 +30,29 @@ import 'utils.dart';
 
 // TODO(devoncarew): make the screens more robust through restarts
 
-const bool showPerformancePage = false;
-
 const flutterLibraryUri = 'package:flutter/src/widgets/binding.dart';
 const flutterWebLibraryUri = 'package:flutter_web/src/widgets/binding.dart';
 
 class PerfToolFramework extends Framework {
   PerfToolFramework() {
     html.window.onError.listen(_gAReportExceptions);
+
     initGlobalUI();
     initTestingModel();
   }
 
   void _gAReportExceptions(html.Event e) {
     final html.ErrorEvent errorEvent = e as html.ErrorEvent;
-    ga.error(
-        '${errorEvent.message}\n'
+
+    final message = '${errorEvent.message}\n'
         '${errorEvent.filename}@${errorEvent.lineno}:${errorEvent.colno}\n'
-        '${errorEvent.error}',
-        true);
+        '${errorEvent.error}';
+
+    // Report exceptions with DevTools to GA.
+    ga.error(message, true);
+
+    // Also write them to the console to aid debugging.
+    print(message);
   }
 
   StatusItem isolateSelectStatus;
@@ -60,19 +65,27 @@ class PerfToolFramework extends Framework {
   static const _restartActionId = 'restart-action';
 
   void initGlobalUI() async {
+    // Listen for clicks on the 'send feedback' button.
+    queryId('send-feedback-button').onClick.listen((_) {
+      ga.select(ga.devToolsMain, ga.feedback);
+      // TODO(devoncarew): Fill in useful product info here, like the Flutter
+      // SDK version and the version of DevTools in use.
+      html.window
+          .open('https://github.com/flutter/devtools/issues', '_feedback');
+    });
+
     await serviceManager.serviceAvailable.future;
     await addScreens();
-    sortScreens();
     screensReady.complete();
 
-    final CoreElement mainNav = CoreElement.from(queryId('main-nav'));
-    mainNav.clear();
+    final mainNav = CoreElement.from(queryId('main-nav'))..clear();
+    final iconNav = CoreElement.from(queryId('icon-nav'))..clear();
 
     for (Screen screen in screens) {
-      final CoreElement link = CoreElement('a')
+      final link = CoreElement('a')
         ..add(<CoreElement>[
           span(c: 'octicon ${screen.iconClass}'),
-          span(text: ' ${screen.name}', c: 'optional-950')
+          span(text: ' ${screen.name}', c: 'optional-1060')
         ]);
       if (screen.disabled) {
         link
@@ -90,7 +103,7 @@ class PerfToolFramework extends Framework {
             navigateTo(screen.id);
           });
       }
-      mainNav.add(link);
+      (screen.showTab ? mainNav : iconNav).add(link);
     }
 
     isolateSelectStatus = StatusItem();
@@ -116,19 +129,11 @@ class PerfToolFramework extends Framework {
         toast('Device connection lost.');
       }
     });
-
-    // Listen for clicks on the 'send feedback' button.
-    queryId('send-feedback-button').onClick.listen((_) {
-      ga.select(ga.devToolsMain, ga.feedback);
-      // TODO(devoncarew): Fill in useful product info here, like the Flutter
-      // SDK version and the version of DevTools in use.
-      html.window
-          .open('https://github.com/flutter/devtools/issues', '_feedback');
-    });
   }
 
   void initTestingModel() {
-    App.register(this);
+    final app = App.register(this);
+    screensReady.future.then(app.devToolsReady);
   }
 
   void disableAppWithError(String title, [dynamic error]) {
@@ -145,18 +150,26 @@ class PerfToolFramework extends Framework {
     final _isFlutterWebApp = await serviceManager.connectedApp.isFlutterWebApp;
     final _isProfileBuild = await serviceManager.connectedApp.isProfileBuild;
     final _isAnyFlutterApp = await serviceManager.connectedApp.isAnyFlutterApp;
+    final _isDartWebApp = await serviceManager.connectedApp.isDartWebApp;
+
+    const notRunningFlutterApp =
+        'This screen is disabled because you are not running a Flutter '
+        'application';
+    const runningFlutterWeb =
+        'This screen is disabled because it is not yet ready for Flutter Web';
+    const runningProfileBuild =
+        'This screen is disabled because you are running a profile build of '
+        'your application';
+    const duplicateDebuggerFunctionality =
+        'This screen is disabled because it provides functionality already '
+        'available in your code editor';
+    const runningDartWeb =
+        'This screen is disabled because you are running a Dart web app';
 
     String getDebuggerDisabledTooltip() {
-      if (_isFlutterWebApp) {
-        return 'This screen is disabled because it is not yet ready for Flutter'
-            ' Web';
-      }
-      if (_isProfileBuild) {
-        return 'This screen is disabled because you are running a profile build'
-            ' of your application';
-      }
-      return 'This screen is disabled because it provides functionality already'
-          ' available in your code editor';
+      if (_isFlutterWebApp) return runningFlutterWeb;
+      if (_isProfileBuild) return runningProfileBuild;
+      return duplicateDebuggerFunctionality;
     }
 
     // Collect all platform information flutter, web, chrome, versions, etc. for
@@ -165,29 +178,22 @@ class PerfToolFramework extends Framework {
 
     addScreen(InspectorScreen(
       disabled: !_isAnyFlutterApp || _isProfileBuild,
-      disabledTooltip: !_isAnyFlutterApp
-          ? 'This screen is disabled because you are not running a Flutter '
-              'application'
-          : 'This screen is disabled because you are running a profile build '
-              'of your application',
+      disabledTooltip:
+          !_isAnyFlutterApp ? notRunningFlutterApp : runningProfileBuild,
     ));
     addScreen(TimelineScreen(
       disabled: !_isFlutterApp,
-      disabledTooltip: _isFlutterWebApp
-          ? 'This screen is disabled because it is not yet ready for Flutter'
-              ' Web'
-          : 'This screen is disabled because you are not running a '
-              'Flutter application',
+      disabledTooltip:
+          _isFlutterWebApp ? runningFlutterWeb : notRunningFlutterApp,
     ));
     addScreen(MemoryScreen(
-      disabled: _isFlutterWebApp,
-      disabledTooltip:
-          'This screen is disabled because it is not yet ready for Flutter'
-          ' Web',
+      disabled: _isFlutterWebApp || _isDartWebApp,
+      disabledTooltip: _isFlutterWebApp ? runningFlutterWeb : runningDartWeb,
     ));
-    if (showPerformancePage) {
-      addScreen(PerformanceScreen());
-    }
+    addScreen(PerformanceScreen(
+      disabled: _isFlutterWebApp || _isDartWebApp,
+      disabledTooltip: _isFlutterWebApp ? runningFlutterWeb : runningDartWeb,
+    ));
     addScreen(DebuggerScreen(
       disabled: _isFlutterWebApp ||
           _isProfileBuild ||
@@ -195,16 +201,7 @@ class PerfToolFramework extends Framework {
       disabledTooltip: getDebuggerDisabledTooltip(),
     ));
     addScreen(LoggingScreen());
-  }
-
-  void sortScreens() {
-    // Move disabled screens to the end, but otherwise preserve order.
-    final sortedScreens = screens
-        .where((screen) => !screen.disabled)
-        .followedBy(screens.where((screen) => screen.disabled))
-        .toList();
-    screens.clear();
-    screens.addAll(sortedScreens);
+    addScreen(SettingsScreen());
   }
 
   IsolateRef get currentIsolate =>
@@ -255,7 +252,7 @@ class PerfToolFramework extends Framework {
     // is initialed, and react to those events in the UI. Going forward, we'll
     // want to instead have flutter_tools fire hot reload events, and react to
     // them in the UI. That will mean that our UI will update appropriately
-    // even when other clients (the CLI, and IDE) initial the hot reload.
+    // even when other clients (the CLI, and IDE) initiate the hot reload.
 
     final ActionButton reloadAction = ActionButton(
       _reloadActionId,

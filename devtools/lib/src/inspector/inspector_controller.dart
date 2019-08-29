@@ -17,7 +17,7 @@ library inspector_controller;
 import 'dart:async';
 
 import 'package:meta/meta.dart';
-import 'package:vm_service_lib/vm_service_lib.dart';
+import 'package:vm_service/vm_service.dart';
 
 import '../globals.dart';
 import '../ui/fake_flutter/fake_flutter.dart';
@@ -28,7 +28,7 @@ import 'inspector_service.dart';
 import 'inspector_text_styles.dart' as inspector_text_styles;
 import 'inspector_tree.dart';
 
-void _logError(error) {
+void _logError(Object error) {
   print(error);
 }
 
@@ -570,7 +570,7 @@ class InspectorController implements InspectorServiceClient {
     for (InspectorTreeNode child in node.children) {
       final RemoteDiagnosticsNode diagnosticsNode = child.diagnostic;
       targets.add(child);
-      if (!child.isLeaf && child.expanded) {
+      if (!child.isLeaf && child.isExpanded) {
         // Stop if we get to expanded children as they might be too large
         // to try to scroll into view.
         break;

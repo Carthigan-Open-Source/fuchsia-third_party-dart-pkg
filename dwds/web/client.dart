@@ -82,8 +82,9 @@ Future<void> main() {
       }
     });
 
-    window.onKeyDown.listen((e) {
-      if (const [
+    window.onKeyDown.listen((Event e) {
+      if (e is KeyboardEvent &&
+          const [
             'd',
             'D',
             '∂', // alt-d output on Mac
@@ -210,7 +211,7 @@ external DartLoader get dartLoader;
 @JS(r'$dartReloadConfiguration')
 external String get reloadConfiguration;
 
-@JS(r'require')
+@JS(r'$loadModuleConfig')
 external Object Function(String module) get require;
 
 List<K> keys<K, V>(JsMap<K, V> map) {

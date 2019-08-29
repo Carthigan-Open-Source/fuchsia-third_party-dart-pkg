@@ -14,8 +14,8 @@ import 'package:path/path.dart' as path;
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf;
 import 'package:shelf_static/shelf_static.dart';
-import 'package:vm_service_lib/utils.dart';
-import 'package:vm_service_lib/vm_service_lib.dart' hide Isolate;
+import 'package:vm_service/utils.dart';
+import 'package:vm_service/vm_service.dart' hide Isolate;
 
 const argHelp = 'help';
 const argMachine = 'machine';
@@ -254,7 +254,13 @@ Future<void> registerLaunchDevToolsService(
       }
     });
 
-    await service.registerService(launchDevToolsService, 'DevTools Server');
+    // Handle registerService method name change based on protocol version.
+    final registerServiceMethodName =
+        isVersionLessThan(await service.getVersion(), major: 3, minor: 22)
+            ? '_registerService'
+            : 'registerService';
+    await service.callMethod(registerServiceMethodName,
+        args: {'service': launchDevToolsService, 'alias': 'DevTools Server'});
 
     printOutput(
       'Successfully registered launchDevTools service',
@@ -276,23 +282,23 @@ Future<void> registerLaunchDevToolsService(
   }
 }
 
+// TODO(dantup): This method was adapted from devtools and should be upstreamed
+// in some form into vm_service_lib.
+bool isVersionLessThan(
+  Version version, {
+  @required int major,
+  @required int minor,
+}) {
+  assert(version != null);
+  return version.major < major ||
+      (version.major == major && version.minor < minor);
+}
+
 final bool _isChromeOS = new File('/dev/.cros_milestone').existsSync();
 
 bool _isAccessibleToChromeOSNativeBrowser(Uri uri) {
-  // TODO(dantup): Change to Set literal when supported.
-  const tunneledPorts = {
-    8000: true,
-    8008: true,
-    8080: true,
-    8085: true,
-    8888: true,
-    9005: true,
-    3000: true,
-    4200: true,
-    5000: true,
-  };
-
-  return uri != null && uri.hasPort && tunneledPorts[uri.port] == true;
+  const tunneledPorts = {8000, 8008, 8080, 8085, 8888, 9005, 3000, 4200, 5000};
+  return uri != null && uri.hasPort && tunneledPorts.contains(uri.port);
 }
 
 Future<VmService> _connectToVmService(Uri uri) async {

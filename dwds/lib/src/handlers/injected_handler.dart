@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
+import 'package:dwds/src/utilities/shared.dart';
 import 'package:shelf/shelf.dart';
 
 import '../../dwds.dart';
@@ -63,11 +64,10 @@ Handler Function(Handler) createInjectedHandler(
             body = bodyLines.sublist(0, extensionIndex).join('\n');
             // The line after the marker calls `main`. We prevent `main` from
             // being called and make it runnable through a global variable.
-            var mainFuntion = bodyLines[extensionIndex + 1]
-                .replaceAll('(', '')
-                .replaceAll(')', '')
+            var mainFunction = bodyLines[extensionIndex + 1]
+                .replaceAll('main()', 'main')
                 .trim();
-            body += _injectedClientJs(configuration, appId, mainFuntion,
+            body += _injectedClientJs(configuration, appId, mainFunction,
                 extensionHostname: extensionHostname,
                 extensionPort: extensionPort);
             body += bodyLines.sublist(extensionIndex + 2).join('\n');
@@ -97,6 +97,7 @@ String _injectedClientJs(
             window.\$dartRunMain = $mainFunction;
             window.\$dartReloadConfiguration = "$configuration";
             window.\$dartLoader.forceLoadModule('$_clientScript');
+            window.\$loadModuleConfig = "$loadModule";
             ''';
   if (extensionPort != null && extensionHostname != null) {
     injectedBody += '''

@@ -5,9 +5,11 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:vm_service_lib/vm_service_lib.dart';
+import 'package:vm_service/vm_service.dart';
 
+import '../globals.dart';
 import '../vm_service_wrapper.dart';
+import 'heap_space.dart';
 
 class MemoryTracker {
   MemoryTracker(this.service);
@@ -16,8 +18,6 @@ class MemoryTracker {
 
   VmServiceWrapper service;
   Timer _pollingTimer;
-  final StreamController<Null> _changeController =
-      StreamController<Null>.broadcast();
 
   final List<HeapSample> samples = <HeapSample>[];
   final Map<String, List<HeapSpace>> isolateHeaps = <String, List<HeapSpace>>{};
@@ -26,10 +26,13 @@ class MemoryTracker {
 
   bool get hasConnection => service != null;
 
-  Stream<Null> get onChange => _changeController.stream;
+  Stream<void> get onChange => _changeController.stream;
+  final _changeController = StreamController<void>.broadcast();
 
   int get currentCapacity => samples.last.capacity;
+
   int get currentUsed => samples.last.used;
+
   int get currentExternal => samples.last.external;
 
   void start() {
@@ -54,7 +57,7 @@ class MemoryTracker {
   }
 
   // TODO(terry): Discuss need a record/stop record for memory?  Unless expensive probably not.
-  Future<Null> _pollMemory() async {
+  Future<void> _pollMemory() async {
     if (!hasConnection) {
       return;
     }
@@ -144,10 +147,9 @@ class HeapSample {
 
 // Heap Statistics
 
-// More detailed/simpler then the ClassHeapStats (for handling accumulators to
-// detect leaks and simpler then drilling into new/old which should be hidden
-// with a new protocol).
+// Wrapper for ClassHeapStats.
 //
+// Pre VM Service Protocol 3.18:
 // {
 //   type: ClassHeapStats,
 //   class: {type: @Class, fixedId: true, id: classes/5, name: Class},
@@ -156,11 +158,28 @@ class HeapSample {
 //   promotedInstances: 0,
 //   promotedBytes: 0
 // }
+//
+// VM Service Protocol 3.18 and later:
+// {
+//   type: ClassHeapStats,
+//   class: {type: @Class, fixedId: true, id: classes/5, name: Class},
+//   accumulatedSize: 809536
+//   bytesCurrent: 809536
+//   instancesAccumulated: 3892
+//   instancesCurrent: 3892
+// }
 class ClassHeapDetailStats {
   ClassHeapDetailStats(this.json) {
     classRef = ClassRef.parse(json['class']);
-    _update(json['new']);
-    _update(json['old']);
+    if (serviceManager.service.protocolVersionLessThan(major: 3, minor: 18)) {
+      _update(json['new']);
+      _update(json['old']);
+    } else {
+      instancesCurrent = json['instancesCurrent'];
+      instancesAccumulated = json['instancesAccumulated'];
+      bytesCurrent = json['bytesCurrent'];
+      bytesAccumulated = json['bytesAccumulated'];
+    }
   }
 
   static const int ALLOCATED_BEFORE_GC = 0;
@@ -191,37 +210,27 @@ class ClassHeapDetailStats {
   }
 
   @override
-  String toString() =>
-      '[ClassHeapStats type: $type, class: ${classRef.name}, count: $instancesCurrent, bytes: $bytesCurrent]';
+  String toString() => '[ClassHeapStats type: $type, class: ${classRef.name}, '
+      'count: $instancesCurrent, bytes: $bytesCurrent]';
 }
 
 class InstanceSummary {
-  InstanceSummary(this._classRef, this._className, this._objectRef);
+  InstanceSummary(this.classRef, this.className, this.objectRef);
 
-  String get classRef => _classRef;
-  String _classRef;
-
-  String get objectRef => _objectRef;
-  String _objectRef;
-
-  String get className => _className;
-  String _className;
+  final String classRef;
+  final String className;
+  final String objectRef;
 
   @override
   String toString() => '[InstanceSummary id: $objectRef, class: $classRef]';
 }
 
 class InstanceData {
-  InstanceData(this._instance, this._name, this._value);
+  InstanceData(this.instance, this.name, this.value);
 
-  InstanceSummary _instance;
-  InstanceSummary get instance => _instance;
-
-  String get name => _name;
-  String _name;
-
-  dynamic get value => _value;
-  dynamic _value;
+  final InstanceSummary instance;
+  final String name;
+  final dynamic value;
 
   @override
   String toString() => '[InstanceData name: $name, value: $value]';

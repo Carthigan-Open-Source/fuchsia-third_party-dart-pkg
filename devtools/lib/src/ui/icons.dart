@@ -13,11 +13,11 @@
 /// of code that uses icons can run on the Dart VM.
 library icons;
 
-import 'package:devtools/src/ui/material_icons.dart';
-import 'package:devtools/src/ui/theme.dart';
 import 'package:meta/meta.dart';
 
 import 'fake_flutter/fake_flutter.dart';
+import 'material_icons.dart';
+import 'theme.dart';
 
 abstract class Icon {
   const Icon();
@@ -126,6 +126,8 @@ class FlutterIcons {
   static const Icon redProgress = UrlIcon('/icons/perf/red_progress.gif');
   static const Icon yellowProgress = UrlIcon('/icons/perf/yellow_progress.gif');
 
+  static const Icon redError = UrlIcon('/icons/perf/RedExcl.png');
+
   // Icons matching IntelliJ core icons.
   static const Icon locate = UrlIcon('/icons/general/locate.png');
   static const Icon forceRefresh = UrlIcon('/icons/actions/forceRefresh.svg');
@@ -167,6 +169,8 @@ class FlutterIcons {
   static const UrlIcon lightbulb_2x =
       UrlIcon('/icons/general/lightbulb_outline@2x.png');
 
+  static const UrlIcon allocation = UrlIcon('/icons/memory/alloc_icon.png');
+  static const UrlIcon search = UrlIcon('/icons/memory/ic_search.png');
   static const UrlIcon snapshot = UrlIcon('/icons/memory/snapshot_color.png');
   static const UrlIcon resetAccumulators =
       UrlIcon('/icons/memory/reset_icon.png', invertDark: true);
@@ -248,7 +252,7 @@ class CustomIconMaker {
 }
 
 class IconKind {
-  const IconKind(this.name, this.icon, [abstractIcon])
+  const IconKind(this.name, this.icon, [Icon abstractIcon])
       : abstractIcon = abstractIcon ?? icon;
 
   static const IconKind classIcon = IconKind(
