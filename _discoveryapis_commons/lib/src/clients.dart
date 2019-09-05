@@ -10,13 +10,20 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'requests.dart' as client_requests;
+import 'version_fallback.dart' if (dart.library.io) 'version_io.dart';
 
 const CONTENT_TYPE_JSON_UTF8 = 'application/json; charset=utf-8';
 
-/**
- * Base class for all API clients, offering generic methods for
- * HTTP Requests to the API
- */
+/// List of headers that is forbidden in current execution context.
+///
+/// In a browser context we're not allowed to set `user-agent` and
+/// `content-length` headers.
+const _forbiddenHeaders = bool.fromEnvironment('dart.library.html')
+    ? <String>['user-agent', 'content-length']
+    : <String>[];
+
+/// Base class for all API clients, offering generic methods for
+/// HTTP Requests to the API
 class ApiRequester {
   final http.Client _httpClient;
   final String _rootUrl;
@@ -28,22 +35,20 @@ class ApiRequester {
     assert(_rootUrl.endsWith('/'));
   }
 
-  /**
-   * Sends a HTTPRequest using [method] (usually GET or POST) to [requestUrl]
-   * using the specified [urlParams] and [queryParams]. Optionally include a
-   * [body] and/or [uploadMedia] in the request.
-   *
-   * If [uploadMedia] was specified [downloadOptions] must be
-   * [DownloadOptions.Metadata] or `null`.
-   *
-   * If [downloadOptions] is [DownloadOptions.Metadata] the result will be
-   * decoded as JSON.
-   *
-   * If [downloadOptions] is `null` the result will be a Future completing with
-   * `null`.
-   *
-   * Otherwise the result will be downloaded as a [client_requests.Media]
-   */
+  /// Sends a HTTPRequest using [method] (usually GET or POST) to [requestUrl]
+  /// using the specified [urlParams] and [queryParams]. Optionally include a
+  /// [body] and/or [uploadMedia] in the request.
+  ///
+  /// If [uploadMedia] was specified [downloadOptions] must be
+  /// [DownloadOptions.Metadata] or `null`.
+  ///
+  /// If [downloadOptions] is [DownloadOptions.Metadata] the result will be
+  /// decoded as JSON.
+  ///
+  /// If [downloadOptions] is `null` the result will be a Future completing with
+  /// `null`.
+  ///
+  /// Otherwise the result will be downloaded as a [client_requests.Media]
   Future request(String requestUrl, String method,
       {String body,
       Map<String, List<String>> queryParams,
@@ -202,14 +207,20 @@ class ApiRequester {
           'content-type': CONTENT_TYPE_JSON_UTF8,
           'content-length': '$length',
           'range': 'bytes=${downloadRange.start}-${downloadRange.end}',
+          'x-goog-api-client': 'gl-dart/$dartVersion',
         };
       } else {
         headers = {
           'user-agent': _userAgent,
           'content-type': CONTENT_TYPE_JSON_UTF8,
           'content-length': '$length',
+          'x-goog-api-client': 'gl-dart/$dartVersion',
         };
       }
+      // Filter out headers forbidden in the browser (in calling in browser).
+      // If we don't do this, the browser will complain that we're attempting
+      // to set a header that we're not allowed to set.
+      headers.removeWhere((key, value) => _forbiddenHeaders.contains(key));
 
       var request = _RequestImpl(method, uri, bodyController.stream);
       request.headers.addAll(headers);
@@ -218,7 +229,7 @@ class ApiRequester {
 
     if (uploadMedia != null) {
       // Three upload types:
-      // 1. Resumable: Upload of data + metdata with multiple requests.
+      // 1. Resumable: Upload of data + metadata with multiple requests.
       // 2. Simple: Upload of media.
       // 3. Multipart: Upload of data + metadata.
 
@@ -246,9 +257,7 @@ class ApiRequester {
   }
 }
 
-/**
- * Does media uploads using the multipart upload protocol.
- */
+/// Does media uploads using the multipart upload protocol.
 class MultipartMediaUploader {
   static final _boundary = '314159265358979323846';
   static final _base64Encoder = Base64Encoder();
@@ -273,11 +282,11 @@ class MultipartMediaUploader {
     // This guarantees us that [_body] cannot contain a valid multipart
     // boundary.
     var bodyHead = '--$_boundary\r\n'
-        'Content-Type: $CONTENT_TYPE_JSON_UTF8\r\n\r\n' +
+            'Content-Type: $CONTENT_TYPE_JSON_UTF8\r\n\r\n' +
         _body +
         '\r\n--$_boundary\r\n'
-        'Content-Type: ${_uploadMedia.contentType}\r\n'
-        'Content-Transfer-Encoding: base64\r\n\r\n';
+            'Content-Type: ${_uploadMedia.contentType}\r\n'
+            'Content-Transfer-Encoding: base64\r\n\r\n';
     var bodyTail = '\r\n--$_boundary--';
 
     var totalLength =
@@ -305,9 +314,7 @@ class MultipartMediaUploader {
   }
 }
 
-/**
- * Base64 encodes a stream of bytes.
- */
+/// Base64 encodes a stream of bytes.
 class Base64Encoder extends StreamTransformerBase<List<int>, String> {
   static int lengthOfBase64Stream(int lengthOfByteStream) {
     return ((lengthOfByteStream + 2) ~/ 3) * 4;
@@ -347,7 +354,7 @@ class Base64Encoder extends StreamTransformerBase<List<int>, String> {
 
       // Convert & Send main bytes.
       if (start == 0 && end == bytes.length) {
-        // Fast path if [bytes] are devisible by 3.
+        // Fast path if [bytes] are divisible by 3.
         controller.add(base64.encode(bytes));
       } else {
         controller.add(base64.encode(bytes.sublist(start, end)));
@@ -386,9 +393,7 @@ class Base64Encoder extends StreamTransformerBase<List<int>, String> {
 }
 
 // TODO: Buffer less if we know the content length in advance.
-/**
- * Does media uploads using the resumable upload protocol.
- */
+/// Does media uploads using the resumable upload protocol.
 class ResumableMediaUploader {
   final http.Client _httpClient;
   final client_requests.Media _uploadMedia;
@@ -401,12 +406,10 @@ class ResumableMediaUploader {
   ResumableMediaUploader(this._httpClient, this._uploadMedia, this._body,
       this._uri, this._method, this._options, this._userAgent);
 
-  /**
-   * Returns the final [http.StreamedResponse] if the upload succeded and
-   * completes with an error otherwise.
-   *
-   * The returned response stream has not been listened to.
-   */
+  /// Returns the final [http.StreamedResponse] if the upload succeed and
+  /// completes with an error otherwise.
+  ///
+  /// The returned response stream has not been listened to.
   Future<http.StreamedResponse> upload() {
     return _startSession().then((Uri uploadUri) {
       StreamSubscription subscription;
@@ -494,11 +497,9 @@ class ResumableMediaUploader {
     });
   }
 
-  /**
-   * Starts a resumable upload.
-   *
-   * Returns the [Uri] which should be used for uploading all content.
-   */
+  /// Starts a resumable upload.
+  ///
+  /// Returns the [Uri] which should be used for uploading all content.
   Future<Uri> _startSession() {
     var length = 0;
     List<int> bytes;
@@ -530,19 +531,15 @@ class ResumableMediaUploader {
     });
   }
 
-  /**
-   * Uploads [chunk], retries upon server errors. The response stream will be
-   * drained.
-   */
+  /// Uploads [chunk], retries upon server errors. The response stream will be
+  /// drained.
   Future _uploadChunkDrained(Uri uri, ResumableChunk chunk) {
     return _uploadChunkResumable(uri, chunk).then((response) {
       return response.stream.drain();
     });
   }
 
-  /**
-   * Does repeated attempts to upload [chunk].
-   */
+  /// Does repeated attempts to upload [chunk].
   Future<http.StreamedResponse> _uploadChunkResumable(
       Uri uri, ResumableChunk chunk,
       {bool lastChunk = false}) {
@@ -554,8 +551,8 @@ class ResumableMediaUploader {
             (status == 500 || (502 <= status && status < 504))) {
           return response.stream.drain().then((_) {
             // Delay the next attempt. Default backoff function is exponential.
-            var failedAttemts = _options.numberOfAttempts - attemptsLeft;
-            Duration duration = _options.backoffFunction(failedAttemts);
+            var failedAttempts = _options.numberOfAttempts - attemptsLeft;
+            var duration = _options.backoffFunction(failedAttempts) as Duration;
             if (duration == null) {
               throw client_requests.DetailedApiRequestError(
                   status,
@@ -590,15 +587,13 @@ class ResumableMediaUploader {
     return tryUpload(_options.numberOfAttempts - 1);
   }
 
-  /**
-   * Uploads [length] bytes in [byteArrays] and ensures the upload was
-   * successful.
-   *
-   * Content-Range: [start ... (start + length)[
-   *
-   * Returns the returned [http.StreamedResponse] or completes with an error if
-   * the upload did not succeed. The response stream will not be listened to.
-   */
+  /// Uploads [length] bytes in [byteArrays] and ensures the upload was
+  /// successful.
+  ///
+  /// Content-Range: [start ... (start + length)[
+  ///
+  /// Returns the returned [http.StreamedResponse] or completes with an error if
+  /// the upload did not succeed. The response stream will not be listened to.
   Future<http.StreamedResponse> _uploadChunk(Uri uri, ResumableChunk chunk,
       {bool lastChunk = false}) {
     // If [uploadMedia.length] is null, we do not know the length.
@@ -645,9 +640,7 @@ class ResumableMediaUploader {
   }
 }
 
-/**
- * Represents a stack of [ResumableChunk]s.
- */
+/// Represents a stack of [ResumableChunk]s.
 class ChunkStack {
   final int _chunkSize;
   final List<ResumableChunk> _chunkStack = [];
@@ -661,21 +654,15 @@ class ChunkStack {
 
   ChunkStack(this._chunkSize);
 
-  /**
-   * Whether data for a not-yet-finished [ResumableChunk] is present. A call to
-   * `finalize` will create a [ResumableChunk] of this data.
-   */
+  /// Whether data for a not-yet-finished [ResumableChunk] is present. A call to
+  /// `finalize` will create a [ResumableChunk] of this data.
   bool get hasPartialChunk => _length > 0;
 
-  /**
-   * The number of chunks in this [ChunkStack].
-   */
+  /// The number of chunks in this [ChunkStack].
   int get length => _chunkStack.length;
 
-  /**
-   * The total number of bytes which have been converted to [ResumableChunk]s.
-   * Can only be called once this [ChunkStack] has been finalized.
-   */
+  /// The total number of bytes which have been converted to [ResumableChunk]s.
+  /// Can only be called once this [ChunkStack] has been finalized.
   int get totalByteLength {
     if (!_finalized) {
       throw StateError('ChunkStack has not been finalized yet.');
@@ -684,19 +671,15 @@ class ChunkStack {
     return _offset;
   }
 
-  /**
-   * Returns the chunks [from] ... [to] and deletes it from the stack.
-   */
+  /// Returns the chunks [from] ... [to] and deletes it from the stack.
   List<ResumableChunk> removeSublist(int from, int to) {
     var sublist = _chunkStack.sublist(from, to);
     _chunkStack.removeRange(from, to);
     return sublist;
   }
 
-  /**
-   * Adds [bytes] to the buffer. If the buffer is larger than the given chunk
-   * size a new [ResumableChunk] will be created.
-   */
+  /// Adds [bytes] to the buffer. If the buffer is larger than the given chunk
+  /// size a new [ResumableChunk] will be created.
   void addBytes(List<int> bytes) {
     if (_finalized) {
       throw StateError('ChunkStack has already been finalized.');
@@ -724,10 +707,8 @@ class ChunkStack {
     }
   }
 
-  /**
-   * Finalizes this [ChunkStack] and creates the last chunk (may have less bytes
-   * than the chunk size, but not zero).
-   */
+  /// Finalizes this [ChunkStack] and creates the last chunk (may have less bytes
+  /// than the chunk size, but not zero).
   void finalize() {
     if (_finalized) {
       throw StateError('ChunkStack has already been finalized.');
@@ -741,17 +722,13 @@ class ChunkStack {
   }
 }
 
-/**
- * Represents a chunk of data that will be transferred in one http request.
- */
+/// Represents a chunk of data that will be transferred in one http request.
 class ResumableChunk {
   final List<List<int>> byteArrays;
   final int offset;
   final int length;
 
-  /**
-   * Index of the next byte after this chunk.
-   */
+  /// Index of the next byte after this chunk.
   int get endOfChunk => offset + length;
 
   ResumableChunk(this.byteArrays, this.offset, this.length);
@@ -802,7 +779,7 @@ class Escaper {
     // allowed characters being those in the set
     // (unreserved / reserved / pct-encoded)
 
-    // NOTE: The chracters [ and ] need (according to URI Template spec) not be
+    // NOTE: The characters [ and ] need (according to URI Template spec) not be
     // percent encoded. The dart implementation does percent-encode [ and ].
     // This gives us in effect a conservative encoding, since the server side
     // must interpret percent-encoded parts anyway due to arbitrary unicode.
@@ -858,7 +835,7 @@ Future<http.StreamedResponse> _validateResponse(
     if (stringStream != null) {
       var jsonResponse = await stringStream.transform(json.decoder).first;
       if (jsonResponse is Map && jsonResponse['error'] is Map) {
-        final Map error = jsonResponse['error'];
+        final error = jsonResponse['error'] as Map;
         final codeValue = error['code'];
         final message = error['message'] as String;
 
