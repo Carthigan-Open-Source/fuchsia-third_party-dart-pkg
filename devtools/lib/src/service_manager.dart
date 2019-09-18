@@ -122,6 +122,7 @@ class ServiceConnectionManager {
 
     final vm = await service.getVM();
     this.vm = vm;
+
     sdkVersion = vm.version;
     if (sdkVersion.contains(' ')) {
       sdkVersion = sdkVersion.substring(0, sdkVersion.indexOf(' '));
@@ -175,7 +176,7 @@ class ServiceConnectionManager {
     // The following streams are not yet supported by Flutter Web / Dart web
     // apps.
     if (!await connectedApp.isDartWebApp) {
-      streamIds.addAll(['_Graph', '_Logging', EventStreams.kLogging]);
+      streamIds.addAll(['_Logging', EventStreams.kLogging]);
     }
 
     await Future.wait(streamIds.map((String id) async {
@@ -215,6 +216,13 @@ class ServiceConnectionManager {
   Future<void> performHotRestart() async {
     await callService(
       registrations.hotRestart.service,
+      isolateId: _isolateManager.selectedIsolate.id,
+    );
+  }
+
+  Future<Response> getFlutterVersion() async {
+    return await callService(
+      registrations.flutterVersion.service,
       isolateId: _isolateManager.selectedIsolate.id,
     );
   }
@@ -621,7 +629,7 @@ class ServiceExtensionManager {
     dynamic value, {
     bool callExtension = true,
   }) async {
-    if (callExtension) {
+    if (callExtension && _serviceExtensions.contains(name)) {
       await _callServiceExtension(name, value);
     }
 

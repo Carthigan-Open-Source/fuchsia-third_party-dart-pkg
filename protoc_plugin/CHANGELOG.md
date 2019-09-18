@@ -1,3 +1,113 @@
+## 18.0.1
+
+* Add a `bin/protoc-gen-dart.bat` script making it easier to compile on windows using a local
+  checkout.
+
+## 18.0.0
+
+* Breaking: Generates code that requires at least `protobuf` 0.14.0.
+
+* Generate the non-camel-case name of fields when it cannot be derived from the json name.
+
+* Breaking: Use the correct proto3 Json CamelCase names for the string representation of field
+  names (also for extensions), instead of using the name of the dart identifier for that field.
+
+  In most cases this name coincides with the name have emitted until now and require no change.
+
+  Exceptions are:
+    - Fields with a name that was disambiguated to not clash with other dart entities.
+    - fields with an explicit `json_name` option.
+    - groups have a different camel-casing scheme.
+
+  For any field with an updated name, this might require changes to uses of
+  `GeneratedMessage.getTagNumber(String FieldName)`, and calls to name-related methods of
+  `GeneratedMessage._info`.
+
+  `GeneratedMessage.toString()` also uses the string representation. It will now print the
+  json-name.
+
+* Well-known types (for now only `google.protobuf.Any` and `google.protobuf.Timestamp`) now uses a
+  mixin to add special handling code instead of hardcoding it in the compiler.
+
+## 17.0.5
+
+* Remove unnecessary cast from generated grpc stubs. 
+
+## 17.0.4
+
+* Output [language versioning](https://github.com/dart-lang/language/blob/7eeb67b0d29b696b3c3ec8f9fe322334a2d5d87a/accepted/future-releases/language-versioning/feature-specification.md)
+  headers in generated code. This prepares for forward compatibility with
+  [NNBD](https://github.com/dart-lang/language/blob/7eeb67b0d29b696b3c3ec8f9fe322334a2d5d87a/accepted/future-releases/nnbd/feature-specification.md).
+
+## 17.0.3
+
+* Fix: Copy oneof state when doing `GeneratedMessage.copyWith()`.
+
+## 17.0.2
+
+* Fix: Avoiding `argument_type_not_assignable` and `return_of_invalid_type lint warnings`.
+
+## 17.0.1
+
+* Fix: Actually use prefixed imports from .pbserver, .pb.json, .pbgrpc files.
+
+## 17.0.0
+
+* Breaking change: seal protobuf message classes by using an internal
+  private constructor and changing the rest to factories.
+
+## 16.0.7
+
+* Always prefix .pb.dart imports in .pbserver, .pb.json, .pbgrpc files.
+
+## 16.0.6
+
+* Track the original order of proto fields and include it in metadata
+  to ensure the correct fields are being referenced.
+
+## 16.0.5
+
+* Fix generation of invalid Dart code for oneof enums
+  by adding list of reserved enum names.
+
+## 16.0.4
+
+* Generate '@Deprecated' annotations on fields that have been deprecated in the
+  corresponding .proto file.
+
+## 16.0.3
+
+* Sync Kythe metadata updates from internal repo:
+* Remove the extra 1 (field name) from generated field paths,
+  so they refer to the whole field rather than the name.
+* Add missing proto message field metadata to the Dart proto generator
+  (attached to setter/getter/has/clear methods). Fix a bug with indented space counting,
+  which would cause all indented fields to use the incorrect count (off by the size of the indent)
+* Add metadata to the unnamed constructors in the generated dart proto files.
+  Removed extra list copy constructor calls when the field path isn't being modified.
+  The named constructors (e.g. fromJson) don't need this because, at the call site,
+  the class name and the constructor name are two separate links.
+
+## 16.0.2
+
+* Generated files now import 'dart:core' with a prefix
+* Add 'camel_case_types' to analysis_options and add it in the 'ignore_for_file' header of the generated files.
+
+## 16.0.1
+
+* Add `DateTime` conversion methods to `google.protobuf.Timestamp`.
+
+## 16.0.0
+
+* Add ability to generate Kythe metadata files via the
+  `generate_kythe_info` option.
+* Breaking change: Remove the '$checkItem' function from generated message classes and use the new method 'pc' on
+  'BuilderInfo' to add repeated composite fields.
+  Generated files require package:protobuf version 0.13.4 or newer.
+* Breaking change: The generated `*.pbgrpc.dart` files now import `package:grpc/service_api.dart`
+  instead of `package:grpc/grpc.dart`.
+  Generated code needs at least package:grpc 1.0.1.
+
 ## 15.0.3
 
 * Add test for frozen messages with unknown fields and update protobuf dependency to 0.13.1.

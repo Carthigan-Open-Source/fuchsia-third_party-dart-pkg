@@ -2,6 +2,7 @@
 .packages
 devtools_analytics.js
 favicon.png
+icons/.DS_Store
 icons/actions/forceRefresh.svg
 icons/actions/forceRefresh_dark.svg
 icons/attachDebugger.png
@@ -129,6 +130,8 @@ icons/memory/ic_search@2x.png
 icons/memory/reset_icon.png
 icons/memory/reset_icon@2x.png
 icons/memory/reset_icon@2x.psd
+icons/memory/settings.png
+icons/memory/settings@2x.png
 icons/memory/snapshot_color.png
 icons/memory/snapshot_color@2x.png
 icons/memory_dashboard.png
@@ -284,6 +287,7 @@ packages/$sdk/dev_compiler/kernel/es6/dart_sdk.js
 packages/$sdk/dev_compiler/web/dart_stack_trace_mapper.js
 packages/$sdk/dev_compiler/web/ddc_web_compiler.js
 packages/analyzer/src/summary/format.fbs
+packages/ansi_up/ansi_up.js
 packages/build_runner/src/server/README.md
 packages/build_runner/src/server/build_updates_client/hot_reload_client.dart.js
 packages/build_runner/src/server/build_updates_client/live_reload_client.js

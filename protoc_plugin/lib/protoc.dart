@@ -4,7 +4,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dart_style/dart_style.dart';
-import 'package:protobuf/mixins_meta.dart';
 import 'package:protobuf/protobuf.dart';
 import 'package:path/path.dart' as path;
 
@@ -13,8 +12,9 @@ import 'src/descriptor.pb.dart';
 import 'src/plugin.pb.dart';
 
 import 'const_generator.dart' show writeJsonConst;
-import 'indenting_writer.dart' show IndentingWriter;
+import 'indenting_writer.dart';
 import 'names.dart';
+import 'mixins.dart';
 
 part 'base_type.dart';
 part 'client_generator.dart';
@@ -29,3 +29,4 @@ part 'options.dart';
 part 'output_config.dart';
 part 'protobuf_field.dart';
 part 'service_generator.dart';
+part 'well_known_types.dart';

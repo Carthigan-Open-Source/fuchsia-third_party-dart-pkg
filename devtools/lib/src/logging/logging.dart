@@ -2,9 +2,11 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:ansi_up/ansi_up.dart';
 import 'package:split/split.dart' as split;
 
 import '../framework/framework.dart';
+import '../globals.dart';
 import '../inspector/inspector.dart';
 import '../inspector/inspector_service.dart';
 import '../inspector/inspector_tree.dart';
@@ -19,6 +21,7 @@ import '../ui/fake_flutter/fake_flutter.dart';
 import '../ui/primer.dart';
 import '../ui/service_extension_elements.dart';
 import '../ui/ui_utils.dart';
+
 import 'logging_controller.dart';
 
 class LoggingScreen extends Screen {
@@ -58,6 +61,14 @@ class LoggingScreen extends Screen {
     // TODO(devoncarew): Add checkbox toggles to enable specific logging channels.
 
     logDetailsUI = LogDetailsUI();
+
+    // Enable structured errors by default as soon as the user opens the
+    // logging page.
+    serviceManager.serviceExtensionManager.setServiceExtensionState(
+      structuredErrors.extension,
+      true,
+      true,
+    );
 
     screenDiv.add(<CoreElement>[
       div(c: 'section')
@@ -116,7 +127,7 @@ class LoggingScreen extends Screen {
     table.model
       ..addColumn(LogWhenColumn())
       ..addColumn(LogKindColumn())
-      ..addColumn(LogMessageColumn());
+      ..addColumn(LogMessageColumn(logMessageToHtml));
     return table;
   }
 }
@@ -142,7 +153,7 @@ class LogDetailsUI extends CoreElement {
     content.element.scrollTop = 0;
     message.clear();
     if (text != null) {
-      message.text = text;
+      message.setInnerHtml(logMessageToHtml(text));
     }
     if (tree != null) {
       message.add((tree as InspectorTreeWeb).element);
@@ -160,5 +171,25 @@ class LogDetailsUI extends CoreElement {
       },
       onSelectionChange: onSelectionChange,
     );
+  }
+}
+
+String logMessageToHtml(String message) {
+  return (div()..add(logMessageToElements(message))).element.innerHtml;
+}
+
+Iterable<CoreElement> logMessageToElements(String message) sync* {
+  // We build up the log message using the DOM rather than string concatenation
+  // to avoid XSS attacks.
+  for (var part in decodeAnsiColorEscapeCodes(message, AnsiUp())) {
+    final style = part.style;
+
+    final element = part.url != null
+        ? a(text: part.text, href: part.url, target: '_blank;')
+        : span(text: part.text);
+    if (style?.isNotEmpty ?? false) {
+      element.element.setAttribute('style', style);
+    }
+    yield element;
   }
 }

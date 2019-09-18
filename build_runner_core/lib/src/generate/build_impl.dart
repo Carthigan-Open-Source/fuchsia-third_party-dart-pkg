@@ -53,8 +53,7 @@ List<String> _buildPaths(Set<BuildDirectory> buildDirs) =>
         : buildDirs.map((b) => b.directory).toList();
 
 class BuildImpl {
-  final FinalizedReader _finalizedReader;
-  FinalizedReader get finalizedReader => _finalizedReader;
+  final FinalizedReader finalizedReader;
 
   final AssetGraph assetGraph;
 
@@ -75,7 +74,7 @@ class BuildImpl {
   Future<void> beforeExit() => _resourceManager.beforeExit();
 
   BuildImpl._(BuildDefinition buildDefinition, BuildOptions options,
-      this._buildPhases, this._finalizedReader)
+      this._buildPhases, this.finalizedReader)
       : _buildScriptUpdates = buildDefinition.buildScriptUpdates,
         _packageGraph = buildDefinition.packageGraph,
         _reader = options.enableLowResourcesMode
@@ -406,7 +405,9 @@ class _SingleBuild {
     if (node is GeneratedAssetNode) {
       if (node.phaseNumber >= phaseNum) return false;
       return doAfter(
-          _ensureAssetIsBuilt(node), (_) => node.wasOutput && !node.isFailure);
+          // ignore: void_checks
+          _ensureAssetIsBuilt(node),
+          (_) => node.wasOutput && !node.isFailure);
     }
     return node.isReadable && node.isValidInput;
   }
@@ -679,8 +680,10 @@ class _SingleBuild {
       _assetGraph.add(globNode);
     }
 
-    return toFuture(
-        doAfter(_updateGlobNodeIfNecessary(globNode), (_) => globNode));
+    return toFuture(doAfter(
+        // ignore: void_checks
+        _updateGlobNodeIfNecessary(globNode),
+        (_) => globNode));
   }
 
   FutureOr<void> _updateGlobNodeIfNecessary(GlobAssetNode globNode) {

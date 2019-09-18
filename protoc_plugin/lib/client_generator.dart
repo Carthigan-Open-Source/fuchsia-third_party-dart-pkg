@@ -8,7 +8,7 @@ class ClientApiGenerator {
   // The service that this Client API connects to.
   final ServiceGenerator service;
   final String className;
-  final Set<String> usedMethodNames = new Set<String>()
+  final Set<String> usedMethodNames = Set<String>()
     ..addAll(reservedMemberNames);
 
   ClientApiGenerator(this.service, Set<String> usedNames)
@@ -39,13 +39,13 @@ class ClientApiGenerator {
         avoidInitialUnderscore(service._methodName(m.name)),
         usedMethodNames,
         defaultSuffixes());
-    var inputType = service._getDartClassName(m.inputType);
-    var outputType = service._getDartClassName(m.outputType);
+    var inputType = service._getDartClassName(m.inputType, forMainFile: true);
+    var outputType = service._getDartClassName(m.outputType, forMainFile: true);
     out.addBlock(
         '$_asyncImportPrefix.Future<$outputType> $methodName('
-        '$_protobufImportPrefix.ClientContext ctx, $inputType request) {',
+            '$_protobufImportPrefix.ClientContext ctx, $inputType request) {',
         '}', () {
-      out.println('var emptyResponse = new $outputType();');
+      out.println('var emptyResponse = $outputType();');
       out.println('return _client.invoke<$outputType>(ctx, \'${className}\', '
           '\'${m.name}\', request, emptyResponse);');
     });

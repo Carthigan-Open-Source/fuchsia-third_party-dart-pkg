@@ -1,120 +1,117 @@
 ///
 //  Generated code. Do not modify.
 //  source: plugin.proto
-///
-// ignore_for_file: non_constant_identifier_names,library_prefixes,unused_import
+//
+// @dart = 2.3
+// ignore_for_file: camel_case_types,non_constant_identifier_names,library_prefixes,unused_import,unused_shown_name,return_of_invalid_type
 
-// ignore: UNUSED_SHOWN_NAME
-import 'dart:core' show int, bool, double, String, List, Map, override;
+import 'dart:core' as $core;
 
 import 'package:protobuf/protobuf.dart' as $pb;
 
 import 'descriptor.pb.dart' as $0;
 
 class Version extends $pb.GeneratedMessage {
-  static final $pb.BuilderInfo _i = new $pb.BuilderInfo('Version',
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo('Version',
       package: const $pb.PackageName('google.protobuf.compiler'))
-    ..a<int>(1, 'major', $pb.PbFieldType.O3)
-    ..a<int>(2, 'minor', $pb.PbFieldType.O3)
-    ..a<int>(3, 'patch', $pb.PbFieldType.O3)
+    ..a<$core.int>(1, 'major', $pb.PbFieldType.O3)
+    ..a<$core.int>(2, 'minor', $pb.PbFieldType.O3)
+    ..a<$core.int>(3, 'patch', $pb.PbFieldType.O3)
     ..aOS(4, 'suffix')
     ..hasRequiredFields = false;
 
-  Version() : super();
-  Version.fromBuffer(List<int> i,
-      [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY])
-      : super.fromBuffer(i, r);
-  Version.fromJson(String i,
-      [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY])
-      : super.fromJson(i, r);
-  Version clone() => new Version()..mergeFromMessage(this);
+  Version._() : super();
+  factory Version() => create();
+  factory Version.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory Version.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+  Version clone() => Version()..mergeFromMessage(this);
   Version copyWith(void Function(Version) updates) =>
       super.copyWith((message) => updates(message as Version));
   $pb.BuilderInfo get info_ => _i;
-  static Version create() => new Version();
+  @$core.pragma('dart2js:noInline')
+  static Version create() => Version._();
   Version createEmptyInstance() => create();
-  static $pb.PbList<Version> createRepeated() => new $pb.PbList<Version>();
+  static $pb.PbList<Version> createRepeated() => $pb.PbList<Version>();
   static Version getDefault() => _defaultInstance ??= create()..freeze();
   static Version _defaultInstance;
-  static void $checkItem(Version v) {
-    if (v is! Version) $pb.checkItemFailed(v, _i.qualifiedMessageName);
-  }
 
-  int get major => $_get(0, 0);
-  set major(int v) {
+  $core.int get major => $_get(0, 0);
+  set major($core.int v) {
     $_setSignedInt32(0, v);
   }
 
-  bool hasMajor() => $_has(0);
+  $core.bool hasMajor() => $_has(0);
   void clearMajor() => clearField(1);
 
-  int get minor => $_get(1, 0);
-  set minor(int v) {
+  $core.int get minor => $_get(1, 0);
+  set minor($core.int v) {
     $_setSignedInt32(1, v);
   }
 
-  bool hasMinor() => $_has(1);
+  $core.bool hasMinor() => $_has(1);
   void clearMinor() => clearField(2);
 
-  int get patch => $_get(2, 0);
-  set patch(int v) {
+  $core.int get patch => $_get(2, 0);
+  set patch($core.int v) {
     $_setSignedInt32(2, v);
   }
 
-  bool hasPatch() => $_has(2);
+  $core.bool hasPatch() => $_has(2);
   void clearPatch() => clearField(3);
 
-  String get suffix => $_getS(3, '');
-  set suffix(String v) {
+  $core.String get suffix => $_getS(3, '');
+  set suffix($core.String v) {
     $_setString(3, v);
   }
 
-  bool hasSuffix() => $_has(3);
+  $core.bool hasSuffix() => $_has(3);
   void clearSuffix() => clearField(4);
 }
 
 class CodeGeneratorRequest extends $pb.GeneratedMessage {
-  static final $pb.BuilderInfo _i = new $pb.BuilderInfo('CodeGeneratorRequest',
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo('CodeGeneratorRequest',
       package: const $pb.PackageName('google.protobuf.compiler'))
     ..pPS(1, 'fileToGenerate')
     ..aOS(2, 'parameter')
-    ..a<Version>(3, 'compilerVersion', $pb.PbFieldType.OM, Version.getDefault,
-        Version.create)
-    ..pp<$0.FileDescriptorProto>(15, 'protoFile', $pb.PbFieldType.PM,
-        $0.FileDescriptorProto.$checkItem, $0.FileDescriptorProto.create);
+    ..a<Version>(3, 'compilerVersion', $pb.PbFieldType.OM,
+        defaultOrMaker: Version.getDefault, subBuilder: Version.create)
+    ..pc<$0.FileDescriptorProto>(15, 'protoFile', $pb.PbFieldType.PM,
+        subBuilder: $0.FileDescriptorProto.create);
 
-  CodeGeneratorRequest() : super();
-  CodeGeneratorRequest.fromBuffer(List<int> i,
-      [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY])
-      : super.fromBuffer(i, r);
-  CodeGeneratorRequest.fromJson(String i,
-      [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY])
-      : super.fromJson(i, r);
+  CodeGeneratorRequest._() : super();
+  factory CodeGeneratorRequest() => create();
+  factory CodeGeneratorRequest.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory CodeGeneratorRequest.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
   CodeGeneratorRequest clone() =>
-      new CodeGeneratorRequest()..mergeFromMessage(this);
+      CodeGeneratorRequest()..mergeFromMessage(this);
   CodeGeneratorRequest copyWith(void Function(CodeGeneratorRequest) updates) =>
       super.copyWith((message) => updates(message as CodeGeneratorRequest));
   $pb.BuilderInfo get info_ => _i;
-  static CodeGeneratorRequest create() => new CodeGeneratorRequest();
+  @$core.pragma('dart2js:noInline')
+  static CodeGeneratorRequest create() => CodeGeneratorRequest._();
   CodeGeneratorRequest createEmptyInstance() => create();
   static $pb.PbList<CodeGeneratorRequest> createRepeated() =>
-      new $pb.PbList<CodeGeneratorRequest>();
+      $pb.PbList<CodeGeneratorRequest>();
   static CodeGeneratorRequest getDefault() =>
       _defaultInstance ??= create()..freeze();
   static CodeGeneratorRequest _defaultInstance;
-  static void $checkItem(CodeGeneratorRequest v) {
-    if (v is! CodeGeneratorRequest)
-      $pb.checkItemFailed(v, _i.qualifiedMessageName);
-  }
 
-  List<String> get fileToGenerate => $_getList(0);
+  $core.List<$core.String> get fileToGenerate => $_getList(0);
 
-  String get parameter => $_getS(1, '');
-  set parameter(String v) {
+  $core.String get parameter => $_getS(1, '');
+  set parameter($core.String v) {
     $_setString(1, v);
   }
 
-  bool hasParameter() => $_has(1);
+  $core.bool hasParameter() => $_has(1);
   void clearParameter() => clearField(2);
 
   Version get compilerVersion => $_getN(2);
@@ -122,14 +119,14 @@ class CodeGeneratorRequest extends $pb.GeneratedMessage {
     setField(3, v);
   }
 
-  bool hasCompilerVersion() => $_has(2);
+  $core.bool hasCompilerVersion() => $_has(2);
   void clearCompilerVersion() => clearField(3);
 
-  List<$0.FileDescriptorProto> get protoFile => $_getList(3);
+  $core.List<$0.FileDescriptorProto> get protoFile => $_getList(3);
 }
 
 class CodeGeneratorResponse_File extends $pb.GeneratedMessage {
-  static final $pb.BuilderInfo _i = new $pb.BuilderInfo(
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       'CodeGeneratorResponse.File',
       package: const $pb.PackageName('google.protobuf.compiler'))
     ..aOS(1, 'name')
@@ -137,102 +134,93 @@ class CodeGeneratorResponse_File extends $pb.GeneratedMessage {
     ..aOS(15, 'content')
     ..hasRequiredFields = false;
 
-  CodeGeneratorResponse_File() : super();
-  CodeGeneratorResponse_File.fromBuffer(List<int> i,
-      [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY])
-      : super.fromBuffer(i, r);
-  CodeGeneratorResponse_File.fromJson(String i,
-      [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY])
-      : super.fromJson(i, r);
+  CodeGeneratorResponse_File._() : super();
+  factory CodeGeneratorResponse_File() => create();
+  factory CodeGeneratorResponse_File.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory CodeGeneratorResponse_File.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
   CodeGeneratorResponse_File clone() =>
-      new CodeGeneratorResponse_File()..mergeFromMessage(this);
+      CodeGeneratorResponse_File()..mergeFromMessage(this);
   CodeGeneratorResponse_File copyWith(
           void Function(CodeGeneratorResponse_File) updates) =>
       super.copyWith(
           (message) => updates(message as CodeGeneratorResponse_File));
   $pb.BuilderInfo get info_ => _i;
-  static CodeGeneratorResponse_File create() =>
-      new CodeGeneratorResponse_File();
+  @$core.pragma('dart2js:noInline')
+  static CodeGeneratorResponse_File create() => CodeGeneratorResponse_File._();
   CodeGeneratorResponse_File createEmptyInstance() => create();
   static $pb.PbList<CodeGeneratorResponse_File> createRepeated() =>
-      new $pb.PbList<CodeGeneratorResponse_File>();
+      $pb.PbList<CodeGeneratorResponse_File>();
   static CodeGeneratorResponse_File getDefault() =>
       _defaultInstance ??= create()..freeze();
   static CodeGeneratorResponse_File _defaultInstance;
-  static void $checkItem(CodeGeneratorResponse_File v) {
-    if (v is! CodeGeneratorResponse_File)
-      $pb.checkItemFailed(v, _i.qualifiedMessageName);
-  }
 
-  String get name => $_getS(0, '');
-  set name(String v) {
+  $core.String get name => $_getS(0, '');
+  set name($core.String v) {
     $_setString(0, v);
   }
 
-  bool hasName() => $_has(0);
+  $core.bool hasName() => $_has(0);
   void clearName() => clearField(1);
 
-  String get insertionPoint => $_getS(1, '');
-  set insertionPoint(String v) {
+  $core.String get insertionPoint => $_getS(1, '');
+  set insertionPoint($core.String v) {
     $_setString(1, v);
   }
 
-  bool hasInsertionPoint() => $_has(1);
+  $core.bool hasInsertionPoint() => $_has(1);
   void clearInsertionPoint() => clearField(2);
 
-  String get content => $_getS(2, '');
-  set content(String v) {
+  $core.String get content => $_getS(2, '');
+  set content($core.String v) {
     $_setString(2, v);
   }
 
-  bool hasContent() => $_has(2);
+  $core.bool hasContent() => $_has(2);
   void clearContent() => clearField(15);
 }
 
 class CodeGeneratorResponse extends $pb.GeneratedMessage {
-  static final $pb.BuilderInfo _i = new $pb.BuilderInfo('CodeGeneratorResponse',
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo('CodeGeneratorResponse',
       package: const $pb.PackageName('google.protobuf.compiler'))
     ..aOS(1, 'error')
-    ..pp<CodeGeneratorResponse_File>(
-        15,
-        'file',
-        $pb.PbFieldType.PM,
-        CodeGeneratorResponse_File.$checkItem,
-        CodeGeneratorResponse_File.create)
+    ..pc<CodeGeneratorResponse_File>(15, 'file', $pb.PbFieldType.PM,
+        subBuilder: CodeGeneratorResponse_File.create)
     ..hasRequiredFields = false;
 
-  CodeGeneratorResponse() : super();
-  CodeGeneratorResponse.fromBuffer(List<int> i,
-      [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY])
-      : super.fromBuffer(i, r);
-  CodeGeneratorResponse.fromJson(String i,
-      [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY])
-      : super.fromJson(i, r);
+  CodeGeneratorResponse._() : super();
+  factory CodeGeneratorResponse() => create();
+  factory CodeGeneratorResponse.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory CodeGeneratorResponse.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
   CodeGeneratorResponse clone() =>
-      new CodeGeneratorResponse()..mergeFromMessage(this);
+      CodeGeneratorResponse()..mergeFromMessage(this);
   CodeGeneratorResponse copyWith(
           void Function(CodeGeneratorResponse) updates) =>
       super.copyWith((message) => updates(message as CodeGeneratorResponse));
   $pb.BuilderInfo get info_ => _i;
-  static CodeGeneratorResponse create() => new CodeGeneratorResponse();
+  @$core.pragma('dart2js:noInline')
+  static CodeGeneratorResponse create() => CodeGeneratorResponse._();
   CodeGeneratorResponse createEmptyInstance() => create();
   static $pb.PbList<CodeGeneratorResponse> createRepeated() =>
-      new $pb.PbList<CodeGeneratorResponse>();
+      $pb.PbList<CodeGeneratorResponse>();
   static CodeGeneratorResponse getDefault() =>
       _defaultInstance ??= create()..freeze();
   static CodeGeneratorResponse _defaultInstance;
-  static void $checkItem(CodeGeneratorResponse v) {
-    if (v is! CodeGeneratorResponse)
-      $pb.checkItemFailed(v, _i.qualifiedMessageName);
-  }
 
-  String get error => $_getS(0, '');
-  set error(String v) {
+  $core.String get error => $_getS(0, '');
+  set error($core.String v) {
     $_setString(0, v);
   }
 
-  bool hasError() => $_has(0);
+  $core.bool hasError() => $_has(0);
   void clearError() => clearField(1);
 
-  List<CodeGeneratorResponse_File> get file => $_getList(1);
+  $core.List<CodeGeneratorResponse_File> get file => $_getList(1);
 }

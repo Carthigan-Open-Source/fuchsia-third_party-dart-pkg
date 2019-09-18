@@ -4,16 +4,19 @@
 
 part of protoc;
 
-final _dartIdentifier = new RegExp(r'^\w+$');
-final _formatter = new DartFormatter();
-final String _protobufImportPrefix = r'$pb';
-final String _asyncImportPrefix = r'$async';
-final String _grpcImportPrefix = r'$grpc';
-final String _protobufImport =
+final _dartIdentifier = RegExp(r'^\w+$');
+final _formatter = DartFormatter();
+const String _protobufImportPrefix = r'$pb';
+const String _asyncImportPrefix = r'$async';
+const String _coreImportPrefix = r'$core';
+const String _grpcImportPrefix = r'$grpc';
+const String _mixinImportPrefix = r'$mixin';
+const String _protobufImport =
     "import 'package:protobuf/protobuf.dart' as $_protobufImportPrefix;";
-final String _asyncImport = "import 'dart:async' as $_asyncImportPrefix;";
-final String _grpcImport =
-    "import 'package:grpc/grpc.dart' as $_grpcImportPrefix;";
+const String _asyncImport = "import 'dart:async' as $_asyncImportPrefix;";
+const String _coreImport = "import 'dart:core' as $_coreImportPrefix;";
+const String _grpcImport =
+    "import 'package:grpc/service_api.dart' as $_grpcImportPrefix;";
 
 /// Generates the Dart output files for one .proto input file.
 ///
@@ -83,7 +86,7 @@ class FileGenerator extends ProtobufContainer {
       if (pbMixins.containsKey(name)) return pbMixins[name];
       if (dartMixins.containsKey(name)) {
         var dartMixin = dartMixins[name];
-        var pbMixin = new PbMixin(dartMixin.name,
+        var pbMixin = PbMixin(dartMixin.name,
             importFrom: dartMixin.importFrom,
             parent: resolveMixin(dartMixin.parent));
         pbMixins[name] = pbMixin;
@@ -128,7 +131,7 @@ class FileGenerator extends ProtobufContainer {
   bool _linked = false;
 
   FileGenerator(this.descriptor, this.options)
-      : protoFileUri = new Uri.file(descriptor.name) {
+      : protoFileUri = Uri.file(descriptor.name) {
     if (protoFileUri.isAbsolute) {
       // protoc should never generate an import with an absolute path.
       throw "FAILURE: Import with absolute path is not supported";
@@ -145,26 +148,27 @@ class FileGenerator extends ProtobufContainer {
     }
 
     // Load and register all enum and message types.
-    for (EnumDescriptorProto enumType in descriptor.enumType) {
-      enumGenerators.add(new EnumGenerator(enumType, this, usedTopLevelNames));
+    for (var i = 0; i < descriptor.enumType.length; i++) {
+      enumGenerators.add(EnumGenerator.topLevel(
+          descriptor.enumType[i], this, usedTopLevelNames, i));
     }
-    for (DescriptorProto messageType in descriptor.messageType) {
-      messageGenerators.add(new MessageGenerator(
-          messageType, this, declaredMixins, defaultMixin, usedTopLevelNames));
+    for (var i = 0; i < descriptor.messageType.length; i++) {
+      messageGenerators.add(MessageGenerator.topLevel(descriptor.messageType[i],
+          this, declaredMixins, defaultMixin, usedTopLevelNames, i));
     }
-    for (FieldDescriptorProto extension in descriptor.extension) {
-      extensionGenerators
-          .add(new ExtensionGenerator(extension, this, usedExtensionNames));
+    for (var i = 0; i < descriptor.extension.length; i++) {
+      extensionGenerators.add(ExtensionGenerator.topLevel(
+          descriptor.extension[i], this, usedTopLevelNames, i));
     }
     for (ServiceDescriptorProto service in descriptor.service) {
       if (options.useGrpc) {
-        grpcGenerators.add(new GrpcServiceGenerator(service, this));
+        grpcGenerators.add(GrpcServiceGenerator(service, this));
       } else {
         var serviceGen =
-            new ServiceGenerator(service, this, usedTopLevelServiceNames);
+            ServiceGenerator(service, this, usedTopLevelServiceNames);
         serviceGenerators.add(serviceGen);
         clientApiGenerators
-            .add(new ClientApiGenerator(serviceGen, usedTopLevelNames));
+            .add(ClientApiGenerator(serviceGen, usedTopLevelNames));
       }
     }
   }
@@ -172,7 +176,7 @@ class FileGenerator extends ProtobufContainer {
   /// Creates the fields in each message.
   /// Resolves field types and extension targets using the supplied context.
   void resolve(GenerationContext ctx) {
-    if (_linked) throw new StateError("cross references already resolved");
+    if (_linked) throw StateError("cross references already resolved");
 
     for (var m in messageGenerators) {
       m.resolve(ctx);
@@ -188,24 +192,37 @@ class FileGenerator extends ProtobufContainer {
   String get classname => '';
   String get fullName => descriptor.package;
   FileGenerator get fileGen => this;
+  List<int> get fieldPath => [];
 
   /// Generates all the Dart files for this .proto file.
   List<CodeGeneratorResponse_File> generateFiles(OutputConfiguration config) {
-    if (!_linked) throw new StateError("not linked");
+    if (!_linked) throw StateError("not linked");
 
     makeFile(String extension, String content) {
-      Uri protoUrl = new Uri.file(descriptor.name);
+      Uri protoUrl = Uri.file(descriptor.name);
       Uri dartUrl = config.outputPathFor(protoUrl, extension);
-      return new CodeGeneratorResponse_File()
+      return CodeGeneratorResponse_File()
         ..name = dartUrl.path
         ..content = content;
     }
 
+    IndentingWriter mainWriter = generateMainFile(config);
+    IndentingWriter enumWriter = generateEnumFile(config);
+
     final files = [
-      makeFile(".pb.dart", generateMainFile(config)),
-      makeFile(".pbenum.dart", generateEnumFile(config)),
+      makeFile(".pb.dart", mainWriter.toString()),
+      makeFile(".pbenum.dart", enumWriter.toString()),
       makeFile(".pbjson.dart", generateJsonFile(config)),
     ];
+
+    if (options.generateMetadata) {
+      files.addAll([
+        makeFile(".pb.dart.meta",
+            mainWriter.sourceLocationInfo.writeToJson().toString()),
+        makeFile(".pbenum.dart.meta",
+            enumWriter.sourceLocationInfo.writeToJson().toString())
+      ]);
+    }
     if (options.useGrpc) {
       if (grpcGenerators.isNotEmpty) {
         files.add(makeFile(".pbgrpc.dart", generateGrpcFile(config)));
@@ -216,11 +233,15 @@ class FileGenerator extends ProtobufContainer {
     return files;
   }
 
+  /// Creates an IndentingWriter with metadata generation enabled or disabled.
+  IndentingWriter makeWriter() => IndentingWriter(
+      filename: options.generateMetadata ? descriptor.name : null);
+
   /// Returns the contents of the .pb.dart file for this .proto file.
-  String generateMainFile(
+  IndentingWriter generateMainFile(
       [OutputConfiguration config = const DefaultOutputConfiguration()]) {
-    if (!_linked) throw new StateError("not linked");
-    IndentingWriter out = new IndentingWriter();
+    if (!_linked) throw StateError("not linked");
+    IndentingWriter out = makeWriter();
 
     writeMainHeader(out, config);
 
@@ -251,7 +272,7 @@ class FileGenerator extends ProtobufContainer {
     for (ClientApiGenerator c in clientApiGenerators) {
       c.generate(out);
     }
-    return out.toString();
+    return out;
   }
 
   /// Writes the header and imports for the .pb.dart file.
@@ -265,10 +286,8 @@ class FileGenerator extends ProtobufContainer {
       out.println(_asyncImport);
     }
 
-    // Make sure any other symbols in dart:core don't cause name conflicts with
-    // protobuf classes that have the same name.
-    out.println("// ignore: UNUSED_SHOWN_NAME\n"
-        "import 'dart:core' show int, bool, double, String, List, Map, override;\n");
+    out.println(_coreImport);
+    out.println();
 
     if (_needsFixnumImport) {
       out.println("import 'package:fixnum/fixnum.dart';");
@@ -279,18 +298,15 @@ class FileGenerator extends ProtobufContainer {
       out.println();
     }
 
-    var mixinImports = findMixinsToImport();
-    var importNames = mixinImports.keys.toList();
-    importNames.sort();
-    for (var imp in importNames) {
-      var symbols = mixinImports[imp];
-      out.println("import '${imp}' show ${symbols.join(', ')};");
+    final mixinImports = findMixinImports();
+    for (var libraryUri in mixinImports) {
+      out.println("import '$libraryUri' as $_mixinImportPrefix;");
     }
     if (mixinImports.isNotEmpty) out.println();
 
     // Import the .pb.dart files we depend on.
-    var imports = new Set<FileGenerator>.identity();
-    var enumImports = new Set<FileGenerator>.identity();
+    var imports = Set<FileGenerator>.identity();
+    var enumImports = Set<FileGenerator>.identity();
     _findProtosToImport(imports, enumImports);
 
     for (var target in imports) {
@@ -302,6 +318,11 @@ class FileGenerator extends ProtobufContainer {
       _writeImport(out, config, target, ".pbenum.dart");
     }
     if (enumImports.isNotEmpty) out.println();
+
+    for (int publicDependency in descriptor.publicDependency) {
+      _writeExport(out, config,
+          Uri.file(descriptor.dependency[publicDependency]), '.pb.dart');
+    }
 
     // Export enums in main file for backward compatibility.
     if (enumCount > 0) {
@@ -344,44 +365,33 @@ class FileGenerator extends ProtobufContainer {
     imports.remove(this);
   }
 
-  /// Returns a map from import names to the Dart symbols to be imported.
-  Map<String, List<String>> findMixinsToImport() {
-    var mixins = new Set<PbMixin>();
+  /// Returns a sorted list of imports needed to support all mixins.
+  List<String> findMixinImports() {
+    var mixins = Set<PbMixin>();
     for (MessageGenerator m in messageGenerators) {
       m.addMixinsTo(mixins);
     }
 
-    var imports = <String, List<String>>{};
-    for (var m in mixins) {
-      var imp = m.importFrom;
-      List<String> symbols = imports[imp];
-      if (symbols == null) {
-        symbols = [];
-        imports[imp] = symbols;
-      }
-      symbols.add(m.name);
-    }
-
-    for (var imp in imports.keys) {
-      imports[imp].sort();
-    }
-
-    return imports;
+    return mixins
+        .map((mixin) => mixin.importFrom)
+        .toSet()
+        .toList(growable: false)
+          ..sort();
   }
 
   /// Returns the contents of the .pbenum.dart file for this .proto file.
-  String generateEnumFile(
+  IndentingWriter generateEnumFile(
       [OutputConfiguration config = const DefaultOutputConfiguration()]) {
-    if (!_linked) throw new StateError("not linked");
+    if (!_linked) throw StateError("not linked");
 
-    var out = new IndentingWriter();
+    var out = makeWriter();
     _writeHeading(out);
 
     if (enumCount > 0) {
       // Make sure any other symbols in dart:core don't cause name conflicts
       // with enums that have the same name.
-      out.println("// ignore_for_file: UNDEFINED_SHOWN_NAME,UNUSED_SHOWN_NAME\n"
-          "import 'dart:core' show int, dynamic, String, List, Map;");
+      out.println("// ignore_for_file: UNDEFINED_SHOWN_NAME,UNUSED_SHOWN_NAME");
+      out.println(_coreImport);
       out.println(_protobufImport);
       out.println();
     }
@@ -394,7 +404,7 @@ class FileGenerator extends ProtobufContainer {
       m.generateEnums(out);
     }
 
-    return out.toString();
+    return out;
   }
 
   /// Returns the number of enum types generated in the .pbenum.dart file.
@@ -409,18 +419,20 @@ class FileGenerator extends ProtobufContainer {
   /// Returns the contents of the .pbserver.dart file for this .proto file.
   String generateServerFile(
       [OutputConfiguration config = const DefaultOutputConfiguration()]) {
-    if (!_linked) throw new StateError("not linked");
-    var out = new IndentingWriter();
+    if (!_linked) throw StateError("not linked");
+    var out = makeWriter();
     _writeHeading(out);
 
     if (serviceGenerators.isNotEmpty) {
       out.println(_asyncImport);
       out.println();
       out.println(_protobufImport);
+      out.println();
+      out.println(_coreImport);
     }
 
     // Import .pb.dart files needed for requests and responses.
-    var imports = new Set<FileGenerator>();
+    var imports = Set<FileGenerator>();
     for (var x in serviceGenerators) {
       x.addImportsTo(imports);
     }
@@ -449,16 +461,18 @@ class FileGenerator extends ProtobufContainer {
   /// Returns the contents of the .pbgrpc.dart file for this .proto file.
   String generateGrpcFile(
       [OutputConfiguration config = const DefaultOutputConfiguration()]) {
-    if (!_linked) throw new StateError("not linked");
-    var out = new IndentingWriter();
+    if (!_linked) throw StateError("not linked");
+    var out = makeWriter();
     _writeHeading(out);
 
     out.println(_asyncImport);
     out.println();
+    out.println(_coreImport);
+    out.println();
     out.println(_grpcImport);
 
     // Import .pb.dart files needed for requests and responses.
-    var imports = new Set<FileGenerator>();
+    var imports = Set<FileGenerator>();
     for (var generator in grpcGenerators) {
       generator.addImportsTo(imports);
     }
@@ -481,8 +495,8 @@ class FileGenerator extends ProtobufContainer {
   /// Returns the contents of the .pbjson.dart file for this .proto file.
   String generateJsonFile(
       [OutputConfiguration config = const DefaultOutputConfiguration()]) {
-    if (!_linked) throw new StateError("not linked");
-    var out = new IndentingWriter();
+    if (!_linked) throw StateError("not linked");
+    var out = makeWriter();
     _writeHeading(out);
 
     // Import the .pbjson.dart files we depend on.
@@ -508,7 +522,7 @@ class FileGenerator extends ProtobufContainer {
   /// Returns the generator for each .pbjson.dart file the generated
   /// .pbjson.dart needs to import.
   Set<FileGenerator> _findJsonProtosToImport() {
-    var imports = new Set<FileGenerator>.identity();
+    var imports = Set<FileGenerator>.identity();
     for (var m in messageGenerators) {
       m.addConstantImportsTo(imports);
     }
@@ -528,8 +542,9 @@ class FileGenerator extends ProtobufContainer {
 ///
 //  Generated code. Do not modify.
 //  source: ${descriptor.name}
-///
-// ignore_for_file: non_constant_identifier_names,library_prefixes,unused_import
+//
+// @dart = 2.3
+// ignore_for_file: camel_case_types,non_constant_identifier_names,library_prefixes,unused_import,unused_shown_name,return_of_invalid_type
 ''');
   }
 
@@ -540,9 +555,21 @@ class FileGenerator extends ProtobufContainer {
     Uri resolvedImport =
         config.resolveImport(target.protoFileUri, protoFileUri, extension);
     out.print("import '$resolvedImport'");
-    if (protoFileUri != target.protoFileUri) {
+
+    // .pb.dart files should always be prefixed--the protoFileUri check
+    // will evaluate to true not just for the main .pb.dart file based off
+    // the proto file, but also for the .pbserver.dart, .pbgrpc.dart files.
+    if ((extension == ".pb.dart") || protoFileUri != target.protoFileUri) {
       out.print(' as ${target.fileImportPrefix}');
     }
     out.println(';');
+  }
+
+  /// Writes an export of a pb.dart file corresponding to a .proto file.
+  /// (Possibly the same .proto file.)
+  void _writeExport(IndentingWriter out, OutputConfiguration config, Uri target,
+      String extension) {
+    Uri resolvedImport = config.resolveImport(target, protoFileUri, extension);
+    out.println("export '$resolvedImport';");
   }
 }

@@ -3,17 +3,6 @@ Mock library for Dart inspired by [Mockito](https://github.com/mockito/mockito).
 [![Pub](https://img.shields.io/pub/v/mockito.svg)](https://pub.dartlang.org/packages/mockito)
 [![Build Status](https://travis-ci.org/dart-lang/mockito.svg?branch=master)](https://travis-ci.org/dart-lang/mockito)
 
-Current mock libraries suffer from specifying method names as strings, which
-cause a lot of problems:
-
-* Poor refactoring support: rename method and you need manually search/replace
-  it's usage in when/verify clauses.
-* Poor support from IDE: no code-completion, no hints on argument types, can't
-  jump to definition
-
-Dart's mockito package fixes these issues - stubbing and verifying are
-first-class citizens.
-
 ## Let's create mocks
 
 ```dart
@@ -23,7 +12,8 @@ import 'package:mockito/mockito.dart';
 class Cat {
   String sound() => "Meow";
   bool eatFood(String food, {bool hungry}) => true;
-  int walk(List<String> places);
+  Future<void> chew() async => print("Chewing...");
+  int walk(List<String> places) => 7;
   void sleep() {}
   void hunt(String place, String prey) {}
   int lives = 9;
@@ -32,16 +22,16 @@ class Cat {
 // Mock class
 class MockCat extends Mock implements Cat {}
 
-// mock creation
+// Create mock object.
 var cat = MockCat();
 ```
 
 ## Let's verify some behaviour!
 
 ```dart
-//using mock object
+// Interact with the mock object.
 cat.sound();
-//verify interaction
+// Verify the interaction.
 verify(cat.sound());
 ```
 
@@ -51,29 +41,29 @@ verify whatever interaction you are interested in.
 ## How about some stubbing?
 
 ```dart
-// Unstubbed methods return null:
+// Unstubbed methods return null.
 expect(cat.sound(), nullValue);
 
-// Stubbing - before execution:
+// Stub a mock method before interacting.
 when(cat.sound()).thenReturn("Purr");
 expect(cat.sound(), "Purr");
 
-// You can call it again:
+// You can call it again.
 expect(cat.sound(), "Purr");
 
-// Let's change the stub:
+// Let's change the stub.
 when(cat.sound()).thenReturn("Meow");
 expect(cat.sound(), "Meow");
 
-// You can stub getters:
+// You can stub getters.
 when(cat.lives).thenReturn(9);
 expect(cat.lives, 9);
 
-// You can stub a method to throw:
+// You can stub a method to throw.
 when(cat.lives).thenThrow(RangeError('Boo'));
 expect(() => cat.lives, throwsRangeError);
 
-// We can calculate a response at call time:
+// We can calculate a response at call time.
 var responses = ["Purr", "Meow"];
 when(cat.sound()).thenAnswer(() => responses.removeAt(0));
 expect(cat.sound(), "Purr");
@@ -138,28 +128,28 @@ In most cases, both plain arguments and argument matchers can be passed into
 mock methods:
 
 ```dart
-// You can use plain arguments themselves:
+// You can use plain arguments themselves
 when(cat.eatFood("fish")).thenReturn(true);
 
-// ... including collections:
+// ... including collections
 when(cat.walk(["roof","tree"])).thenReturn(2);
 
-// ... or matchers:
-when(cat.eatFood(argThat(startsWith("dry"))).thenReturn(false);
+// ... or matchers
+when(cat.eatFood(argThat(startsWith("dry")))).thenReturn(false);
 
-// ... or mix aguments with matchers:
-when(cat.eatFood(argThat(startsWith("dry")), true).thenReturn(true);
+// ... or mix aguments with matchers
+when(cat.eatFood(argThat(startsWith("dry")), hungry: true)).thenReturn(true);
 expect(cat.eatFood("fish"), isTrue);
 expect(cat.walk(["roof","tree"]), equals(2));
 expect(cat.eatFood("dry food"), isFalse);
 expect(cat.eatFood("dry food", hungry: true), isTrue);
 
-// You can also verify using an argument matcher:
+// You can also verify using an argument matcher.
 verify(cat.eatFood("fish"));
 verify(cat.walk(["roof","tree"]));
 verify(cat.eatFood(argThat(contains("food"))));
 
-// You can verify setters:
+// You can verify setters.
 cat.lives = 9;
 verify(cat.lives=9);
 ```
@@ -173,16 +163,16 @@ However, note that `null` cannot be used as an argument adjacent to ArgMatcher
 arguments, nor as an un-wrapped value passed as a named argument. For example:
 
 ```dart
-verify(cat.hunt("back yard", null)); // OK: no ArgMatchers.
+verify(cat.hunt("backyard", null)); // OK: no arg matchers.
 verify(cat.hunt(argThat(contains("yard")), null)); // BAD: adjacent null.
-verify(cat.hunt(argThat(contains("yard")), argThat(isNull))); // OK: wrapped in ArgMatcher.
-verify(cat.eatFood("Milk", hungry: null)); // BAD: null as named argument.
-verify(cat.eatFood("Milk", hungry: argThat(isNull))); // BAD: null as named argument.
+verify(cat.hunt(argThat(contains("yard")), argThat(isNull))); // OK: wrapped in an arg matcher.
+verify(cat.eatFood("Milk", hungry: null)); // BAD: null as a named argument.
+verify(cat.eatFood("Milk", hungry: argThat(isNull))); // BAD: null as a named argument.
 ```
 
 ## Named arguments
 
-Mockito currently has an awkward nuisance to it's syntax: named arguments and
+Mockito currently has an awkward nuisance to its syntax: named arguments and
 argument matchers require more specification than you might think: you must
 declare the name of the argument in the argument matcher. This is because we
 can't rely on the position of a named argument, and the language doesn't
@@ -190,16 +180,16 @@ provide a mechanism to answer "Is this element being used as a named element?"
 
 ```dart
 // GOOD: argument matchers include their names.
-when(cat.eatFood(any, hungry: anyNamed('hungry'))).thenReturn(0);
-when(cat.eatFood(any, hungry: argThat(isNotNull, named: 'hungry'))).thenReturn(0);
-when(cat.eatFood(any, hungry: captureAnyNamed('hungry'))).thenReturn(0);
-when(cat.eatFood(any, hungry: captureArgThat(isNotNull, named: 'hungry'))).thenReturn(0);
+when(cat.eatFood(any, hungry: anyNamed('hungry'))).thenReturn(true);
+when(cat.eatFood(any, hungry: argThat(isNotNull, named: 'hungry'))).thenReturn(false);
+when(cat.eatFood(any, hungry: captureAnyNamed('hungry'))).thenReturn(false);
+when(cat.eatFood(any, hungry: captureThat(isNotNull, named: 'hungry'))).thenReturn(true);
 
 // BAD: argument matchers do not include their names.
-when(cat.eatFood(any, hungry: any)).thenReturn(0);
-when(cat.eatFood(any, hungry: argThat(isNotNull))).thenReturn(0);
-when(cat.eatFood(any, hungry: captureAny)).thenReturn(0);
-when(cat.eatFood(any, hungry: captureArgThat(isNotNull))).thenReturn(0);
+when(cat.eatFood(any, hungry: any)).thenReturn(true);
+when(cat.eatFood(any, hungry: argThat(isNotNull))).thenReturn(false);
+when(cat.eatFood(any, hungry: captureAny)).thenReturn(false);
+when(cat.eatFood(any, hungry: captureThat(isNotNull))).thenReturn(true);
 ```
 
 ## Verifying exact number of invocations / at least x / never
@@ -208,13 +198,13 @@ when(cat.eatFood(any, hungry: captureArgThat(isNotNull))).thenReturn(0);
 cat.sound();
 cat.sound();
 
-// Exact number of invocations:
+// Exact number of invocations
 verify(cat.sound()).called(2);
 
-// Or using matcher:
+// Or using matcher
 verify(cat.sound()).called(greaterThan(1));
 
-// Or never called:
+// Or never called
 verifyNever(cat.eatFood(any));
 ```
 
@@ -237,7 +227,7 @@ one-by-one but only those that you are interested in testing in order.
 ## Making sure interaction(s) never happened on mock
 
 ```dart
-  verifyZeroInteractions(cat);
+verifyZeroInteractions(cat);
 ```
 
 ## Finding redundant invocations
@@ -251,16 +241,16 @@ verifyNoMoreInteractions(cat);
 ## Capturing arguments for further assertions
 
 ```dart
-// Simple capture:
+// Simple capture
 cat.eatFood("Fish");
 expect(verify(cat.eatFood(captureAny)).captured.single, "Fish");
 
-// Capture multiple calls:
+// Capture multiple calls
 cat.eatFood("Milk");
 cat.eatFood("Fish");
 expect(verify(cat.eatFood(captureAny)).captured, ["Milk", "Fish"]);
 
-// Conditional capture:
+// Conditional capture
 cat.eatFood("Milk");
 cat.eatFood("Fish");
 expect(verify(cat.eatFood(captureThat(startsWith("F")))).captured, ["Fish"]);
@@ -269,14 +259,44 @@ expect(verify(cat.eatFood(captureThat(startsWith("F")))).captured, ["Fish"]);
 ## Waiting for an interaction
 
 ```dart
-// Waiting for a call:
+// Waiting for a call.
 cat.eatFood("Fish");
-await untilCalled(cat.chew()); //completes when cat.chew() is called
+await untilCalled(cat.chew()); // Completes when cat.chew() is called.
 
-// Waiting for a call that has already happened:
+// Waiting for a call that has already happened.
 cat.eatFood("Fish");
-await untilCalled(cat.eatFood(any)); //will complete immediately
+await untilCalled(cat.eatFood(any)); // Completes immediately.
 ```
+
+## Writing a fake
+
+You can also write a simple fake class that implements a real class, by
+extending [Fake]. Fake allows your subclass to satisfy the implementation of
+your real class, without overriding the methods that aren't used in your test;
+the Fake class implements the default behavior of throwing [UnimplementedError]
+(which you can override in your fake class):
+
+```dart
+// Fake class
+class FakeCat extends Fake implements Cat {
+  @override
+  bool eatFood(String food, {bool hungry}) {
+    print('Fake eat $food');
+    return true;
+  }
+}
+
+void main() {
+  // Create a new fake Cat at runtime.
+  var cat = FakeCat();
+
+  cat.eatFood("Milk"); // Prints 'Fake eat Milk'.
+  cat.sleep(); // Throws.
+}
+```
+
+[Fake]: https://pub.dev/documentation/mockito/latest/mockito/Fake-class.html
+[UnimplementedError]: https://api.dartlang.org/stable/dart-core/UnimplementedError-class.html
 
 ## Resetting mocks
 
@@ -304,6 +324,31 @@ logInvocations([catOne, catTwo]);
 // Throw every time that a mock method is called without a stub being matched:
 throwOnMissingStub(cat);
 ```
+
+## Best Practices
+
+Testing with real objects is preferred over testing with mocks - if you can
+construct a real instance for your tests, you should! If there are no calls to
+`verify` in your test, it is a strong signal that you may not need mocks at all,
+though it's also OK to use a `Mock` like a stub. When it's not possible to use
+the real object, a tested implementation of a fake is the next best thing - it's
+more likely to behave similarly to the real class than responses stubbed out in
+tests. Finally an object which `extends Fake` using manually overridden methods
+is preferred over an object which `extends Mock` used as either a stub or a
+mock.
+
+A class which `extends Mock` should _never_ stub out it's own responses with
+`when` in it's constructor or anywhere else. Stubbed responses should be defined
+in the tests where they are used. For responses controlled outside of the test
+use `@override` methods for either the entire interface, or with `extends Fake`
+to skip some parts of the interface.
+
+Similarly, a class which `extends Mock` should _never_ have any `@override`
+methods. These can't be stubbed by tests and can't be tracked and verified by
+Mockito. A mix of test defined stubbed responses and mock defined overrides will
+lead to confusion. It is OK to define _static_ utilities on a class which
+`extends Mock` if it helps with code structure.
+
 
 ## How it works
 
@@ -338,7 +383,7 @@ should be preserved for matching an invocation. Named arguments are trickier:
 their evaluation order is not specified, so if Mockito blindly stored them in
 the order of their evaluation, it wouldn't be able to match up each argument
 matcher with the correct name. This is why each named argument matcher must
-repeat it's own name. `foo: anyNamed('foo')` tells Mockito to store an argument
+repeat its own name. `foo: anyNamed('foo')` tells Mockito to store an argument
 matcher for an invocation under the name 'foo'.
 
 > **Be careful** never to write `when;` (without the function call) anywhere.

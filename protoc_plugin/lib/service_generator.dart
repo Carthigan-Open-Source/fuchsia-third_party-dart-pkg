@@ -110,16 +110,19 @@ class ServiceGenerator {
     }
   }
 
-  /// Returns the Dart class name to use for a message type.
+  /// Returns the Dart class name to use for a message type or throws an
+  /// exception if it can't be resolved.
   ///
-  /// Throws an exception if it can't be resolved.
-  String _getDartClassName(String fqname) {
+  /// When generating the main file (if [forMainFile] is true), all imports
+  /// should be prefixed unless the target file is the main file (the client
+  /// generator calls this method). Otherwise, prefix everything.
+  String _getDartClassName(String fqname, {forMainFile = false}) {
     var mg = _deps[fqname];
     if (mg == null) {
       var location = _undefinedDeps[fqname];
       throw 'FAILURE: Unknown type reference (${fqname}) for ${location}';
     }
-    if (fileGen.protoFileUri == mg.fileGen.protoFileUri) {
+    if (forMainFile && fileGen.protoFileUri == mg.fileGen.protoFileUri) {
       // If it's the same file, we import it without using "as".
       return mg.classname;
     }
@@ -150,14 +153,16 @@ class ServiceGenerator {
   }
 
   void _generateRequestMethod(IndentingWriter out) {
-    out.addBlock('$_generatedMessage createRequest(String method) {', '}', () {
+    out.addBlock(
+        '$_generatedMessage createRequest($_coreImportPrefix.String method) {',
+        '}', () {
       out.addBlock("switch (method) {", "}", () {
         for (MethodDescriptorProto m in _methodDescriptors) {
           var inputClass = _getDartClassName(m.inputType);
-          out.println("case '${m.name}': return new $inputClass();");
+          out.println("case '${m.name}': return $inputClass();");
         }
         out.println("default: "
-            "throw new ArgumentError('Unknown method: \$method');");
+            "throw $_coreImportPrefix.ArgumentError('Unknown method: \$method');");
       });
     });
     out.println();
@@ -166,7 +171,7 @@ class ServiceGenerator {
   void _generateDispatchMethod(out) {
     out.addBlock(
         '$_future<$_generatedMessage> handleCall($_serverContext ctx, '
-        'String method, $_generatedMessage request) {',
+            '$_coreImportPrefix.String method, $_generatedMessage request) {',
         '}', () {
       out.addBlock("switch (method) {", "}", () {
         for (MethodDescriptorProto m in _methodDescriptors) {
@@ -175,7 +180,7 @@ class ServiceGenerator {
               "case '${m.name}': return this.$methodName(ctx, request);");
         }
         out.println("default: "
-            "throw new ArgumentError('Unknown method: \$method');");
+            "throw $_coreImportPrefix.ArgumentError('Unknown method: \$method');");
       });
     });
     out.println();
@@ -187,15 +192,17 @@ class ServiceGenerator {
   void generate(IndentingWriter out) {
     out.addBlock(
         'abstract class $classname extends '
-        '$_parentClass {',
+            '$_parentClass {',
         '}', () {
       _generateStubs(out);
       _generateRequestMethod(out);
       _generateDispatchMethod(out);
       _generateMoreClassMembers(out);
-      out.println("Map<String, dynamic> get \$json => $jsonConstant;");
-      out.println("Map<String, Map<String, dynamic>> get \$messageJson =>"
-          " $messageJsonConstant;");
+      out.println(
+          "$_coreImportPrefix.Map<$_coreImportPrefix.String, $_coreImportPrefix.dynamic> get \$json => $jsonConstant;");
+      out.println(
+          "$_coreImportPrefix.Map<$_coreImportPrefix.String, $_coreImportPrefix.Map<$_coreImportPrefix.String,"
+          " $_coreImportPrefix.dynamic>> get \$messageJson => $messageJsonConstant;");
     });
     out.println();
   }

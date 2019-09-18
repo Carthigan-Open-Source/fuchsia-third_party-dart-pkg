@@ -33,12 +33,12 @@ import 'memory_service.dart';
 const memoryScreenId = 'memory';
 
 class MemoryScreen extends Screen with SetStateMixin {
-  MemoryScreen({bool disabled, String disabledTooltip})
+  MemoryScreen({bool enabled, String disabledTooltip, this.isProfileBuild})
       : super(
           name: 'Memory',
           id: memoryScreenId,
           iconClass: 'octicon-package',
-          disabled: disabled,
+          enabled: enabled,
           disabledTooltip: disabledTooltip,
         ) {
     // Hookup for memory UI short-cut keys.
@@ -56,6 +56,9 @@ class MemoryScreen extends Screen with SetStateMixin {
 
   final MemoryController memoryController = MemoryController();
 
+  CoreElement settings;
+  CoreElement librariesUi;
+
   StatusItem classCountStatus;
 
   StatusItem objectCountStatus;
@@ -66,20 +69,23 @@ class MemoryScreen extends Screen with SetStateMixin {
 
   PButton resumeButton;
 
-  // The autocomplete view manages the textfield and popup list.
+  /// The autocomplete view manages the textfield and popup list.
   CoreElement vmSearchField;
+
   PopupListView<String> heapPopupList;
+
   PopupAutoCompleteView heapAutoCompletePopup;
 
-  // Hover card shows where allocation occurred and references to instance.
+  /// Hover card shows where allocation occurred and references to instance.
   final CoreElement hoverPopup = div(c: 'allocation-hover-card');
 
   PButton vmMemorySearchButton;
+
   PButton vmMemorySnapshotButton;
 
   PButton resetAccumulatorsButton;
 
-  PButton filterLibrariesButton;
+  PButton settingsButton;
 
   PButton gcNowButton;
 
@@ -89,30 +95,32 @@ class MemoryScreen extends Screen with SetStateMixin {
 
   CoreElement tableContainer;
 
+  List<ClassHeapDetailStats> originalHeapStats;
+
   InboundsTree _inboundTree;
 
-  // Memory navigation history. Driven from selecting items in the list of
-  // known classes, instances of a particular class and clicking on the class
-  // and field that allocated the instance (holds the reference).
-  // This list is displayed as a set of hyperlinks e.g.,
-  //
-  //     class1 (instance) > class2.extra > class3.mainHolder
-  //     -----------------   ------------   -----------------
-  //
-  // Clicking on one of the above links would select the class and instance that
-  // was associated with that hover navigation.  In this case:
-  //    [class3.mainHolder] - class3 called class2 constructor storing the
-  //                          reference to class2 in the field mainHolder.
-  //    [class2.extra]      - class2 called class1 constructor and stored the
-  //                          reference to class1 in field extra.
+  /// Memory navigation history. Driven from selecting items in the list of
+  /// known classes, instances of a particular class and clicking on the class
+  /// and field that allocated the instance (holds the reference).
+  /// This list is displayed as a set of hyperlinks e.g.,
+  ///
+  ///     class1 (instance) > class2.extra > class3.mainHolder
+  ///     -----------------   ------------   -----------------
+  ///
+  /// Clicking on one of the above links would select the class and instance that
+  /// was associated with that hover navigation.  In this case:
+  ///    [class3.mainHolder] - class3 called class2 constructor storing the
+  ///                          reference to class2 in the field mainHolder.
+  ///    [class2.extra]      - class2 called class1 constructor and stored the
+  ///                          reference to class1 in field extra.
   CoreElement history;
 
-  // This remembers how memory was navigated using the hover card to render the
-  // links in the history element (see above).
+  /// This remembers how memory was navigated using the hover card to render the
+  /// links in the history element (see above).
   NavigationPath memoryPath = NavigationPath();
 
-  // Signals if navigation is happening as a result of clicking in a hover card.
-  // If true, keep recording the navigation instead of resetting history.
+  /// Signals if navigation is happening as a result of clicking in a hover card.
+  /// If true, keep recording the navigation instead of resetting history.
   bool fromMemoryHover = false;
 
   MemoryDataView memoryDataView;
@@ -122,11 +130,12 @@ class MemoryScreen extends Screen with SetStateMixin {
   ProgressElement progressElement;
 
   // TODO(terry): Remove experiment after binary snapshot is added.
-  bool get isMemoryExperiment => _memoryExperiment;
+  bool get isMemoryExperiment =>
+      memoryController.settings.experiment && !isProfileBuild;
 
-  bool _memoryExperiment = false;
+  final bool isProfileBuild;
 
-  // Handle shortcut keys
+  /// Handle shortcut keys
   bool memoryShortcuts(bool ctrlKey, bool shiftKey, bool altKey, String key) {
     if (ctrlKey && key == 'f') {
       _search();
@@ -181,9 +190,11 @@ class MemoryScreen extends Screen with SetStateMixin {
         _loadAllocationProfile,
         () {
           // TODO(terry): Disable when real binary snapshot is exposed.
+          enableExperiment();
+
           // Shift key pressed while clicking on Snapshot button enables live
-          // memory inspection.
-          _loadAllocationProfile(memoryExperiment: true);
+          // memory inspection will not work in profile build.
+          _loadAllocationProfile();
         },
       )
       ..disabled = true;
@@ -193,10 +204,6 @@ class MemoryScreen extends Screen with SetStateMixin {
       ..small()
       ..click(_resetAllocatorCounts)
       ..disabled = true;
-    filterLibrariesButton =
-        PButton.icon('Filter', FlutterIcons.filter, title: 'Filter')
-          ..small()
-          ..disabled = true;
     heapAutoCompletePopup = PopupAutoCompleteView(
       heapPopupList,
       screenDiv,
@@ -208,6 +215,10 @@ class MemoryScreen extends Screen with SetStateMixin {
           ..small()
           ..click(_gcNow)
           ..disabled = true;
+    settingsButton = PButton.icon('', FlutterIcons.settings, title: 'Settings')
+      ..small()
+      ..click(_displaySettingsDialog)
+      ..disabled = true;
 
     resumeButton.click(() {
       ga.select(ga.memory, ga.resume);
@@ -239,7 +250,10 @@ class MemoryScreen extends Screen with SetStateMixin {
 
     history = div(c: 'history-navigation section', a: 'hidden');
 
+    createSettingsDialog();
+
     screenDiv.add(<CoreElement>[
+      settings..element.style.display = 'none',
       div(c: 'section')
         ..add(<CoreElement>[
           form()
@@ -261,8 +275,8 @@ class MemoryScreen extends Screen with SetStateMixin {
                   vmMemorySearchButton,
                   vmMemorySnapshotButton,
                   resetAccumulatorsButton,
-                  filterLibrariesButton,
                   gcNowButton,
+                  settingsButton,
                 ]),
             ]),
         ]),
@@ -285,7 +299,244 @@ class MemoryScreen extends Screen with SetStateMixin {
 
     _updateStatus(null);
 
+    vmMemorySnapshotButton.disabled = true;
+
+    memoryController.computeLibraries().then((_) {
+      // Enable snapshot/setting buttons, all libraries and classses have been
+      // processed.
+      vmMemorySnapshotButton.disabled = false;
+      settingsButton.disabled = false;
+    });
+
     return screenDiv;
+  }
+
+  TextField classNameFilter;
+
+  List<CoreElement> privateClasses;
+
+  List<CoreElement> experimentCheckbox;
+
+  /// Create the settings dialog.
+  void createSettingsDialog() {
+    settings = div(c: 'section settings-box')
+      ..add(<CoreElement>[
+        h2(text: 'Settings', c: 'settings-title'),
+        div(c: 'settings-area')
+          ..add(<CoreElement>[
+            form()
+              ..layoutHorizontal()
+              ..clazz('align-items-center')
+              ..add(<CoreElement>[
+                div(
+                  text: 'Display Snapshot Classes from Library',
+                  c: 'collapsible-885 flex-no-wrap settings-left',
+                )..add([
+                    librariesUi = div(c: 'settings-libraries'),
+                  ]),
+                div(c: 'setttings-options')
+                  ..add([
+                    div(c: 'filter-pattern-area')
+                      ..add(<CoreElement>[
+                        span(
+                          text: 'Class Filter: ',
+                          c: 'settings-class-pattern',
+                        ),
+                        classNameFilter = TextField(c: 'filter-class')
+                          ..value = memoryController.settings.pattern
+                          ..changed(_classPatternChanged)
+                          ..setAttribute('placeholder', 'Any'),
+                        br(),
+                      ]),
+                  ]
+                    ..addAll(privateClasses = createCheckBox(
+                      'Hide Private Classes ',
+                      memoryController.settings.hidePrivateClasses,
+                      _liveUpdateFilters,
+                    ))
+                    ..addAll([
+                      br(), // Filter Option 3 available
+                      br(), // Filter Option 4 available
+                      br(), // Filter Option 5 available
+                    ])),
+                div(c: 'setttings-options-2')
+                  ..add([
+                    experimentCheckbox = createCheckBox(
+                      'Navigation Experiment ',
+                      memoryController.settings.experiment,
+                    ),
+                    br(), // Settings Option 2 available
+                    br(), // Settings Option 3 available
+                    br(), // Settings Option 4 available
+                    br(), // Settings Option 5 available
+                    br(), // Settings Option 6 available
+                  ]),
+                div()..flex(),
+                div(
+                  c: 'settings-buttons btn-group collapsible-785 '
+                      'nowrap margin-left text-right',
+                )
+                  ..flex()
+                  ..add(<CoreElement>[
+                    PButton('Apply')..click(_applySettings),
+                    PButton('Cancel')..click(_cancelSettings),
+                  ]),
+              ]),
+          ]),
+      ]);
+
+    // The memory experiement is not available in profile mode.
+    experimentCheckbox.first.disabled = isProfileBuild;
+  }
+
+  void enableExperiment() {
+    memoryController.settings.experiment = true;
+    final html.CheckboxInputElement cb = experimentCheckbox.first.element;
+    cb.checked = true;
+  }
+
+  void _displaySettingsDialog() {
+    // Gray Filter button while dialog is up - only apply/cancel can close.
+    settingsButton.disabled = true;
+
+    librariesUi.add(createLibrariesUi());
+    settings.element.style.display = 'block';
+
+    // Set focus to filter pattern field.
+    classNameFilter.element.focus();
+  }
+
+  void _classPatternChanged(String value) {
+    _liveUpdateFilters();
+  }
+
+  /// Update the classes table (if snapshot) live.
+  void _liveUpdateFilters() {
+    final pattern = classNameFilter.value != null ? classNameFilter.value : '';
+
+    final html.InputElement checkbox = privateClasses.first.element;
+
+    final tempFilters = FilteredLibraries()..clearFilters();
+
+    final librariesChecked = librariesUi.element.children;
+    for (final element in librariesChecked) {
+      if (element.tagName == 'INPUT' &&
+          element.attributes['type'] == 'checkbox') {
+        final html.InputElement checkbox = element;
+        if (!checkbox.checked) {
+          tempFilters.addFilter(checkbox.value);
+        }
+      }
+    }
+
+    // Immediately re-compute classes to update the current classes snapshot.
+    memoryController.libraryCollection.computeDisplayClasses(tempFilters);
+
+    _displayClassesSnapshot(
+      classPattern: pattern,
+      hidePrivates: checkbox.checked,
+    );
+  }
+
+  void _applySettings() {
+    // Recompute the libraries that are filtered.
+    memoryController.libraryFilters.clearFilters();
+
+    final librariesChecked = librariesUi.element.children;
+    for (final element in librariesChecked) {
+      if (element.tagName == 'INPUT' &&
+          element.attributes['type'] == 'checkbox') {
+        final html.InputElement checkbox = element;
+        if (!checkbox.checked) {
+          memoryController.libraryFilters.addFilter(checkbox.value);
+        }
+      }
+    }
+
+    // Only update displayClasses no need to recompute the snapshot display.
+    // This was already done with live updating (as checkboxes were clicked).
+    memoryController.libraryCollection.computeDisplayClasses();
+
+    librariesUi.element.children.clear();
+
+    memoryController.settings.pattern = classNameFilter.value;
+
+    // Is private class names _NNNN hidden
+    final html.CheckboxInputElement hidePrivate = privateClasses.first.element;
+    memoryController.settings.hidePrivateClasses = hidePrivate.checked;
+
+    // Display experiment checkbox, if the memory experiment is enabled.
+    final html.CheckboxInputElement checkbox = experimentCheckbox.first.element;
+    memoryController.settings.experiment = checkbox.checked;
+
+    _closeSettingsDialog();
+  }
+
+  void _cancelSettings() {
+    // Undo the live updates user wants to cancel the what ifs.
+    memoryController.libraryCollection
+        .computeDisplayClasses(memoryController.libraryFilters);
+    _displayClassesSnapshot(
+      classPattern: memoryController.settings.pattern,
+      hidePrivates: memoryController.settings.hidePrivateClasses,
+    );
+
+    librariesUi.element.children.clear();
+    _closeSettingsDialog();
+  }
+
+  void _closeSettingsDialog() {
+    settings.element.style.display = 'none';
+
+    settingsButton.disabled = false;
+  }
+
+  List<CoreElement> createCheckBox(String name,
+          [bool checked = false, void handle()]) =>
+      [
+        checkbox(
+          text: name,
+          c: 'settings-checkbox-option',
+          a: checked ? 'checked' : null,
+        )
+          ..setAttribute('name', name)
+          ..setAttribute('value', name)
+          ..click(handle),
+        label(text: name, c: 'settings-checkbox-label-option')
+          ..setAttribute('for', name),
+        br()
+      ];
+
+  List<CoreElement> createLibraryEntry(String name, [bool checked = true]) => [
+        checkbox(
+            text: name,
+            c: 'settings-libraries-checkbox',
+            a: checked ? 'checked' : null)
+          ..setAttribute('id', name)
+          ..setAttribute('value', name)
+          ..click(_liveUpdateFilters),
+        label(text: name, c: 'settings-libraries-label')
+          ..setAttribute('for', name),
+        br()
+      ];
+
+  /// Create all library entries in the list box.
+  List<CoreElement> createLibrariesUi() {
+    final List<CoreElement> libraryUiItems = [];
+
+    final sortedLibraries = memoryController.sortLibrariesByNormalizedNames();
+    String lastLibraryDisplayed = '';
+    for (var normalizedName in sortedLibraries) {
+      if (normalizedName != lastLibraryDisplayed) {
+        libraryUiItems.addAll(createLibraryEntry(
+            normalizedName,
+            !memoryController.libraryFilters
+                .isLibraryFiltered(normalizedName)));
+        lastLibraryDisplayed = normalizedName;
+      }
+    }
+
+    return libraryUiItems;
   }
 
   ClassHeapDetailStats findClass(String className) {
@@ -414,7 +665,7 @@ class MemoryScreen extends Screen with SetStateMixin {
   }
 
   void _selectInstanceByObjectRef(String objectRefToFind) {
-    removeInstanceView();
+    removeInstanceTableView();
 
     // There's an instances table up.
     final Table<Object> instanceTable = tableStack.last;
@@ -588,10 +839,15 @@ class MemoryScreen extends Screen with SetStateMixin {
     final Spinner spinner = tableStack.first.element.add(Spinner.centered());
 
     try {
-      final List<ClassHeapDetailStats> heapStats =
-          await memoryController.resetAllocationProfile();
-      tableStack.first.model.setRows(heapStats);
-      _updateStatus(heapStats);
+      originalHeapStats = await memoryController.resetAllocationProfile();
+
+      removeAllButClassesTableView();
+
+      _displayClassesSnapshot(
+        classPattern: memoryController.settings.pattern,
+        hidePrivates: memoryController.settings.hidePrivateClasses,
+      );
+
       spinner.remove();
     } catch (e) {
       framework.toast('Reset failed ${e.toString()}', title: 'Error');
@@ -632,13 +888,8 @@ class MemoryScreen extends Screen with SetStateMixin {
     }
   }
 
-  Future<void> _loadAllocationProfile({
-    bool reset = false,
-    bool memoryExperiment = false,
-  }) async {
+  Future<void> _loadAllocationProfile() async {
     ga.select(ga.memory, ga.snapshot);
-
-    _memoryExperiment = memoryExperiment;
 
     memoryChart.plotSnapshot();
 
@@ -646,25 +897,96 @@ class MemoryScreen extends Screen with SetStateMixin {
     heapPopupList.setList([]);
 
     vmMemorySnapshotButton.disabled = true;
+
     tableStack.first.element.display = null;
     final Spinner spinner = tableStack.first.element.add(Spinner.centered());
 
     try {
-      final List<ClassHeapDetailStats> heapStats =
-          await memoryController.getAllocationProfile();
+      originalHeapStats = await memoryController.getAllocationProfile();
 
-      // Reset known snapshot classes, just changed.
-      _knownSnapshotClasses.clear();
-
-      tableStack.first.model.setRows(heapStats);
-      _updateStatus(heapStats);
       spinner.remove();
+
+      removeAllButClassesTableView();
+
+      _displayClassesSnapshot(
+        classPattern: memoryController.settings.pattern,
+        hidePrivates: memoryController.settings.hidePrivateClasses,
+      );
     } catch (e) {
       framework.toast('Snapshot failed ${e.toString()}', title: 'Error');
     } finally {
       vmMemorySnapshotButton.disabled = false;
       vmMemorySearchButton.disabled = false;
     }
+  }
+
+  static const String _wildcard = '*';
+
+  /// Does the class name match a classPattern, where classPattern is:
+  ///    ''        - matches everything.
+  ///    '*'       - matches everything.
+  ///    'NNN*'    - matches a class name starting with NNN.
+  ///    '*NNN'    - matches a class name ending with NNN.
+  ///    'NNN*MMM' - matches a class name starting with NNN and ending with MMM.
+  ///    'NNN'     - matches a class name starting with NNN.
+  ///
+  bool _matchPattern(String classPattern, String className) {
+    classPattern = classPattern.trim();
+    if (classPattern.isEmpty) return true; // Matches everything.
+
+    // If no _wildcard in the pattern then default to prefix matching.
+    if (!classPattern.contains(_wildcard))
+      return className.startsWith(classPattern);
+
+    String pattern;
+    if (classPattern.startsWith(_wildcard)) {
+      pattern = classPattern.substring(1);
+      return className.endsWith(pattern);
+    } else if (classPattern.endsWith(_wildcard)) {
+      pattern = classPattern.substring(0, classPattern.length - 1);
+      return className.startsWith(pattern);
+    }
+
+    // Wildcard is in the middle of pattern. Match start pattern (left of
+    // wildcard) and end pattern (right of wildcard).
+    final index = classPattern.indexOf(_wildcard);
+    assert(index > 0 && index < classPattern.length);
+
+    final startMatch = classPattern.substring(0, index);
+    final endMatch = classPattern.substring(index + 1);
+    return className.startsWith(startMatch) && className.endsWith(endMatch);
+  }
+
+  /// Defaults to a classPattern of match everything and defaults to show class
+  /// names that are private (begins with a underscore).
+  void _displayClassesSnapshot({
+    String classPattern = '',
+    bool hidePrivates = false,
+  }) {
+    if (originalHeapStats == null) return;
+
+    final Spinner spinner = tableStack.first.element.add(Spinner.centered());
+
+    final List<ClassHeapDetailStats> heapStats = [];
+
+    for (var heapEntry in originalHeapStats) {
+      if (hidePrivates && heapEntry.classRef.name.startsWith('_')) continue;
+      if (_matchPattern(classPattern, heapEntry.classRef.name)) {
+        // Only display classes from libraries not being filtered.
+        if (memoryController.libraryCollection
+            .isDisplayClass(heapEntry.classRef.id)) {
+          heapStats.add(heapEntry);
+        }
+      }
+    }
+
+    // Reset known snapshot classes, just changed.
+    _knownSnapshotClasses.clear();
+
+    tableStack.first.model.setRows(heapStats);
+
+    _updateStatus(heapStats);
+    spinner.remove();
   }
 
   Future<void> _gcNow() async {
@@ -700,21 +1022,27 @@ class MemoryScreen extends Screen with SetStateMixin {
     }
   }
 
-  // VM Service has stopped (disconnected).
+  /// VM Service has stopped (disconnected).
   void serviceDisconnect() {
     pauseButton.disabled = true;
     resumeButton.disabled = true;
 
     vmMemorySnapshotButton.disabled = true;
     resetAccumulatorsButton.disabled = true;
-    filterLibrariesButton.disabled = true;
+    settingsButton.disabled = true;
     gcNowButton.disabled = true;
 
     memoryChart.disabled = true;
   }
 
-  void removeInstanceView() {
+  void removeInstanceTableView() {
     if (tableContainer.element.children.length == 3) {
+      tableContainer.element.children.removeLast();
+    }
+  }
+
+  void removeAllButClassesTableView() {
+    while (tableContainer.element.children.length > 1) {
       tableContainer.element.children.removeLast();
     }
   }
@@ -736,12 +1064,14 @@ class MemoryScreen extends Screen with SetStateMixin {
       ga.select(ga.memory, ga.inspectClass);
       // User selected a new class from the list of classes so the instance view
       // which would be the third child needs to be removed.
-      removeInstanceView();
+      removeInstanceTableView();
 
       final InboundsTree inboundTree =
           row == null ? null : await displayInboundReferences(row);
-      final TreeTable<InboundsTreeNode> tree = inboundTree.referencesTable;
-      _pushNextTable(table, tree, inboundTree);
+      if (inboundTree != null) {
+        final TreeTable<InboundsTreeNode> tree = inboundTree.referencesTable;
+        _pushNextTable(table, tree, inboundTree);
+      }
     });
 
     return table;
@@ -795,7 +1125,7 @@ class MemoryScreen extends Screen with SetStateMixin {
         final inboundNode =
             InboundsTreeNode(owningAllocator, referenceName, instanceHashCode);
         instanceNode.addChild(inboundNode);
-        if (_memoryExperiment) inboundNode.addChild(InboundsTreeNode.empty());
+        if (isMemoryExperiment) inboundNode.addChild(InboundsTreeNode.empty());
       }
     });
 
@@ -857,7 +1187,7 @@ class MemoryScreen extends Screen with SetStateMixin {
 
     // User selected a new instance from the list of class instances so the
     // instance view which would be the third child needs to be removed.
-    removeInstanceView();
+    removeInstanceTableView();
 
     if (rowNode?.instance == null) return;
 
@@ -904,17 +1234,17 @@ class MemoryScreen extends Screen with SetStateMixin {
     memoryDataView.showFields(instance != null ? instance.fields : []);
   }
 
-  // TD element used to simulate hover state when hover card is visible. When
-  // not null the mouse is actively in the hover card.
+  /// TD element used to simulate hover state when hover card is visible. When
+  /// not null the mouse is actively in the hover card.
   CoreElement _tdCellHover;
 
-  // InstanceSummary of the visible hover card.
+  /// InstanceSummary of the visible hover card.
   HoverCell<InstanceSummary> _currentHoverSummary;
 
-  // This is the listener for the hover card (hoverPopup's) onMouseOver, it's
-  // designed to keep the hover state (background-color for the TD same as the
-  // CSS :hover) as the mouse slides to the hover card. It gives the appearance
-  // that hover is still active in the TD.
+  /// This is the listener for the hover card (hoverPopup's) onMouseOver, it's
+  /// designed to keep the hover state (background-color for the TD same as the
+  /// CSS :hover) as the mouse slides to the hover card. It gives the appearance
+  /// that hover is still active in the TD.
   void _mouseInHover(html.MouseEvent evt) {
     final CoreElement cell = _currentHoverSummary?.cell;
 
@@ -925,10 +1255,10 @@ class MemoryScreen extends Screen with SetStateMixin {
     _tdCellHover?.clazz('left');
   }
 
-  // This is the listener for the hover card (hoverPopup's) onMouseLeave, it's
-  // designed to end the hover state (background-color for the TD same as the
-  // CSS :hover) as the mouse slides out of the hover card.  It gives the
-  // appearance that the hover is not active.
+  /// This is the listener for the hover card (hoverPopup's) onMouseLeave, it's
+  /// designed to end the hover state (background-color for the TD same as the
+  /// CSS :hover) as the mouse slides out of the hover card.  It gives the
+  /// appearance that the hover is not active.
   void _mouseOutHover(html.MouseEvent evt) {
     // Done simulating hover, hover card is closing.  Reset to CSS handling the
     // :hover for the allocation class.

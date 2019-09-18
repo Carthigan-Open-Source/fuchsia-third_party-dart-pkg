@@ -40,11 +40,11 @@ class InboundsTree extends InstanceRefsView {
 
     final classNameColumn = ClassNameColumn(title)
       ..onNodeExpanded.listen((inboundNode) async {
-        // TODO(terry): Fix need to support simultaneous expansions.
+        // TODO(terry): Spinner used as sentry. Support simultaneous expansions.
         if (spinner != null) return;
 
         if (inboundNode.children.length == 1 &&
-            inboundNode.children[0].isEmpty) {
+            inboundNode.children.first.isEmpty) {
           inboundNode.children.removeLast();
           // Make sure it's a known class (not abstract).
           if (!inboundNode.isEmpty) {
@@ -142,6 +142,9 @@ class InboundsTree extends InstanceRefsView {
         }
 
         referencesTable.model.expandNode(inboundNode);
+
+        // Select the instance too.
+        _memoryScreen.select(inboundNode);
       })
       ..onNodeCollapsed.listen(
           (inboundNode) => referencesTable.model.collapseNode(inboundNode));
@@ -268,7 +271,7 @@ class InboundsTreeNode extends TreeNode<InboundsTreeNode> {
   ]) {
     _instance = theInstance;
     instanceHashCode = hashCode;
-    _name = _name.split(' ')[0]; // Throw away instance objectRef name.
+    _name = _name.split(' ').first; // Throw away instance objectRef name.
 
     _name = (isNew && !isInboundEntry)
         ? _instance.objectRef
@@ -276,7 +279,7 @@ class InboundsTreeNode extends TreeNode<InboundsTreeNode> {
   }
 
   void working(int index, int total) {
-    _name = _name.split(' ')[0]; // Throw away instance objectRef name.
+    _name = _name.split(' ').first; // Throw away instance objectRef name.
     _name = '$name ($index of $total)';
   }
 

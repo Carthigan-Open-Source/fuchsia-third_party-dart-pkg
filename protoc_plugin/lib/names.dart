@@ -6,10 +6,6 @@ import 'package:protobuf/meta.dart';
 import 'package:protoc_plugin/src/dart_options.pb.dart';
 import 'package:protoc_plugin/src/descriptor.pb.dart';
 
-/// A Dart function called on each item added to a repeated list
-/// to check its type and range.
-const checkItem = '\$checkItem';
-
 class MemberNames {
   List<FieldNames> fieldNames;
   List<OneofNames> oneofNames;
@@ -25,6 +21,10 @@ class FieldNames {
   /// The same index will be stored in FieldInfo.index.
   final int index;
 
+  /// The position of this field as it appeared in the original DescriptorProto.
+  /// Used to construct metadata.
+  final int sourcePosition;
+
   /// Identifier for generated getters/setters.
   final String fieldName;
 
@@ -38,27 +38,27 @@ class FieldNames {
   /// `null` for repeated fields.
   final String clearMethodName;
 
-  FieldNames(this.descriptor, this.index, this.fieldName,
+  FieldNames(this.descriptor, this.index, this.sourcePosition, this.fieldName,
       {this.hasMethodName, this.clearMethodName});
 }
 
-// The Dart names associated with a oneof declaration.
+/// The Dart names associated with a oneof declaration.
 class OneofNames {
   final OneofDescriptorProto descriptor;
 
-  // Index in the containing type's oneof_decl list.
+  /// Index in the containing type's oneof_decl list.
   final int index;
 
-  // Identifier for the generated whichX() method, without braces.
+  /// Identifier for the generated whichX() method, without braces.
   final String whichOneofMethodName;
 
-  // Identifier for the generated clearX() method, without braces.
+  /// Identifier for the generated clearX() method, without braces.
   final String clearMethodName;
 
-  // Identifier for the generated enum definition.
+  /// Identifier for the generated enum definition.
   final String oneofEnumName;
 
-  //  Identifier for the _XByTag map.
+  ///  Identifier for the _XByTag map.
   final String byTagMapName;
 
   OneofNames(this.descriptor, this.index, this.clearMethodName,
@@ -85,7 +85,7 @@ String singleQuote(String input) {
 
 /// Chooses the Dart name of an extension.
 String extensionName(FieldDescriptorProto descriptor, Set<String> usedNames) {
-  return _unusedMemberNames(descriptor, null, usedNames).fieldName;
+  return _unusedMemberNames(descriptor, null, null, usedNames).fieldName;
 }
 
 Iterable<String> extensionSuffixes() sync* {
@@ -102,7 +102,7 @@ Iterable<String> extensionSuffixes() sync* {
 ///
 /// This function does not take care of leading underscores.
 String legalDartIdentifier(String imput) {
-  return imput.replaceAll(new RegExp(r'[^a-zA-Z0-9$_]'), '_');
+  return imput.replaceAll(RegExp(r'[^a-zA-Z0-9$_]'), '_');
 }
 
 /// Chooses the name of the Dart class holding top-level extensions.
@@ -115,7 +115,7 @@ String extensionClassName(
 }
 
 String _fileNameWithoutExtension(FileDescriptorProto descriptor) {
-  Uri path = new Uri.file(descriptor.name);
+  Uri path = Uri.file(descriptor.name);
   String fileName = path.pathSegments.last;
   int dot = fileName.lastIndexOf(".");
   return dot == -1 ? fileName : fileName.substring(0, dot);
@@ -179,6 +179,9 @@ String oneofEnumClassName(
       avoidInitialUnderscore(descriptorName), usedNames, defaultSuffixes());
 }
 
+String oneofEnumMemberName(String fieldName) => disambiguateName(
+    fieldName, Set<String>.from(_oneofEnumMemberNames), defaultSuffixes());
+
 /// Chooses the name of the Dart class to generate for a proto message or enum.
 ///
 /// For a nested message or enum, [parent] should be provided
@@ -194,7 +197,7 @@ String messageOrEnumClassName(String descriptorName, Set<String> usedNames,
 
 /// Returns the set of names reserved by the ProtobufEnum class and its
 /// generated subclasses.
-Set<String> get reservedEnumNames => new Set<String>()
+Set<String> get reservedEnumNames => Set<String>()
   ..addAll(ProtobufEnum_reservedNames)
   ..addAll(_protobufEnumNames);
 
@@ -219,7 +222,10 @@ Iterable<String> enumSuffixes() sync* {
 MemberNames messageMemberNames(DescriptorProto descriptor,
     String parentClassName, Set<String> usedTopLevelNames,
     {Iterable<String> reserved = const []}) {
-  var sorted = new List<FieldDescriptorProto>.from(descriptor.field)
+  var fieldList = List<FieldDescriptorProto>.from(descriptor.field);
+  var sourcePositions =
+      fieldList.asMap().map((index, field) => MapEntry(field.name, index));
+  var sorted = fieldList
     ..sort((FieldDescriptorProto a, FieldDescriptorProto b) {
       if (a.number < b.number) return -1;
       if (a.number > b.number) return 1;
@@ -233,7 +239,7 @@ MemberNames messageMemberNames(DescriptorProto descriptor,
     indexes[field.name] = index;
   }
 
-  var existingNames = new Set<String>()
+  var existingNames = Set<String>()
     ..addAll(reservedMemberNames)
     ..addAll(reserved);
 
@@ -256,8 +262,8 @@ MemberNames messageMemberNames(DescriptorProto descriptor,
   // Explicitly setting a name that's already taken is a build error.
   for (var field in sorted) {
     if (_nameOption(field).isNotEmpty) {
-      takeFieldNames(_memberNamesFromOption(
-          descriptor, field, indexes[field.name], existingNames));
+      takeFieldNames(_memberNamesFromOption(descriptor, field,
+          indexes[field.name], sourcePositions[field.name], existingNames));
     }
   }
 
@@ -266,7 +272,9 @@ MemberNames messageMemberNames(DescriptorProto descriptor,
   for (var field in sorted) {
     if (_nameOption(field).isEmpty) {
       var index = indexes[field.name];
-      takeFieldNames(_unusedMemberNames(field, index, existingNames));
+      var sourcePosition = sourcePositions[field.name];
+      takeFieldNames(
+          _unusedMemberNames(field, index, sourcePosition, existingNames));
     }
   }
 
@@ -314,30 +322,34 @@ MemberNames messageMemberNames(DescriptorProto descriptor,
 ///
 /// If the explicitly-set Dart name is already taken, throw an exception.
 /// (Fails the build.)
-FieldNames _memberNamesFromOption(DescriptorProto message,
-    FieldDescriptorProto field, int index, Set<String> existingNames) {
+FieldNames _memberNamesFromOption(
+    DescriptorProto message,
+    FieldDescriptorProto field,
+    int index,
+    int sourcePosition,
+    Set<String> existingNames) {
   // TODO(skybrian): provide more context in errors (filename).
   var where = "${message.name}.${field.name}";
 
   void checkAvailable(String name) {
     if (existingNames.contains(name)) {
-      throw new DartNameOptionException(
+      throw DartNameOptionException(
           "$where: dart_name option is invalid: '$name' is already used");
     }
   }
 
   var name = _nameOption(field);
   if (name.isEmpty) {
-    throw new ArgumentError("field doesn't have dart_name option");
+    throw ArgumentError("field doesn't have dart_name option");
   }
   if (!_isDartFieldName(name)) {
-    throw new DartNameOptionException("$where: dart_name option is invalid: "
+    throw DartNameOptionException("$where: dart_name option is invalid: "
         "'$name' is not a valid Dart field name");
   }
   checkAvailable(name);
 
   if (_isRepeated(field)) {
-    return new FieldNames(field, index, name);
+    return FieldNames(field, index, sourcePosition, name);
   }
 
   String hasMethod = "has${_capitalize(name)}";
@@ -346,7 +358,7 @@ FieldNames _memberNamesFromOption(DescriptorProto message,
   String clearMethod = "clear${_capitalize(name)}";
   checkAvailable(clearMethod);
 
-  return new FieldNames(field, index, name,
+  return FieldNames(field, index, sourcePosition, name,
       hasMethodName: hasMethod, clearMethodName: clearMethod);
 }
 
@@ -358,12 +370,13 @@ Iterable<String> _memberNamesSuffix(int number) sync* {
   }
 }
 
-FieldNames _unusedMemberNames(
-    FieldDescriptorProto field, int index, Set<String> existingNames) {
+FieldNames _unusedMemberNames(FieldDescriptorProto field, int index,
+    int sourcePosition, Set<String> existingNames) {
   if (_isRepeated(field)) {
-    return new FieldNames(
+    return FieldNames(
         field,
         index,
+        sourcePosition,
         disambiguateName(_defaultFieldName(_fieldMethodSuffix(field)),
             existingNames, _memberNamesSuffix(field.number)));
   }
@@ -379,7 +392,7 @@ FieldNames _unusedMemberNames(
   String name = disambiguateName(_fieldMethodSuffix(field), existingNames,
       _memberNamesSuffix(field.number),
       generateVariants: generateNameVariants);
-  return new FieldNames(field, index, _defaultFieldName(name),
+  return FieldNames(field, index, sourcePosition, _defaultFieldName(name),
       hasMethodName: _defaultHasMethodName(name),
       clearMethodName: _defaultClearMethodName(name));
 }
@@ -431,7 +444,7 @@ String _nameOption(FieldDescriptorProto field) =>
 
 bool _isDartFieldName(name) => name.startsWith(_dartFieldNameExpr);
 
-final _dartFieldNameExpr = new RegExp(r'^[a-z]\w+$');
+final _dartFieldNameExpr = RegExp(r'^[a-z]\w+$');
 
 /// Names that would collide with capitalized core Dart names as top-level
 /// identifiers.
@@ -453,8 +466,9 @@ final List<String> forbiddenExtensionNames = <String>[]
 
 // List of Dart language reserved words in names which cannot be used in a
 // subclass of GeneratedMessage.
-const List<String> _dartReservedWords = const [
+const List<String> _dartReservedWords = [
   'assert',
+  'bool',
   'break',
   'case',
   'catch',
@@ -463,6 +477,7 @@ const List<String> _dartReservedWords = const [
   'continue',
   'default',
   'do',
+  'double',
   'else',
   'enum',
   'extends',
@@ -472,6 +487,7 @@ const List<String> _dartReservedWords = const [
   'for',
   'if',
   'in',
+  'int',
   'is',
   'new',
   'null',
@@ -493,12 +509,11 @@ const List<String> _dartReservedWords = const [
 //
 // This is in addition to GeneratedMessage_reservedNames, which are names from
 // the base GeneratedMessage class determined by reflection.
-const _generatedMessageNames = const <String>[
+const _generatedMessageNames = <String>[
   'create',
   'createRepeated',
   'getDefault',
   'List',
-  checkItem,
   'notSet'
 ];
 
@@ -506,9 +521,11 @@ const _generatedMessageNames = const <String>[
 //
 // This is in addition to ProtobufEnum_reservedNames, which are names from the
 // base ProtobufEnum class determined by reflection.
-const _protobufEnumNames = const <String>[
+const _protobufEnumNames = <String>[
   'List',
   'valueOf',
   'values',
-  checkItem
 ];
+
+// List of names used in Dart enums, which can't be used as enum member names.
+const _oneofEnumMemberNames = <String>['default', 'index', 'values'];

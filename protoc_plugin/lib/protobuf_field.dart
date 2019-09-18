@@ -6,13 +6,13 @@ part of protoc;
 
 class ProtobufField {
   static final RegExp HEX_LITERAL_REGEX =
-      new RegExp(r'^0x[0-9a-f]+$', multiLine: false, caseSensitive: false);
-  static final RegExp INTEGER_LITERAL_REGEX = new RegExp(r'^[+-]?[0-9]+$');
-  static final RegExp DECIMAL_LITERAL_REGEX_A = new RegExp(
+      RegExp(r'^0x[0-9a-f]+$', multiLine: false, caseSensitive: false);
+  static final RegExp INTEGER_LITERAL_REGEX = RegExp(r'^[+-]?[0-9]+$');
+  static final RegExp DECIMAL_LITERAL_REGEX_A = RegExp(
       r'^[+-]?([0-9]*)\.[0-9]+(e[+-]?[0-9]+)?$',
       multiLine: false,
       caseSensitive: false);
-  static final RegExp DECIMAL_LITERAL_REGEX_B = new RegExp(
+  static final RegExp DECIMAL_LITERAL_REGEX_B = RegExp(
       r'^[+-]?[0-9]+e[+-]?[0-9]+$',
       multiLine: false,
       caseSensitive: false);
@@ -38,12 +38,23 @@ class ProtobufField {
       : this.descriptor = descriptor,
         this.memberNames = dartNames,
         fullName = '${parent.fullName}.${descriptor.name}',
-        baseType = new BaseType(descriptor, ctx);
+        baseType = BaseType(descriptor, ctx);
 
   /// The index of this field in MessageGenerator.fieldList.
   ///
   /// `null` for an extension.
   int get index => memberNames?.index;
+
+  String get quotedProtoName =>
+      (_unCamelCase(descriptor.jsonName) == descriptor.name)
+          ? null
+          : "'${descriptor.name}'";
+
+  /// The position of this field as it appeared in the original DescriptorProto.
+  int get sourcePosition => memberNames.sourcePosition;
+
+  /// True if the field is to be encoded with [deprecated = true] encoding.
+  bool get isDeprecated => descriptor.options?.deprecated;
 
   bool get isRequired =>
       descriptor.label == FieldDescriptorProto_Label.LABEL_REQUIRED;
@@ -72,7 +83,8 @@ class ProtobufField {
   /// True if this field uses the Int64 from the fixnum package.
   bool get needsFixnumImport => baseType.unprefixed == "Int64";
 
-  /// True if this field is a map field definition: `map<key_type, value_type> map_field = N`.
+  /// True if this field is a map field definition:
+  /// `map<key_type, value_type> map_field = N`.
   bool get isMapField {
     if (!isRepeated || !baseType.isMessage) return false;
     MessageGenerator generator = baseType.generator;
@@ -88,7 +100,7 @@ class ProtobufField {
       MessageGenerator d = baseType.generator;
       String keyType = d._fieldList[0].baseType.getDartType(fileGen);
       String valueType = d._fieldList[1].baseType.getDartType(fileGen);
-      return 'Map<$keyType, $valueType>';
+      return '$_coreImportPrefix.Map<$keyType, $valueType>';
     }
     if (isRepeated) return baseType.getRepeatedDartType(fileGen);
     return baseType.getDartType(fileGen);
@@ -112,13 +124,40 @@ class ProtobufField {
         baseType.typeConstantSuffix;
   }
 
+  static String _formatArguments(
+      List<String> positionals, Map<String, String> named) {
+    final args = positionals.toList();
+    while (args.last == null) {
+      args.removeLast();
+    }
+    for (int i = 0; i < args.length; i++) {
+      if (args[i] == null) {
+        args[i] = 'null';
+      }
+    }
+    named.forEach((key, value) {
+      if (value != null) {
+        args.add('$key: $value');
+      }
+    });
+    return '${args.join(', ')}';
+  }
+
   /// Returns Dart code adding this field to a BuilderInfo object.
   /// The call will start with ".." and a method name.
   /// [fileGen] represents the .proto file where the code will be evaluated.
-  String generateBuilderInfoCall(
-      FileGenerator fileGen, String dartFieldName, String package) {
-    String quotedName = "'$dartFieldName'";
+  String generateBuilderInfoCall(FileGenerator fileGen, String package) {
+    assert(descriptor.hasJsonName());
+    String quotedName = "'${descriptor.jsonName}'";
+
     String type = baseType.getDartType(fileGen);
+
+    String invocation;
+
+    List<String> args = <String>[];
+    Map<String, String> named = {'protoName': quotedProtoName};
+    args.add('$number');
+    args.add(quotedName);
 
     if (isMapField) {
       MessageGenerator generator = baseType.generator;
@@ -126,76 +165,94 @@ class ProtobufField {
       ProtobufField value = generator._fieldList[1];
       String keyType = key.baseType.getDartType(fileGen);
       String valueType = value.baseType.getDartType(fileGen);
-      String keyTypeConstant = key.typeConstant;
-      String valTypeConstant = value.typeConstant;
-      String valueCreator = (value.baseType.isMessage || value.baseType.isGroup)
-          ? '$valueType.create'
-          : 'null';
-      String valueOf = value.baseType.isEnum ? '$valueType.valueOf' : 'null';
-      String enumValues = value.baseType.isEnum ? '$valueType.values' : 'null';
-      String mapEntryClassName = "'${generator.messageName}'";
-      String packageClause = package == ''
-          ? ''
-          : ", const $_protobufImportPrefix.PackageName(\'$package\')";
 
-      return '..m<$keyType, $valueType>($number, $quotedName, $mapEntryClassName,'
-          '$keyTypeConstant, $valTypeConstant, $valueCreator, $valueOf, $enumValues $packageClause)';
-    }
+      invocation = 'm<$keyType, $valueType>';
 
-    if (isRepeated) {
-      if (baseType.isMessage || baseType.isGroup) {
-        return '..pp<$type>($number, $quotedName, $typeConstant,'
-            ' $type.$checkItem, $type.create)';
+      named['entryClassName'] = "'${generator.messageName}'";
+      named['keyFieldType'] = key.typeConstant;
+      named['valueFieldType'] = value.typeConstant;
+      if (value.baseType.isMessage || value.baseType.isGroup) {
+        named['valueCreator'] = '$valueType.create';
       }
-      if (baseType.isEnum) {
-        return '..pp<$type>($number, $quotedName, $typeConstant,'
-            ' $type.$checkItem, null, $type.valueOf, $type.values)';
+      if (value.baseType.isEnum) {
+        named['valueOf'] = '$valueType.valueOf';
+        named['enumValues'] = '$valueType.values';
       }
+      if (package != '') {
+        named['packageName'] =
+            'const $_protobufImportPrefix.PackageName(\'$package\')';
+      }
+    } else if (isRepeated) {
       if (typeConstant == '$_protobufImportPrefix.PbFieldType.PS') {
-        return '..pPS($number, $quotedName)';
+        invocation = 'pPS';
+      } else {
+        args.add(typeConstant);
+        if (baseType.isMessage || baseType.isGroup || baseType.isEnum) {
+          invocation = 'pc<$type>';
+        } else {
+          invocation = 'p<$type>';
+        }
+
+        if (baseType.isMessage || baseType.isGroup) {
+          named['subBuilder'] = '$type.create';
+        } else if (baseType.isEnum) {
+          named['valueOf'] = '$type.valueOf';
+          named['enumValues'] = '$type.values';
+        }
       }
-      return '..p<$type>($number, $quotedName, $typeConstant)';
-    }
+    } else {
+      // Singular field.
+      String makeDefault = generateDefaultFunction(fileGen);
 
-    String makeDefault = generateDefaultFunction(fileGen);
-    if (baseType.isEnum) {
-      String enumParams = '$type.valueOf, $type.values';
-      return '..e<$type>('
-          '$number, $quotedName, $typeConstant, $makeDefault, $enumParams)';
-    }
-
-    String prefix = '..a<$type>($number, $quotedName, $typeConstant';
-    if (makeDefault == null) {
-      switch (type) {
-        case 'String':
-          if (typeConstant == '$_protobufImportPrefix.PbFieldType.OS') {
-            return '..aOS($number, $quotedName)';
-          } else if (typeConstant == '$_protobufImportPrefix.PbFieldType.QS') {
-            return '..aQS($number, $quotedName)';
+      if (baseType.isEnum) {
+        args.add(typeConstant);
+        named['defaultOrMaker'] = makeDefault;
+        named['valueOf'] = '$type.valueOf';
+        named['enumValues'] = '$type.values';
+        invocation = 'e<$type>';
+      } else if (makeDefault == null) {
+        switch (type) {
+          case '$_coreImportPrefix.String':
+            if (typeConstant == '$_protobufImportPrefix.PbFieldType.OS') {
+              invocation = 'aOS';
+            } else if (typeConstant ==
+                '$_protobufImportPrefix.PbFieldType.QS') {
+              invocation = 'aQS';
+            } else {
+              invocation = 'a<$type>';
+              args.add(typeConstant);
+            }
+            break;
+          case '$_coreImportPrefix.bool':
+            if (typeConstant == '$_protobufImportPrefix.PbFieldType.OB') {
+              invocation = 'aOB';
+            } else {
+              invocation = 'a<$type>';
+              args.add(typeConstant);
+            }
+            break;
+          default:
+            invocation = 'a<$type>';
+            args.add(typeConstant);
+            break;
+        }
+      } else {
+        if (makeDefault == 'Int64.ZERO' &&
+            type == 'Int64' &&
+            typeConstant == '$_protobufImportPrefix.PbFieldType.O6') {
+          invocation = 'aInt64';
+        } else {
+          invocation = 'a<$type>';
+          named['defaultOrMaker'] = makeDefault;
+          args.add(typeConstant);
+          if (baseType.isMessage || baseType.isGroup) {
+            named['subBuilder'] = '$type.create';
           }
-          break;
-        case 'bool':
-          if (typeConstant == '$_protobufImportPrefix.PbFieldType.OB') {
-            return '..aOB($number, $quotedName)';
-          }
-          break;
-        default:
-          break;
+        }
       }
-      return prefix + ')';
     }
-
-    if (makeDefault == 'Int64.ZERO' &&
-        type == 'Int64' &&
-        typeConstant == '$_protobufImportPrefix.PbFieldType.O6') {
-      return '..aInt64($number, $quotedName)';
-    }
-
-    if (baseType.isMessage || baseType.isGroup) {
-      return prefix + ', $makeDefault, $type.create)';
-    }
-
-    return prefix + ', $makeDefault)';
+    assert(invocation != null);
+    return '..$invocation(${_formatArguments(args, named)})';
   }
 
   /// Returns a Dart expression that evaluates to this field's default value.
@@ -225,12 +282,7 @@ class ProtobufField {
   /// [fileGen] represents the .proto file where the expression will be
   /// evaluated.
   String generateDefaultFunction(FileGenerator fileGen) {
-    if (isRepeated) {
-      return '() => new $_protobufImportPrefix.PbList()';
-    }
-    bool sameProtoFile =
-        fileGen.protoFileUri == baseType.generator?.fileGen?.protoFileUri;
-
+    assert(!isRepeated);
     switch (descriptor.type) {
       case FieldDescriptorProto_Type.TYPE_BOOL:
         return _getDefaultAsBoolExpr(null);
@@ -242,11 +294,11 @@ class ProtobufField {
             '0' == descriptor.defaultValue) {
           return null;
         } else if (descriptor.defaultValue == 'inf') {
-          return 'double.infinity';
+          return '$_coreImportPrefix.double.infinity';
         } else if (descriptor.defaultValue == '-inf') {
-          return 'double.negativeInfinity';
+          return '$_coreImportPrefix.double.negativeInfinity';
         } else if (descriptor.defaultValue == 'nan') {
-          return 'double.nan';
+          return '$_coreImportPrefix.double.nan';
         } else if (HEX_LITERAL_REGEX.hasMatch(descriptor.defaultValue)) {
           return '(${descriptor.defaultValue}).toDouble()';
         } else if (INTEGER_LITERAL_REGEX.hasMatch(descriptor.defaultValue)) {
@@ -280,13 +332,12 @@ class ProtobufField {
         String byteList = descriptor.defaultValue.codeUnits
             .map((b) => '0x${b.toRadixString(16)}')
             .join(',');
-        return '() => <int>[$byteList]';
+        return '() => <$_coreImportPrefix.int>[$byteList]';
       case FieldDescriptorProto_Type.TYPE_GROUP:
       case FieldDescriptorProto_Type.TYPE_MESSAGE:
-        if (sameProtoFile) return '${baseType.unprefixed}.getDefault';
-        return "${baseType.prefixed}.getDefault";
+        return '${baseType.getDartType(fileGen)}.getDefault';
       case FieldDescriptorProto_Type.TYPE_ENUM:
-        var className = sameProtoFile ? baseType.unprefixed : baseType.prefixed;
+        var className = baseType.getDartType(fileGen);
         EnumGenerator gen = baseType.generator;
         if (descriptor.hasDefaultValue() &&
             descriptor.defaultValue.isNotEmpty) {
@@ -333,4 +384,11 @@ class ProtobufField {
   _typeNotImplemented(String methodName) => "dart-protoc-plugin:"
       " $methodName not implemented for type (${descriptor.type})"
       " found in field $fullName";
+
+  static final RegExp _upperCase = RegExp('[A-Z]');
+
+  static String _unCamelCase(String name) {
+    return name.replaceAllMapped(
+        _upperCase, (match) => '_${match.group(0).toLowerCase()}');
+  }
 }

@@ -13,6 +13,14 @@ abstract class ProtobufContainer {
   String get classname;
   String get fullName;
 
+  /// The field path contains the field IDs and indices (for repeated fields)
+  /// that lead to the proto memeber corresponding to a piece of generated code.
+  /// Repeated fields in the descriptor are further identified by the index of
+  /// the message in question.
+  /// For more information see
+  /// https://github.com/protocolbuffers/protobuf/blob/master/src/google/protobuf/descriptor.proto#L728
+  List<int> get fieldPath;
+
   /// The fully qualified name with a leading '.'.
   ///
   /// This exists because names from protoc come like this.
@@ -52,19 +60,19 @@ class CodeGenerator extends ProtobufContainer {
       {Map<String, SingleOptionParser> optionParsers,
       OutputConfiguration config}) {
     if (config == null) {
-      config = new DefaultOutputConfiguration();
+      config = DefaultOutputConfiguration();
     }
 
-    var extensions = new ExtensionRegistry();
+    var extensions = ExtensionRegistry();
     Dart_options.registerAllExtensions(extensions);
 
     _streamIn
-        .fold(new BytesBuilder(),
-            (BytesBuilder builder, data) => builder..add(data))
+        .fold(
+            BytesBuilder(), (BytesBuilder builder, data) => builder..add(data))
         .then((builder) => builder.takeBytes())
         .then((List<int> bytes) {
-      var request = new CodeGeneratorRequest.fromBuffer(bytes, extensions);
-      var response = new CodeGeneratorResponse();
+      var request = CodeGeneratorRequest.fromBuffer(bytes, extensions);
+      var response = CodeGeneratorResponse();
 
       // Parse the options in the request. Return the errors is any.
       var options = parseGenerationOptions(request, response, optionParsers);
@@ -77,7 +85,7 @@ class CodeGenerator extends ProtobufContainer {
       // (We may import it even if we don't generate the .pb.dart file.)
       List<FileGenerator> generators = <FileGenerator>[];
       for (FileDescriptorProto file in request.protoFile) {
-        generators.add(new FileGenerator(file, options));
+        generators.add(FileGenerator(file, options));
       }
 
       // Collect field types and importable files.
@@ -98,4 +106,5 @@ class CodeGenerator extends ProtobufContainer {
   String get classname => null;
   String get fullName => '';
   get fileGen => null;
+  List<int> get fieldPath => [];
 }
