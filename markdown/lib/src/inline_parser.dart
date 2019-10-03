@@ -40,8 +40,10 @@ class InlineParser {
     TextSyntax(r'&[#a-zA-Z0-9]*;'),
     // Encode "&".
     TextSyntax(r'&', sub: '&amp;'),
-    // Encode "<". (Why not encode ">" too? Gruber is toying with us.)
+    // Encode "<".
     TextSyntax(r'<', sub: '&lt;'),
+    // Encode ">".
+    TextSyntax(r'>', sub: '&gt;'),
     // We will add the LinkSyntax once we know about the specific link resolver.
   ]);
 
@@ -101,8 +103,9 @@ class InlineParser {
       // See if any of the current tags on the stack match.  This takes
       // priority over other possible matches.
       if (_stack.reversed
-          .any((state) => state.syntax != null && state.tryMatch(this)))
+          .any((state) => state.syntax != null && state.tryMatch(this))) {
         continue;
+      }
 
       // See if the current text matches any defined markdown syntax.
       if (syntaxes.any((syntax) => syntax.tryMatch(this))) continue;
@@ -206,8 +209,15 @@ class TextSyntax extends InlineSyntax {
       : substitute = sub,
         super(pattern);
 
+  /// Adds a [Text] node to [parser] and returns `true` if there is a
+  /// [substitute], as long as the preceding character (if any) is not a `/`.
+  ///
+  /// Otherwise, the parser is advanced by the length of [match] and `false` is
+  /// returned.
   bool onMatch(InlineParser parser, Match match) {
-    if (substitute == null) {
+    if (substitute == null ||
+        (match.start > 0 &&
+            match.input.substring(match.start - 1, match.start) == '/')) {
       // Just use the original matched text.
       parser.advanceBy(match[0].length);
       return false;
@@ -224,8 +234,20 @@ class EscapeSyntax extends InlineSyntax {
   EscapeSyntax() : super(r'''\\[!"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~]''');
 
   bool onMatch(InlineParser parser, Match match) {
-    // Insert the substitution.
-    parser.addNode(Text(match[0][1]));
+    final char = match[0].codeUnitAt(1);
+    // Insert the substitution. Why these three charactes are replaced with
+    // their equivalent HTML entity referenced appears to be missing from the
+    // CommonMark spec, but is very present in all of the examples.
+    // https://talk.commonmark.org/t/entity-ification-of-quotes-and-brackets-missing-from-spec/3207
+    if (char == $double_quote) {
+      parser.addNode(Text('&quot;'));
+    } else if (char == $lt) {
+      parser.addNode(Text('&lt;'));
+    } else if (char == $gt) {
+      parser.addNode(Text('&gt;'));
+    } else {
+      parser.addNode(Text(match[0][1]));
+    }
     return true;
   }
 }
@@ -635,9 +657,9 @@ class LinkSyntax extends TagSyntax {
       parser.advanceBy(1);
       var leftParenIndex = parser.pos;
       var inlineLink = _parseInlineLink(parser);
-      if (inlineLink != null)
+      if (inlineLink != null) {
         return _tryAddInlineLink(parser, state, inlineLink);
-
+      }
       // Reset the parser position.
       parser.pos = leftParenIndex;
 
@@ -1068,7 +1090,7 @@ class CodeSyntax extends InlineSyntax {
   }
 
   bool onMatch(InlineParser parser, Match match) {
-    var code = match[2].trim();
+    var code = match[2].trim().replaceAll('\n', ' ');
     if (parser.document.encodeHtml) code = escapeHtml(code);
     parser.addNode(Element.text('code', code));
 

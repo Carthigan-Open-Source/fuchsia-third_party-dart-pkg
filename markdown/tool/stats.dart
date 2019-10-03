@@ -5,9 +5,13 @@ import 'dart:io';
 
 import 'package:args/args.dart';
 import 'package:collection/collection.dart';
+import 'package:expected_output/expected_output.dart';
 import 'package:path/path.dart' as p;
 
 import 'stats_lib.dart';
+
+final _configs =
+    List<Config>.unmodifiable([Config.commonMarkConfig, Config.gfmConfig]);
 
 Future main(List<String> args) async {
   final parser = ArgParser()
@@ -27,9 +31,7 @@ Future main(List<String> args) async {
         defaultsTo: false,
         help: 'Print details for "loose" matches.',
         negatable: false)
-    ..addOption('flavor',
-        allowed: [Config.commonMarkConfig.prefix, Config.gfmConfig.prefix],
-        defaultsTo: Config.commonMarkConfig.prefix)
+    ..addOption('flavor', allowed: _configs.map((c) => c.prefix))
     ..addFlag('help', defaultsTo: false, negatable: false);
 
   ArgResults options;
@@ -61,37 +63,83 @@ Future main(List<String> args) async {
     return;
   }
 
-  final testPrefix = options['flavor'] as String;
-
-  Config config;
-  switch (testPrefix) {
-    case 'gfm':
-      config = Config.gfmConfig;
-      break;
-    case 'common_mark':
-      config = Config.commonMarkConfig;
-      break;
-    default:
-      throw ArgumentError('Does not support `$testPrefix`.');
+  var testPrefix = options['flavor'] as String;
+  if (!updateFiles) {
+    testPrefix = _configs.first.prefix;
   }
+
+  final testPrefixes =
+      testPrefix == null ? _configs.map((c) => c.prefix) : <String>[testPrefix];
+
+  for (var testPrefix in testPrefixes) {
+    await _processConfig(testPrefix, raw, updateFiles, verbose,
+        specifiedSection, verboseLooseMatch);
+  }
+}
+
+final _sectionNameReplace = RegExp('[ \\)\\(]+');
+
+String _unitOutput(Iterable<DataCase> cases) => cases.map((dataCase) => '''
+>>> ${dataCase.front_matter}
+${dataCase.input}<<<
+${dataCase.expectedOutput}''').join();
+
+/// Set this to `true` and rerun `--update-files` to ease finding easy strict
+/// fixes.
+const _improveStrict = false;
+
+Future<void> _processConfig(
+  String testPrefix,
+  bool raw,
+  bool updateFiles,
+  bool verbose,
+  String specifiedSection,
+  bool verboseLooseMatch,
+) async {
+  final config = _configs.singleWhere((c) => c.prefix == testPrefix);
 
   var sections = loadCommonMarkSections(testPrefix);
 
   var scores = SplayTreeMap<String, SplayTreeMap<int, CompareLevel>>(
       compareAsciiLowerCaseNatural);
 
-  sections.forEach((section, examples) {
-    if (specifiedSection != null && section != specifiedSection) {
-      return;
+  for (var entry in sections.entries) {
+    if (specifiedSection != null && entry.key != specifiedSection) {
+      continue;
     }
-    for (var e in examples) {
-      var nestedMap =
-          scores.putIfAbsent(section, () => SplayTreeMap<int, CompareLevel>());
 
-      nestedMap[e.example] = compareResult(config, e,
+    final units = <DataCase>[];
+
+    for (var e in entry.value) {
+      final result = compareResult(config, e,
           verboseFail: verbose, verboseLooseMatch: verboseLooseMatch);
+
+      units.add(DataCase(
+        front_matter: result.testCase.toString(),
+        input: result.testCase.markdown,
+        expectedOutput:
+            (_improveStrict && result.compareLevel == CompareLevel.loose)
+                ? result.testCase.html
+                : result.result,
+      ));
+
+      var nestedMap = scores.putIfAbsent(
+          entry.key, () => SplayTreeMap<int, CompareLevel>());
+      nestedMap[e.example] = result.compareLevel;
     }
-  });
+
+    if (updateFiles && units.isNotEmpty) {
+      var fileName =
+          entry.key.toLowerCase().replaceAll(_sectionNameReplace, '_');
+      while (fileName.endsWith('_')) {
+        fileName = fileName.substring(0, fileName.length - 1);
+      }
+      fileName = '$fileName.unit';
+      File(p.join('test', testPrefix, fileName))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(_unitOutput(units));
+    }
+  }
 
   if (raw || updateFiles) {
     await _printRaw(testPrefix, scores, updateFiles);
@@ -151,13 +199,17 @@ Future _printRaw(String testPrefix, Map scores, bool updateFiles) async {
   await sink.close();
 }
 
+String _pct(int value, int total, String section) =>
+    '${value.toString().padLeft(4)} '
+    'of ${total.toString().padLeft(4)} '
+    '– ${(100 * value / total).toStringAsFixed(1).padLeft(5)}%  $section';
+
 Future _printFriendly(
     String testPrefix,
     SplayTreeMap<String, SplayTreeMap<int, CompareLevel>> scores,
     bool updateFiles) async {
-  const countWidth = 4;
-
   var totalValid = 0;
+  var totalStrict = 0;
   var totalExamples = 0;
 
   IOSink sink;
@@ -182,20 +234,14 @@ Future _printFriendly(
 
     var sectionValidCount = sectionStrictCount + sectionLooseCount;
 
+    totalStrict += sectionStrictCount;
     totalValid += sectionValidCount;
 
-    var pct = (100 * sectionValidCount / total).toStringAsFixed(1).padLeft(5);
-
-    sink.writeln('${sectionValidCount.toString().padLeft(countWidth)} '
-        'of ${total.toString().padLeft(countWidth)} '
-        '– $pct%  $section');
+    sink.writeln(_pct(sectionValidCount, total, section));
   });
 
-  var pct = (100 * totalValid / totalExamples).toStringAsFixed(1).padLeft(5);
-
-  sink.writeln('${totalValid.toString().padLeft(countWidth)} '
-      'of ${totalExamples.toString().padLeft(countWidth)} '
-      '– $pct%  TOTAL');
+  sink.writeln(_pct(totalValid, totalExamples, 'TOTAL'));
+  sink.writeln(_pct(totalStrict, totalValid, 'TOTAL Strict'));
 
   await sink.flush();
   await sink.close();
