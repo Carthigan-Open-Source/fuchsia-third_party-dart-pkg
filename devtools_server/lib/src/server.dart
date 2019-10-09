@@ -9,22 +9,25 @@ import 'dart:isolate';
 
 import 'package:args/args.dart';
 import 'package:browser_launcher/browser_launcher.dart';
+import 'package:http_multi_server/http_multi_server.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf;
-import 'package:shelf_static/shelf_static.dart';
 import 'package:vm_service/utils.dart';
 import 'package:vm_service/vm_service.dart' hide Isolate;
 
+import 'handlers.dart';
+
 const argHelp = 'help';
+const argLaunchBrowser = 'launch-browser';
 const argMachine = 'machine';
 const argPort = 'port';
 const launchDevToolsService = 'launchDevTools';
 
 const errorLaunchingBrowserCode = 500;
 
-final argParser = new ArgParser()
+final argParser = ArgParser()
   ..addFlag(
     argHelp,
     negatable: false,
@@ -43,22 +46,48 @@ final argParser = new ArgParser()
     negatable: false,
     abbr: 'm',
     help: 'Sets output format to JSON for consumption in tools.',
+  )
+  ..addFlag(
+    argLaunchBrowser,
+    negatable: false,
+    abbr: 'b',
+    help: 'Launches DevTools in a browser immediately at start.',
   );
 
-void serveDevToolsWithArgs(List<String> arguments) async {
+/// Wraps [serveDevTools] `arguments` parsed, as from the command line.
+///
+/// For more information on `handler`, see [serveDevTools].
+Future<HttpServer> serveDevToolsWithArgs(List<String> arguments,
+    {shelf.Handler handler}) async {
   final args = argParser.parse(arguments);
 
   final help = args[argHelp];
   final bool machineMode = args[argMachine];
+  final bool launchBrowser = args[argLaunchBrowser];
   final port = args[argPort] != null ? int.tryParse(args[argPort]) ?? 0 : 0;
 
-  serveDevTools(help: help, machineMode: machineMode, port: port);
+  return serveDevTools(
+    help: help,
+    machineMode: machineMode,
+    launchBrowser: launchBrowser,
+    port: port,
+    handler: handler,
+  );
 }
 
-void serveDevTools({
+/// Serves DevTools.
+///
+/// `handler` is the [shelf.Handler] that the server will use for all requests.
+/// If null, [defaultHandler] will be used.
+/// Defaults to null.
+Future<HttpServer> serveDevTools({
   bool help = false,
+  bool enableStdinCommands = true,
   bool machineMode = false,
+  bool launchBrowser = false,
+  String hostname = 'localhost',
   int port = 0,
+  shelf.Handler handler,
 }) async {
   if (help) {
     print('Dart DevTools version ${await _getVersion()}');
@@ -66,90 +95,77 @@ void serveDevTools({
     print('usage: devtools <options>');
     print('');
     print(argParser.usage);
-    return;
+    return null;
+  }
+  if (machineMode) {
+    assert(enableStdinCommands,
+        'machineMode only works with enableStdinCommands.');
   }
 
-  final Uri resourceUri = await Isolate.resolvePackageUri(
-      Uri(scheme: 'package', path: 'devtools/devtools.dart'));
-  final packageDir = path.dirname(path.dirname(resourceUri.toFilePath()));
+  handler ??= await defaultHandler();
 
-  // Default static handler for all non-package requests.
-  final String buildDir = path.join(packageDir, 'build');
-  final buildHandler = createStaticHandler(
-    buildDir,
-    defaultDocument: 'index.html',
-  );
-
-  // The packages folder is renamed in the pub package so this handler serves
-  // out of the `pack` folder.
-  final String packagesDir = path.join(packageDir, 'build', 'pack');
-  final packHandler = createStaticHandler(
-    packagesDir,
-    defaultDocument: 'index.html',
-  );
-
-  // Make a handler that delegates to the correct handler based on path.
-  final handler = (shelf.Request request) {
-    return request.url.path.startsWith('packages/')
-        // request.change here will strip the `packages` prefix from the path
-        // so it's relative to packHandler's root.
-        ? packHandler(request.change(path: 'packages'))
-        : buildHandler(request);
-  };
-
-  final server = await shelf.serve(handler, '127.0.0.1', port);
+  final server = await HttpMultiServer.bind(hostname, port);
+  shelf.serveRequests(server, handler);
 
   final devToolsUrl = 'http://${server.address.host}:${server.port}';
 
-  printOutput(
-    'Serving DevTools at $devToolsUrl',
-    {
-      'event': 'server.started',
-      // TODO(dantup): Remove this `method` field when we're sure VS Code users
-      // are all on a newer version that uses `event`. We incorrectly used
-      // `method` for the original releases.
-      'method': 'server.started',
-      'params': {'host': server.address.host, 'port': server.port, 'pid': pid}
-    },
-    machineMode: machineMode,
-  );
+  if (launchBrowser) {
+    await Chrome.start([devToolsUrl.toString()]);
+  }
 
-  final Stream<Map<String, dynamic>> _stdinCommandStream = stdin
-      .transform<String>(utf8.decoder)
-      .transform<String>(const LineSplitter())
-      .where((String line) => line.startsWith('{') && line.endsWith('}'))
-      .map<Map<String, dynamic>>((String line) {
-    return json.decode(line) as Map<String, dynamic>;
-  });
+  if (enableStdinCommands) {
+    printOutput(
+      'Serving DevTools at $devToolsUrl',
+      {
+        'event': 'server.started',
+        // TODO(dantup): Remove this `method` field when we're sure VS Code users
+        // are all on a newer version that uses `event`. We incorrectly used
+        // `method` for the original releases.
+        'method': 'server.started',
+        'params': {'host': server.address.host, 'port': server.port, 'pid': pid}
+      },
+      machineMode: machineMode,
+    );
 
-  // Example input:
-  // {
-  //   "id":0,
-  //   "method":"vm.register",
-  //   "params":{
-  //     "uri":"<vm-service-uri-here>",
-  //   }
-  // }
-  _stdinCommandStream.listen((Map<String, dynamic> json) async {
-    // ID can be String, int or null
-    final dynamic id = json['id'];
-    final Map<String, dynamic> params = json['params'];
+    final Stream<Map<String, dynamic>> _stdinCommandStream = stdin
+        .transform<String>(utf8.decoder)
+        .transform<String>(const LineSplitter())
+        .where((String line) => line.startsWith('{') && line.endsWith('}'))
+        .map<Map<String, dynamic>>((String line) {
+      return json.decode(line) as Map<String, dynamic>;
+    });
 
-    switch (json['method']) {
-      case 'vm.register':
-        await _handleVmRegister(id, params, machineMode, devToolsUrl);
-        break;
-      default:
-        printOutput(
-          'Unknown method ${json['method']}',
-          {
-            'id': id,
-            'error': 'Unknown method ${json['method']}',
-          },
-          machineMode: machineMode,
-        );
-    }
-  });
+    // Example input:
+    // {
+    //   "id":0,
+    //   "method":"vm.register",
+    //   "params":{
+    //     "uri":"<vm-service-uri-here>",
+    //   }
+    // }
+    _stdinCommandStream.listen((Map<String, dynamic> json) async {
+      // ID can be String, int or null
+      final dynamic id = json['id'];
+      final Map<String, dynamic> params = json['params'];
+
+      switch (json['method']) {
+        case 'vm.register':
+          await _handleVmRegister(id, params, machineMode, devToolsUrl);
+          break;
+        default:
+          printOutput(
+            'Unknown method ${json['method']}',
+            {
+              'id': id,
+              'error': 'Unknown method ${json['method']}',
+            },
+            machineMode: machineMode,
+          );
+      }
+    });
+  }
+
+  return server;
 }
 
 Future<void> _handleVmRegister(dynamic id, Map<String, dynamic> params,
@@ -294,7 +310,7 @@ bool isVersionLessThan(
       (version.major == major && version.minor < minor);
 }
 
-final bool _isChromeOS = new File('/dev/.cros_milestone').existsSync();
+final bool _isChromeOS = File('/dev/.cros_milestone').existsSync();
 
 bool _isAccessibleToChromeOSNativeBrowser(Uri uri) {
   const tunneledPorts = {8000, 8008, 8080, 8085, 8888, 9005, 3000, 4200, 5000};

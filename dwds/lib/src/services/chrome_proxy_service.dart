@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dwds/src/debugging/instance.dart';
 import 'package:pub_semver/pub_semver.dart' as semver;
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
@@ -109,12 +110,11 @@ class ChromeProxyService implements VmServiceInterface {
           'Cannot create multiple isolates for the same app');
     }
 
+    var instanceHelper =
+        InstanceHelper(_debugger, remoteDebugger, appInspectorProvider);
+
     _inspector = await AppInspector.initialize(
-      remoteDebugger,
-      _assetHandler,
-      _debugger,
-      uri,
-    );
+        remoteDebugger, _assetHandler, _debugger, uri, instanceHelper);
 
     var isolateRef = _inspector.isolateRef;
     var timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -126,12 +126,16 @@ class ChromeProxyService implements VmServiceInterface {
 
     _streamNotify(
         'Isolate',
-        Event(kind: EventKind.kIsolateStart, timestamp: timestamp)
-          ..isolate = isolateRef);
+        Event(
+            kind: EventKind.kIsolateStart,
+            timestamp: timestamp,
+            isolate: isolateRef));
     _streamNotify(
         'Isolate',
-        Event(kind: EventKind.kIsolateRunnable, timestamp: timestamp)
-          ..isolate = isolateRef);
+        Event(
+            kind: EventKind.kIsolateRunnable,
+            timestamp: timestamp,
+            isolate: isolateRef));
 
     // TODO: We shouldn't need to fire these events since they exist on the
     // isolate, but devtools doesn't recognize extensions after a page refresh
@@ -139,9 +143,11 @@ class ChromeProxyService implements VmServiceInterface {
     for (var extensionRpc in _inspector.isolate.extensionRPCs) {
       _streamNotify(
           'Isolate',
-          Event(kind: EventKind.kServiceExtensionAdded, timestamp: timestamp)
-            ..extensionRPC = extensionRpc
-            ..isolate = isolateRef);
+          Event(
+              kind: EventKind.kServiceExtensionAdded,
+              timestamp: timestamp,
+              isolate: isolateRef)
+            ..extensionRPC = extensionRpc);
     }
   }
 
@@ -155,8 +161,8 @@ class ChromeProxyService implements VmServiceInterface {
         'Isolate',
         Event(
             kind: EventKind.kIsolateExit,
-            timestamp: DateTime.now().millisecondsSinceEpoch)
-          ..isolate = _inspector.isolateRef);
+            timestamp: DateTime.now().millisecondsSinceEpoch,
+            isolate: _inspector.isolateRef));
     _vm.isolates.removeWhere((ref) => ref.id == isolate.id);
     _inspector = null;
     _consoleSubscription.cancel();
@@ -313,8 +319,19 @@ $loadModule("dart_sdk").developer.invokeExtension(
   @override
   Future invoke(
       String isolateId, String targetId, String selector, List argumentIds,
-      {bool disableBreakpoints}) {
-    throw UnimplementedError();
+      {bool disableBreakpoints}) async {
+    if (disableBreakpoints != null) {
+      throw UnimplementedError(
+          'The "disableBreakpoints" parameter to "invoke" is not supported');
+    }
+    var remote =
+        await _inspector?.invoke(isolateId, targetId, selector, argumentIds);
+    var result = _inspector?.instanceHelper?.instanceRefFor(remote);
+    if (result == null) {
+      throw ChromeDebugException(
+          {'text': 'null result from invoke of $selector'});
+    }
+    return result;
   }
 
   @override
@@ -404,7 +421,9 @@ $loadModule("dart_sdk").developer.invokeExtension(
         'VM',
         Event(
             kind: EventKind.kVMUpdate,
-            timestamp: DateTime.now().millisecondsSinceEpoch)
+            timestamp: DateTime.now().millisecondsSinceEpoch,
+            // We are not guaranteed to have an isolate at this point an time.
+            isolate: null)
           ..vm = toVMRef(_vm));
     return Success();
   }
@@ -423,6 +442,17 @@ $loadModule("dart_sdk").developer.invokeExtension(
   Future<Success> streamListen(String streamId) async {
     onEvent(streamId);
     return Success();
+  }
+
+  @override
+  Future<Success> clearCpuSamples(String isolateId) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<CpuSamples> getCpuSamples(
+      String isolateId, int timeOriginMicros, int timeExtentMicros) {
+    throw UnimplementedError();
   }
 
   /// Resumes the [Isolate] from start.
@@ -453,8 +483,8 @@ $loadModule("dart_sdk").developer.invokeExtension(
         var value = '${item["value"]}\n';
         controller.add(Event(
             kind: EventKind.kWriteEvent,
-            timestamp: DateTime.now().millisecondsSinceEpoch)
-          ..isolate = _inspector.isolateRef
+            timestamp: DateTime.now().millisecondsSinceEpoch,
+            isolate: _inspector.isolateRef)
           ..bytes = base64.encode(utf8.encode(value))
           ..timestamp = e.timestamp.toInt());
       });
@@ -464,10 +494,10 @@ $loadModule("dart_sdk").developer.invokeExtension(
           if (isolate == null) return;
           controller.add(Event(
               kind: EventKind.kWriteEvent,
-              timestamp: DateTime.now().millisecondsSinceEpoch)
-            ..isolate = _inspector.isolateRef
-            ..bytes = base64
-                .encode(utf8.encode(e.exceptionDetails.exception.description)));
+              timestamp: DateTime.now().millisecondsSinceEpoch,
+              isolate: _inspector.isolateRef)
+            ..bytes = base64.encode(
+                utf8.encode(e.exceptionDetails.exception.description ?? '')));
         });
       }
     });
@@ -490,20 +520,20 @@ $loadModule("dart_sdk").developer.invokeExtension(
               'Isolate',
               Event(
                   kind: EventKind.kServiceExtensionAdded,
-                  timestamp: DateTime.now().millisecondsSinceEpoch)
-                ..extensionRPC = service
-                ..isolate = isolateRef);
+                  timestamp: DateTime.now().millisecondsSinceEpoch,
+                  isolate: isolateRef)
+                ..extensionRPC = service);
           break;
         case 'dart.developer.postEvent':
           _streamNotify(
               'Extension',
               Event(
                   kind: EventKind.kExtension,
-                  timestamp: DateTime.now().millisecondsSinceEpoch)
+                  timestamp: DateTime.now().millisecondsSinceEpoch,
+                  isolate: isolateRef)
                 ..extensionKind = event.args[1].value as String
                 ..extensionData = ExtensionData.parse(
-                    jsonDecode(event.args[2].value as String) as Map)
-                ..isolate = isolateRef);
+                    jsonDecode(event.args[2].value as String) as Map));
           break;
         case 'dart.developer.inspect':
           // All inspected objects should be real objects.
@@ -515,10 +545,10 @@ $loadModule("dart_sdk").developer.invokeExtension(
               'Debug',
               Event(
                   kind: EventKind.kInspect,
-                  timestamp: DateTime.now().millisecondsSinceEpoch)
+                  timestamp: DateTime.now().millisecondsSinceEpoch,
+                  isolate: isolateRef)
                 ..inspectee = inspectee
-                ..timestamp = event.timestamp.toInt()
-                ..isolate = isolateRef);
+                ..timestamp = event.timestamp.toInt());
           break;
         default:
           break;
