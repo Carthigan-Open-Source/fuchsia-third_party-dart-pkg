@@ -1,12 +1,12 @@
 part of lists;
 
-/**
- * Sparse list based on the grouped range lists.
- */
+/// Sparse list based on the grouped range lists.
 // TODO: sublist
 // TODO: toList
 class SparseList<E> extends Object with ListMixin<E> {
   final E defaultValue;
+
+  bool Function(E, E) _equals;
 
   bool _fixedLength = false;
 
@@ -16,7 +16,7 @@ class SparseList<E> extends Object with ListMixin<E> {
 
   int _length;
 
-  SparseList({this.defaultValue, int length}) {
+  SparseList({this.defaultValue, bool equals(E e1, E e2), int length}) {
     if (length == null) {
       length = 0;
     } else {
@@ -28,47 +28,40 @@ class SparseList<E> extends Object with ListMixin<E> {
     }
 
     _length = length;
+    if (equals != null) {
+      _equals = equals;
+    } else {
+      _equals = (E e1, E e2) => e1 == e2;
+    }
   }
 
-  /**
-   * Returns the 'end' value from the last group (if available); otherwise null.
-   */
+  /// Returns the 'end' value from the last group (if available); otherwise null.
   int get end {
     var length = _groups.length;
-    if (_groups.length == 0) {
+    if (_groups.isEmpty) {
       return null;
     }
 
     return _groups[length - 1].end;
   }
 
-  /**
-   * Returns true if the list is frozen; otherwise false.
-   */
+  /// Returns true if the list is frozen; otherwise false.
   bool get frozen {
     return _frozen;
   }
 
-  /**
-   * Returns a read-only list of the groups.
-   */
+  /// Returns the number of groups.
+  int get groupCount => _groups.length;
+
+  /// Returns a read-only list of the groups.
   List<GroupedRangeList<E>> get groups =>
       new UnmodifiableListView<GroupedRangeList<E>>(_groups);
 
-  /**
-   * Returns the number of groups.
-   */
-  int get groupCount => _groups.length;
-
-  /**
-   * Returns the length of list.
-   */
+  /// Returns the length of list.
   int get length => _length;
 
-  /**
-   * Sets the length of list.
-   */
-  void set length(int length) {
+  /// Sets the length of list.
+  set length(int length) {
     if (length == null) {
       throw new ArgumentError("length: $length");
     }
@@ -104,12 +97,10 @@ class SparseList<E> extends Object with ListMixin<E> {
     _length = length;
   }
 
-  /**
-   * Returns the 'start' value from the first group (if available); otherwise
-   * null.
-   */
+  /// Returns the 'start' value from the first group (if available); otherwise
+  /// null.
   int get start {
-    if (_groups.length == 0) {
+    if (_groups.isEmpty) {
       return null;
     }
 
@@ -173,17 +164,15 @@ class SparseList<E> extends Object with ListMixin<E> {
       throw new RangeError(index);
     }
 
-    if (value == defaultValue) {
+    if (_equals(value, defaultValue)) {
       _resetValues(new RangeList(index, index));
     } else {
       setGroup(new GroupedRangeList(index, index, value));
     }
   }
 
-  /**
-   * Sets the values ​​in accordance with the specified [group] and increases
-   * (if required) the length up to (range.end + 1).
-   */
+  /// Sets the values ​​in accordance with the specified [group] and increases
+  /// (if required) the length up to (range.end + 1).
   void addGroup(GroupedRangeList<E> group) {
     if (group == null) {
       throw new ArgumentError("group: $group");
@@ -207,10 +196,13 @@ class SparseList<E> extends Object with ListMixin<E> {
     }
   }
 
-  /**
-   * Returns all groups that intersects with the specified [range] which being
-   * expanded (with default value) or shrunk to specified [range].
-   */
+  /// Makes the list unmodifiable.
+  void freeze() {
+    _frozen = true;
+  }
+
+  /// Returns all groups that intersects with the specified [range] which being
+  /// expanded (with default value) or shrunk to specified [range].
   List<GroupedRangeList<E>> getAlignedGroups(RangeList range) {
     if (range == null) {
       throw new ArgumentError("range: $range");
@@ -243,11 +235,9 @@ class SparseList<E> extends Object with ListMixin<E> {
     return groups;
   }
 
-  /**
-   * Returns all space as groups (including synthetic groups with default
-   * values from not filled space) that intersects with the specified [range]
-   * which being expanded (with default value) or shrunk to specified [range].
-   */
+  /// Returns all space as groups (including synthetic groups with default
+  /// values from not filled space) that intersects with the specified [range]
+  /// which being expanded (with default value) or shrunk to specified [range].
   List<GroupedRangeList<E>> getAllSpace(RangeList range) {
     if (range == null) {
       throw new ArgumentError("range: $range");
@@ -273,9 +263,7 @@ class SparseList<E> extends Object with ListMixin<E> {
     return groups;
   }
 
-  /**
-   * Returns all groups that intersects with the specified [range].
-   */
+  /// Returns all groups that intersects with the specified [range].
   Iterable<GroupedRangeList<E>> getGroups([RangeList range]) {
     if (range == null) {
       return _groups.getRange(0, _groups.length);
@@ -305,24 +293,22 @@ class SparseList<E> extends Object with ListMixin<E> {
     return _groups.getRange(firstIndex, lastIndex + 1);
   }
 
-  /**
-   * Makes the list unmodifiable.
-   */
-  void freeze() {
-    _frozen = true;
-  }
-
-  /**
-   * Returns the indexes of the elements with a value.
-   */
+  /// Returns the indexes of the elements with a value.
   Iterable<int> getIndexes() {
-    return new _SparseListIndexesIterator(this);
+    Iterable<int> generator() sync* {
+      for (var group in groups) {
+        var end = group.end;
+        for (var i = group.start; i <= end; i++) {
+          yield i;
+        }
+      }
+    }
+
+    return generator();
   }
 
-  /**
-   * Removes the values in the specified range and decreases (if possible) the
-   * length down to (range.start).
-   */
+  /// Removes the values in the specified range and decreases (if possible) the
+  /// length down to (range.start).
   void removeValues(RangeList range) {
     if (range == null) {
       throw new ArgumentError("range: $range");
@@ -341,7 +327,7 @@ class SparseList<E> extends Object with ListMixin<E> {
     }
 
     _resetValues(range);
-    if (_groups.length == 0) {
+    if (_groups.isEmpty) {
       if (_length > range.start) {
         _length = range.start;
       }
@@ -355,9 +341,7 @@ class SparseList<E> extends Object with ListMixin<E> {
     }
   }
 
-  /**
-   * Resets the values in the specified [range] to the default values.
-   */
+  /// Resets the values in the specified [range] to the default values.
   void resetValues(RangeList range) {
     if (range == null) {
       throw new ArgumentError("range: $range");
@@ -378,9 +362,7 @@ class SparseList<E> extends Object with ListMixin<E> {
     _resetValues(range);
   }
 
-  /**
-   * Sets the values ​​in accordance with the specified [group].
-   */
+  /// Sets the values ​​in accordance with the specified [group].
   void setGroup(GroupedRangeList<E> group) {
     if (group == null) {
       throw new ArgumentError("group: $group");
@@ -401,10 +383,8 @@ class SparseList<E> extends Object with ListMixin<E> {
     _setGroup(group);
   }
 
-  /**
-   * Sets the length of list equal to the last not empty index + 1; otherwise
-   * sets the length to 0.
-   */
+  /// Sets the length of list equal to the last not empty index + 1; otherwise
+  /// sets the length to 0.
   void trim() {
     if (_fixedLength) {
       throw new StateError("Unable to trim a fixed list.");
@@ -449,57 +429,45 @@ class SparseList<E> extends Object with ListMixin<E> {
   }
 
   void _resetValues(RangeList range) {
-    var rangeEnd = range.end;
     var rangeStart = range.start;
+    var rangeEnd = range.end;
     var length = _groups.length;
     var left = _findNearestIndex(0, length, range.start);
-    var affected = <int>[];
-    var insertAt = -1;
+    var count = 0;
+    var newGroups = <GroupedRangeList<E>>[];
     for (var i = left; i < length; i++) {
       var current = _groups[i];
-      if (range.intersect(current)) {
-        if (range.includes(current)) {
-          affected.add(i);
-        } else {
-          var parts = current.subtract(range);
-          if (parts.length == 2) {
-            _groups.insert(i, parts[0]);
-            _groups[i + 1] = parts[1];
-            return;
-          } else {
-            if (rangeStart <= current.start) {
-              _groups[i] = parts.first;
-              break;
-            } else {
-              _groups[i] = parts.first;
-            }
-          }
-        }
+      var start = current.start;
+      if (start > rangeEnd) {
+        break;
       }
+
+      var intersect = current.intersect(range);
+      if (intersect) {
+        var end = current.end;
+        var key = current.key;
+        if (start < rangeStart) {
+          var newGroup = new GroupedRangeList<E>(start, rangeStart - 1, key);
+          newGroups.add(newGroup);
+        }
+
+        if (end > rangeEnd) {
+          var newGroup = new GroupedRangeList<E>(rangeEnd + 1, end, key);
+          newGroups.add(newGroup);
+        }
+      } else {
+        newGroups.add(current);
+      }
+
+      count++;
     }
 
-    if (affected.length != 0) {
-      var firstIndex = affected.first;
-      var lastIndex = affected.last;
-      var first = _groups[firstIndex];
-      var last = _groups[lastIndex];
-      var start = first.start < rangeStart ? first.start : rangeStart;
-      var end = last.end > rangeEnd ? last.end : rangeEnd;
-      if (firstIndex == lastIndex) {
-        _groups.removeAt(firstIndex);
-      } else {
-        _groups.removeRange(firstIndex, lastIndex + 1);
-      }
-    }
+    _groups.removeRange(left, left + count);
+    _groups.insertAll(left, newGroups);
   }
 
   void _setGroup(GroupedRangeList<E> group) {
     var groupKey = group.key;
-    if (groupKey == defaultValue) {
-      _resetValues(group);
-      return;
-    }
-
     var length = _groups.length;
     if (length == 0) {
       _groups.add(group);
@@ -519,138 +487,56 @@ class SparseList<E> extends Object with ListMixin<E> {
     }
 
     var groupEnd = group.end;
-    var affected = <int>[];
-    var insertAt = -1;
+    var count = 0;
+    var newGroups = <GroupedRangeList<E>>[];
     for (var i = left; i < length; i++) {
       var current = _groups[i];
-      var currentEnd = current.end;
-      var currentKey = current.key;
-      var currentStart = current.start;
-      if (group.intersect(current)) {
-        if (group.includes(current)) {
-          affected.add(i);
-        } else if (currentKey == groupKey) {
-          affected.add(i);
-        } else {
-          var parts = current.subtract(group);
-          if (parts.length == 2) {
-            _groups.insertAll(i, [parts[0], group]);
-            _groups[i + 2] = parts[1];
-            return;
+      var start = current.start;
+      if (start > groupEnd + 1) {
+        break;
+      }
+
+      var end = current.end;
+      var key = current.key;
+      var intersect = current.intersect(group);
+      if (intersect) {
+        if (start < groupStart) {
+          if (_equals(key, groupKey)) {
+            group = new GroupedRangeList<E>(start, groupEnd, groupKey);
           } else {
-            if (groupStart <= currentStart) {
-              _groups.insert(
-                  i, new GroupedRangeList(currentStart, groupEnd, groupKey));
-              _groups[i + 1] = parts.first;
-              affected.add(i);
-              break;
-            } else {
-              _groups.insert(i, parts.first);
-              _groups[i + 1] =
-                  new GroupedRangeList(groupStart, currentEnd, groupKey);
-              length++;
-            }
+            var newGroup = new GroupedRangeList<E>(start, groupStart - 1, key);
+            newGroups.add(newGroup);
           }
         }
-      } else if (groupEnd + 1 == currentStart && currentKey == groupKey) {
-        affected.add(i);
-        break;
-      } else if (currentEnd + 1 == groupStart && currentKey == groupKey) {
-        affected.add(i);
-      } else if (insertAt == -1 && groupEnd < currentStart) {
-        insertAt = i;
-        break;
-      }
-    }
 
-    if (affected.length == 0) {
-      if (insertAt != -1) {
-        _groups.insert(insertAt, group);
-      } else {
-        _groups.add(group);
-      }
-
-      return;
-    }
-
-    if (affected.length != 0) {
-      var firstIndex = affected.first;
-      var lastIndex = affected.last;
-      var first = _groups[firstIndex];
-      var last = _groups[lastIndex];
-      var start = first.start < groupStart ? first.start : groupStart;
-      var end = last.end > groupEnd ? last.end : groupEnd;
-      var newGroup = new GroupedRangeList(start, end, groupKey);
-      if (firstIndex == lastIndex) {
-        _groups[firstIndex] = newGroup;
-      } else {
-        _groups.removeRange(firstIndex, lastIndex + 1);
-        _groups.insert(firstIndex, newGroup);
-      }
-    }
-  }
-}
-
-class _SparseListIndexesIterator extends Object
-    with IterableMixin<int>
-    implements Iterator<int> {
-  int _count;
-
-  int _current;
-
-  int _end;
-
-  List<GroupedRangeList> _groups;
-
-  int _index;
-
-  int _start;
-
-  int _state = 0;
-
-  _SparseListIndexesIterator(SparseList list) {
-    _groups = list.groups;
-  }
-
-  int get current => _current;
-
-  Iterator<int> get iterator => this;
-
-  bool moveNext() {
-    while (true) {
-      switch (_state) {
-        case 0:
-          _count = _groups.length;
-          if (_count != 0) {
-            var group = _groups[0];
-            _index = 0;
-            _end = group.end;
-            _start = group.start;
-            _state = 1;
-            break;
+        if (end > groupEnd) {
+          if (_equals(key, groupKey)) {
+            group = new GroupedRangeList<E>(groupStart, end, key);
           } else {
-            _state = 2;
+            var newGroup = new GroupedRangeList<E>(groupEnd + 1, end, key);
+            newGroups.add(newGroup);
           }
-
-          break;
-        case 1:
-          if (_start <= _end) {
-            _current = _start++;
-            return true;
+        }
+      } else {
+        if (_equals(key, groupKey)) {
+          if (groupStart == end + 1) {
+            group = new GroupedRangeList<E>(start, groupEnd, key);
+          } else if (start == groupEnd + 1) {
+            group = new GroupedRangeList<E>(groupStart, end, key);
+          } else {
+            newGroups.add(current);
           }
-
-          if (++_index == _count) {
-            _state = 2;
-            return false;
-          }
-
-          var group = _groups[_index];
-          _end = group.end;
-          _start = group.start;
-          break;
-        case 2:
-          return false;
+        } else {
+          newGroups.add(current);
+        }
       }
+
+      count++;
     }
+
+    newGroups.add(group);
+    newGroups.sort((a, b) => a.start.compareTo(b.start));
+    _groups.removeRange(left, left + count);
+    _groups.insertAll(left, newGroups);
   }
 }

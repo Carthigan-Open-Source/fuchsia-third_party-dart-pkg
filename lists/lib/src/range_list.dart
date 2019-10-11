@@ -28,20 +28,8 @@ class RangeList extends Object with ListMixin<int> {
   int get length => _length;
 
   /// Sets the length of list.
-  void set length(int length) {
+  set length(int length) {
     throw new UnsupportedError("length=");
-  }
-
-  bool operator ==(other) {
-    if (identical(this, other)) {
-      return true;
-    }
-
-    if (other is RangeList) {
-      return start == other.start && end == other.end;
-    }
-
-    return false;
   }
 
   RangeList operator +(List<int> other) {
@@ -66,6 +54,18 @@ class RangeList extends Object with ListMixin<int> {
     }
 
     return new RangeList(start, end);
+  }
+
+  bool operator ==(other) {
+    if (identical(this, other)) {
+      return true;
+    }
+
+    if (other is RangeList) {
+      return start == other.start && end == other.end;
+    }
+
+    return false;
   }
 
   int operator [](int index) {

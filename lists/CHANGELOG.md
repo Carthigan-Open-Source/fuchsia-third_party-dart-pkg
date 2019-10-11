@@ -1,4 +1,22 @@
+## 0.1.3
+
+- Minor changes
+
+## 0.1.2
+
+- Source code changed to be more pedantic
+
+## 0.1.1
+
+- Added parameter `equals` to constructor `SparseList()` to specify comparison function of complex data structures
+- Source code changed to be more pedantic
+
+## 0.1.0
+
+- Algorithm in `SparseList` has been reworked
+
 ## 0.0.23
+
 * Fixed strong-mode cast errors.
 * Added `increment` to `ListPointer`, which is a type-safe way
 to increase the pointer.

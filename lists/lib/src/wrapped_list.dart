@@ -11,26 +11,20 @@ class WrappedList<E> extends Object with ListMixin<E> {
     _source = source;
   }
 
+  /// Returns the length of list.
+  int get length => _source.length;
+
+  /// Sets the length of list.
+  set length(int length) {
+    throw new UnsupportedError("length=");
+  }
+
   E operator [](int index) => _source[index];
 
   void operator []=(int index, E value) {
     throw new UnsupportedError("operator []=");
   }
 
-  /**
-   * Returns the length of list.
-   */
-  int get length => _source.length;
-
-  /**
-   * Sets the length of list.
-   */
-  void set length(int length) {
-    throw new UnsupportedError("length=");
-  }
-
-  /**
-   * Returns the string representation of range.
-   */
+  /// Returns the string representation of range.
   String toString() => _source.toString();
 }
