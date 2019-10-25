@@ -1,3 +1,11 @@
+## 5.1.6
+
+* Fixes bug where androidx app won't build with this plugin by enabling androidx and jetifier in the android `gradle.properties`.
+
+## 5.1.5
+
+* Update homepage url after moving to federated directory.
+
 ## 5.1.4
 
 * Update and migrate iOS example project.

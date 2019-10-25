@@ -1,3 +1,41 @@
+## 0.7.4
+
+- Properly get all libraries with the `legacy` module system.
+
+## 0.7.3
+
+- Correctly set `Isolate` state if debugging is initiated after the application
+  has already started.
+
+## 0.7.2
+
+- Account for root directory path when using `package:` URIs with `DartUri`.
+
+## 0.7.1
+
+- Fix a bug where we would try to create a new isolate even for a failed
+  hot restart. This created a race condition that would lead to a crash.
+- Don't attempt to write a vm service request to a closed connection.
+  - Instead we log a warning with the attempted request message and return.
+- Make all `close` methods more robust by allowing them to be called more than
+  once and returning the cached future from previous calls.
+- Add explicit handling of app not loaded errors when handling chrome pause
+  events.
+
+## 0.7.0
+
+- `DWDS.start` now requires an `AssetHandler` instead of `applicationPort`,
+  `assetServerPort` and `applicationTarget`.
+- Expose a `BuildRunnerAssetHandler` which proxies request to the asset server
+  running within build runner.
+- Support the Legacy Module strategy through the injected client.
+- Support DDK sourcemap URIs.
+- Update SDK dependency to minimum of 2.5.0.
+
+### Bug Fixes:
+
+- Fix handling of chrome pause events when we have no isolate loaded yet.
+
 ## 0.6.2
 
 - Capture any errors that happen when handling SSE requests in the DevHandler

@@ -11,8 +11,8 @@ import 'package:path/path.dart' as p;
 import 'package:source_maps/source_maps.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
+import '../../asset_handler.dart';
 import '../../dwds.dart' show LogWriter;
-import '../handlers/asset_handler.dart';
 import '../utilities/dart_uri.dart';
 import 'location.dart';
 import 'remote_debugger.dart';
@@ -47,7 +47,10 @@ class Sources {
 
   final RemoteDebugger _remoteDebugger;
 
-  Sources(this._assetHandler, this._remoteDebugger, this._logWriter);
+  final String _root;
+
+  Sources(
+      this._assetHandler, this._remoteDebugger, this._logWriter, this._root);
 
   /// Returns all [Location] data for a provided Dart source.
   Set<Location> locationsForDart(String serverPath) =>
@@ -67,6 +70,7 @@ class Sources {
     _sourceToScriptId[script.url] = script.scriptId;
     var sourceMapContents = await _sourceMapOrNull(script);
     if (sourceMapContents == null) return;
+    var scriptLocation = p.url.dirname(Uri.parse(script.url).path);
     // This happens to be a [SingleMapping] today in DDC.
     var mapping = parse(sourceMapContents);
     if (mapping is SingleMapping) {
@@ -77,7 +81,13 @@ class Sources {
         for (var entry in lineEntry.entries) {
           var index = entry.sourceUrlId;
           if (index == null) continue;
-          var dartUri = DartUri(mapping.urls[index], script.url);
+          // Source map URLS are relative to the script. They may have platform separators
+          // or they may use URL semantics. To be sure, we split and re-join them.
+          // This works on Windows because path treats both / and \ as separators.
+          // It will fail if the path has both separators in it.
+          var relativeSegments = p.split(mapping.urls[index]);
+          var path = p.url.joinAll([scriptLocation, ...relativeSegments]);
+          var dartUri = DartUri(path, _root);
           var location = Location.from(
             script.scriptId,
             lineEntry,
@@ -169,7 +179,9 @@ ${await response.readAsString()}
   /// Returns `null` and logs if it can't be read.
   Future<String> _sourceMapOrNull(WipScript script) {
     var sourceMapUrl = script.sourceMapURL;
-    if (sourceMapUrl == null || !sourceMapUrl.endsWith('.ddc.js.map')) {
+    if (sourceMapUrl == null ||
+        !(sourceMapUrl.endsWith('.ddc.js.map') ||
+            sourceMapUrl.endsWith('.ddk.js.map'))) {
       return null;
     }
     var scriptPath = DartUri(script.url).serverPath;

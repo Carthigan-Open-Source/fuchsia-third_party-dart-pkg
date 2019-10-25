@@ -1,3 +1,11 @@
+## 0.13.3 - 2019-09-27
+
+ * Adds a new named argument to `collect` to filter coverage results by a set
+   of VM isolate IDs.
+ * Migrates implementation of VM service protocol library from
+   `package:vm_service_lib`, which is no longer maintained, to
+   `package:vm_service`, which is.
+
 ## 0.13.2 - 2019-07-18
 
  * Add new multi-flag option `--scope-output` which restricts coverage output
@@ -9,7 +17,7 @@
 
 ## 0.13.0 - 2019-07-10
 
- * BREAKING CHANGE: Skips collecting coverage for `dart:` libaries by default,
+ * BREAKING CHANGE: Skips collecting coverage for `dart:` libraries by default,
    which provides a significant performance boost. To restore the previous
    behaviour and collect coverage for these libraries, use the `--include-dart`
    flag.

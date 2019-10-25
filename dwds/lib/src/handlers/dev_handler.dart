@@ -19,13 +19,13 @@ import 'package:shelf/shelf.dart';
 import 'package:sse/server/sse_handler.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
+import '../../asset_handler.dart';
 import '../../data/connect_request.dart';
 import '../../data/devtools_request.dart';
 import '../../data/isolate_events.dart';
 import '../../data/serializers.dart';
 import '../connections/app_connection.dart';
 import '../dwds_vm_client.dart';
-import '../handlers/asset_handler.dart';
 import '../servers/devtools.dart';
 import '../services/app_debug_services.dart';
 import '../services/debug_service.dart';
@@ -48,7 +48,11 @@ class DevHandler {
   final ExtensionBackend _extensionBackend;
   final StreamController<DebugConnection> extensionDebugConnections =
       StreamController<DebugConnection>();
-  final bool _enableDebugging;
+
+  /// Null until [close] is called.
+  ///
+  /// All subsequent calls to [close] will return this future.
+  Future<void> _closed;
 
   Stream<AppConnection> get connectedApps => _connectedApps.stream;
 
@@ -61,7 +65,6 @@ class DevHandler {
     this._verbose,
     this._logWriter,
     this._extensionBackend,
-    this._enableDebugging,
   ) {
     _sub = buildResults.listen(_emitBuildResults);
     _listen();
@@ -72,18 +75,18 @@ class DevHandler {
 
   Handler get handler => _sseHandler.handler;
 
-  Future<void> close() async {
-    await _sub.cancel();
-    // We listen for connections to close and remove them from the connections
-    // set. Therefore we shouldn't asynchronously iterate through the
-    // connections.
-    await Future.wait(_injectedConnections
-        .map((injectedConnection) => injectedConnection.sink.close()));
-    await Future.wait(_servicesByAppId.values.map((futureServices) async {
-      await (await futureServices).close();
-    }));
-    _servicesByAppId.clear();
-  }
+  Future<void> close() => _closed ??= () async {
+        await _sub.cancel();
+        // We listen for connections to close and remove them from the connections
+        // set. Therefore we shouldn't asynchronously iterate through the
+        // connections.
+        await Future.wait(_injectedConnections
+            .map((injectedConnection) => injectedConnection.sink.close()));
+        await Future.wait(_servicesByAppId.values.map((futureServices) async {
+          await (await futureServices).close();
+        }));
+        _servicesByAppId.clear();
+      }();
 
   void _emitBuildResults(BuildResult result) {
     if (result.status != BuildStatus.succeeded) return;
@@ -137,15 +140,19 @@ class DevHandler {
     );
   }
 
-  Future<AppDebugServices> loadAppServices(String appId, String instanceId) =>
-      _servicesByAppId.putIfAbsent(appId, () async {
-        var debugService =
-            await startDebugService(await _chromeConnection(), instanceId);
-        var appServices = await _createAppDebugServices(appId, debugService);
+  Future<AppDebugServices> loadAppServices(AppConnection appConnection) =>
+      _servicesByAppId.putIfAbsent(appConnection.request.appId, () async {
+        var debugService = await startDebugService(
+            await _chromeConnection(), appConnection.request.instanceId);
+        var appServices = await _createAppDebugServices(
+            appConnection.request.appId, debugService);
+        if (appConnection.isStarted) {
+          await appServices.chromeProxyService.resumeFromStart();
+        }
         unawaited(appServices.chromeProxyService.remoteDebugger.onClose.first
             .whenComplete(() {
           appServices.close();
-          _servicesByAppId.remove(appId);
+          _servicesByAppId.remove(appConnection.request.appId);
           _logWriter(
               Level.INFO,
               'Stopped debug service on '
@@ -157,11 +164,15 @@ class DevHandler {
   void _handleConnection(SseConnection injectedConnection) {
     _injectedConnections.add(injectedConnection);
     String appId;
+    AppConnection appConnection;
     injectedConnection.stream.listen((data) async {
       try {
         var message = serializers.deserialize(jsonDecode(data));
         if (message is DevToolsRequest) {
-          await _handleDebugRequest(message, injectedConnection, appId);
+          if (appConnection == null) {
+            throw StateError('Not connected to an application.');
+          }
+          await _handleDebugRequest(message, injectedConnection, appConnection);
         } else if (message is ConnectRequest) {
           // We need to handle this error state synchronously and assign to
           // [appId] so we do it outside of the `_handleConnectRequest` method.
@@ -171,8 +182,8 @@ class DevHandler {
                 'https://github.com/dart-lang/webdev/issues/new.');
           }
           appId = message.appId;
-
-          await _handleConnectRequest(message, injectedConnection);
+          appConnection =
+              await _handleConnectRequest(message, injectedConnection);
         } else if (message is IsolateExit) {
           await _handleIsolateExit(message);
         } else if (message is IsolateStart) {
@@ -198,16 +209,22 @@ class DevHandler {
 
     unawaited(injectedConnection.sink.done.then((_) async {
       _injectedConnections.remove(injectedConnection);
-      if (appId != null) {
+      if (appId != null && appConnection != null) {
         var services = await _servicesByAppId[appId];
-        services?.connectedInstanceId = null;
-        services?.chromeProxyService?.destroyIsolate();
+        if (services != null) {
+          if (services.connectedInstanceId == null ||
+              services.connectedInstanceId ==
+                  appConnection.request.instanceId) {
+            services.connectedInstanceId = null;
+            services.chromeProxyService?.destroyIsolate();
+          }
+        }
       }
     }));
   }
 
   Future<void> _handleDebugRequest(DevToolsRequest message,
-      SseConnection sseConnection, String connectedAppId) async {
+      SseConnection sseConnection, AppConnection appConnection) async {
     if (_devTools == null) {
       sseConnection.sink
           .add(jsonEncode(serializers.serialize(DevToolsResponse((b) => b
@@ -218,7 +235,7 @@ class DevHandler {
       return;
     }
 
-    if (connectedAppId != message.appId) {
+    if (appConnection.request.appId != message.appId) {
       sseConnection.sink.add(jsonEncode(serializers.serialize(DevToolsResponse(
           (b) => b
             ..success = false
@@ -231,7 +248,7 @@ class DevHandler {
 
     AppDebugServices appServices;
     try {
-      appServices = await loadAppServices(message.appId, message.instanceId);
+      appServices = await loadAppServices(appConnection);
     } catch (_) {
       sseConnection.sink
           .add(jsonEncode(serializers.serialize(DevToolsResponse((b) => b
@@ -261,7 +278,7 @@ class DevHandler {
         message.instanceId, appServices.chromeProxyService.remoteDebugger))) {
       unawaited(appServices.close());
       unawaited(_servicesByAppId.remove(message.appId));
-      appServices = await loadAppServices(message.appId, message.instanceId);
+      appServices = await loadAppServices(appConnection);
     }
 
     sseConnection.sink.add(jsonEncode(
@@ -279,7 +296,7 @@ class DevHandler {
     });
   }
 
-  Future<void> _handleConnectRequest(
+  Future<AppConnection> _handleConnectRequest(
       ConnectRequest message, SseConnection sseConnection) async {
     // After a page refresh, reconnect to the same app services if they
     // were previously launched and create the new isolate.
@@ -293,34 +310,31 @@ class DevHandler {
         await services.chromeProxyService.createIsolate();
       }
     }
-
-    _connectedApps.add(AppConnection(message, sseConnection));
+    var connection = AppConnection(message, sseConnection);
+    _connectedApps.add(connection);
+    return connection;
   }
 
   Future<void> _handleIsolateExit(IsolateExit message) async {
-    (await loadAppServices(message.appId, message.instanceId))
+    (await _servicesByAppId[message.appId])
         ?.chromeProxyService
         ?.destroyIsolate();
   }
 
   Future<void> _handleIsolateStart(
       IsolateStart message, SseConnection sseConnection) async {
-    if (_enableDebugging) {
-      await (await loadAppServices(message.appId, message.instanceId))
-          ?.chromeProxyService
-          ?.createIsolate();
-    }
+    await (await _servicesByAppId[message.appId])
+        ?.chromeProxyService
+        ?.createIsolate();
     // [IsolateStart] events are the result of a Hot Restart.
     // Run the application after the Isolate has been created.
     sseConnection.sink.add(jsonEncode(serializers.serialize(RunRequest())));
   }
 
   Future<void> _handleRunResponse(RunResponse message) async {
-    if (_enableDebugging) {
-      await (await loadAppServices(message.appId, message.instanceId))
-          ?.chromeProxyService
-          ?.resumeFromStart();
-    }
+    await (await _servicesByAppId[message.appId])
+        ?.chromeProxyService
+        ?.resumeFromStart();
   }
 
   void _listen() async {

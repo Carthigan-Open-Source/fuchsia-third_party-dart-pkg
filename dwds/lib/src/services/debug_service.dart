@@ -19,7 +19,7 @@ import 'package:shelf_web_socket/shelf_web_socket.dart';
 import 'package:sse/server/sse_handler.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-import '../handlers/asset_handler.dart';
+import '../../asset_handler.dart';
 import '../utilities/shared.dart';
 import '../utilities/wrapped_service.dart';
 import 'chrome_proxy_service.dart';
@@ -95,6 +95,11 @@ class DebugService {
   final String _authToken;
   final bool _useSse;
 
+  /// Null until [close] is called.
+  ///
+  /// All subsequent calls to [close] will return this future.
+  Future<void> _closed;
+
   DebugService._(
       this.chromeProxyService,
       this.hostname,
@@ -104,9 +109,7 @@ class DebugService {
       this._server,
       this._useSse);
 
-  Future<void> close() async {
-    await _server.close();
-  }
+  Future<void> close() => _closed ??= _server.close();
 
   String get uri => _useSse
       ? Uri(

@@ -4,10 +4,11 @@
 
 import 'dart:async';
 
+import 'package:logging/logging.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
+import '../../asset_handler.dart';
 import '../../dwds.dart' show LogWriter;
-import '../handlers/asset_handler.dart';
 import '../services/chrome_proxy_service.dart';
 import '../utilities/dart_uri.dart';
 import '../utilities/domain.dart';
@@ -18,6 +19,8 @@ import 'dart_scope.dart';
 import 'location.dart';
 import 'remote_debugger.dart';
 import 'sources.dart';
+
+final _logger = Logger('Debugger');
 
 /// Converts from ExceptionPauseMode strings to [PauseState] enums.
 ///
@@ -166,7 +169,7 @@ class Debugger extends Domain {
   }
 
   Future<Null> _initialize() async {
-    sources = Sources(_assetHandler, _remoteDebugger, _logWriter);
+    sources = Sources(_assetHandler, _remoteDebugger, _logWriter, _root);
     // We must add a listener before enabling the debugger otherwise we will
     // miss events.
     // Allow a null debugger/connection for unit tests.
@@ -194,21 +197,20 @@ class Debugger extends Domain {
   /// Note that line and column are Dart source locations and one-based.
   Future<Breakpoint> addBreakpoint(String isolateId, String scriptId, int line,
       {int column}) async {
-    var isolate = checkIsolate(isolateId);
+    checkIsolate(isolateId);
     var dartScript = await inspector.scriptWithId(scriptId);
     var dartUri = DartUri(dartScript.uri, _root);
     var location = _locationForDart(dartUri, line);
     // TODO: Handle cases where a breakpoint can't be set exactly at that line.
     if (location == null) return null;
     var jsBreakpointId = await _setBreakpoint(location);
-    var dartBreakpoint = _dartBreakpoint(dartScript, location, isolate);
+    var dartBreakpoint = _dartBreakpoint(dartScript, location);
     _breakpoints.noteBreakpoint(js: jsBreakpointId, bp: dartBreakpoint);
     return dartBreakpoint;
   }
 
   /// Create a Dart breakpoint at [location] in [dartScript].
-  Breakpoint _dartBreakpoint(
-      ScriptRef dartScript, Location location, Isolate isolate) {
+  Breakpoint _dartBreakpoint(ScriptRef dartScript, Location location) {
     var breakpoint = Breakpoint()
       ..resolved = true
       ..id = '${_nextBreakpointId++}'
@@ -390,6 +392,10 @@ class Debugger extends Domain {
     if (bestLocation == null) return null;
     var script =
         await inspector?.scriptRefFor(bestLocation.dartLocation.uri.serverPath);
+    // We think we found a location, but for some reason we can't find the script.
+    // Just drop the frame.
+    // TODO(#700): Understand when this can happen and have a better fix.
+    if (script == null) return null;
     return Frame()
       ..code = (CodeRef(id: createId(), name: 'DartCode', kind: CodeKind.kDart))
       ..location = (SourceLocation()
@@ -400,6 +406,7 @@ class Debugger extends Domain {
 
   /// Handles pause events coming from the Chrome connection.
   Future<void> _pauseHandler(DebuggerPausedEvent e) async {
+    if (inspector == null) return;
     var isolate = inspector.isolate;
     if (isolate == null) return;
     Event event;
@@ -429,12 +436,23 @@ class Debugger extends Domain {
     }
     var jsFrames =
         (e.params['callFrames'] as List).cast<Map<String, dynamic>>();
-    var frames = await dartFramesFor(jsFrames);
-    _pausedStack = Stack(frames: frames, messages: []);
-    _pausedJsStack = jsFrames;
-    if (frames.isNotEmpty) event.topFrame = frames.first;
-    isolate.pauseEvent = event;
-    _streamNotify('Debug', event);
+    try {
+      var frames = await dartFramesFor(jsFrames);
+      _pausedStack = Stack(frames: frames, messages: []);
+      _pausedJsStack = jsFrames;
+      if (frames.isNotEmpty) event.topFrame = frames.first;
+      isolate.pauseEvent = event;
+      _streamNotify('Debug', event);
+    } on ChromeDebugException catch (e, s) {
+      if (e.exception.description.contains('require is not defined')) {
+        _logger.warning(
+            'Error handling pause event, app does not appear to be loaded',
+            e,
+            s);
+      } else {
+        rethrow;
+      }
+    }
   }
 
   /// Handles resume events coming from the Chrome connection.

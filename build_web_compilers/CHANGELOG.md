@@ -1,3 +1,22 @@
+## 2.6.3
+
+- Enforce builder application ordering between the SDK JS copy builder and the
+  DDC entrypoint builder.
+
+## 2.6.2
+
+Fix the skipPlatformCheck option which was accidentally doing the opposite
+of what it claimed.
+
+## 2.6.1
+
+- Use the kernel version of `dart_sdk.js` rather than the analyzer version.
+
+## 2.6.0
+
+Add an option to globally skip the platform checks instead of only skipping
+them for a set of whitelisted packages.
+
 ## 2.5.2
 
 Republish of `2.5.0` with the proper min sdk contraint.
