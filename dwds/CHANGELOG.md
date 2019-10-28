@@ -1,5 +1,17 @@
+## 0.7.5
+
+- The injected client's connection is now based off the request URI.
+- Fix an issue where resuming while paused at the start would cause an error.
+- Expose the `ChromeDebugException` class for error handling purposes.
+- Expose the `AppConnectionException` class for error handling purposes.
+- DevTools will now launch immediately and lazily sets up necessary state.
+- Properly set `pauseBreakpoints` on `kPauseBreakpoint` events.
+- Greatly improves handling of List, Map and IdentityMap instances.
+- Lazily parse source maps to improve performance for large applications.
+
 ## 0.7.4
 
+- Deobfuscate DDC extension method stack traces.
 - Properly get all libraries with the `legacy` module system.
 
 ## 0.7.3

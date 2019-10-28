@@ -6,6 +6,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dwds/src/connections/app_connection.dart';
+import 'package:dwds/src/debugging/location.dart';
 import 'package:dwds/src/debugging/remote_debugger.dart';
 import 'package:path/path.dart' as p;
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
@@ -17,7 +19,6 @@ import '../utilities/dart_uri.dart';
 import '../utilities/domain.dart';
 import '../utilities/shared.dart';
 import '../utilities/wrapped_service.dart';
-import 'debugger.dart';
 import 'exceptions.dart';
 import 'instance.dart';
 import 'metadata.dart';
@@ -53,18 +54,20 @@ class AppInspector extends Domain {
 
   final RemoteDebugger _remoteDebugger;
   final AssetHandler _assetHandler;
-  final Debugger debugger;
+  final Locations _locations;
   final Isolate isolate;
   final IsolateRef isolateRef;
   final InstanceHelper instanceHelper;
+  final AppConnection appConnection;
 
   /// The root URI from which the application is served.
   final String _root;
 
   AppInspector._(
+    this.appConnection,
     this.isolate,
     this._assetHandler,
-    this.debugger,
+    this._locations,
     this._root,
     this._remoteDebugger,
     this.instanceHelper,
@@ -92,11 +95,13 @@ class AppInspector extends Domain {
       IsolateRef(id: isolate.id, name: isolate.name, number: isolate.number);
 
   static Future<AppInspector> initialize(
+      AppConnection appConnection,
       RemoteDebugger remoteDebugger,
       AssetHandler assetHandler,
-      Debugger debugger,
+      Locations locations,
       String root,
-      InstanceHelper instanceHelper) async {
+      InstanceHelper instanceHelper,
+      String pauseMode) async {
     var id = createId();
     var time = DateTime.now().millisecondsSinceEpoch;
     var name = '$root:main()';
@@ -114,11 +119,17 @@ class AppInspector extends Domain {
         livePorts: 0,
         libraries: [],
         breakpoints: [],
-        exceptionPauseMode: debugger.pauseState)
+        exceptionPauseMode: pauseMode)
       ..extensionRPCs = [];
-    debugger.notifyPausedAtStart();
     var inspector = AppInspector._(
-        isolate, assetHandler, debugger, root, remoteDebugger, instanceHelper);
+      appConnection,
+      isolate,
+      assetHandler,
+      locations,
+      root,
+      remoteDebugger,
+      instanceHelper,
+    );
     await inspector._initialize();
     return inspector;
   }
@@ -313,8 +324,10 @@ function($argsString) {
         .map((p) => p.value)
         .filter((l) => l && sdkUtils.isType(l));
       var classList = classes.map(function(clazz) {
-        var descriptor = {'name': clazz.name};
-
+        var descriptor = {
+          'name': clazz.name, 
+          'dartName': sdkUtils.typeName(clazz)
+        };
         // TODO(jakemac): static methods once ddc supports them
         var methods = sdkUtils.getMethods(clazz);
         var methodNames = methods ? Object.keys(methods) : [];
@@ -342,6 +355,7 @@ function($argsString) {
             "isFinal": field.isFinal,
             "isStatic": false,
             "classRefName": fields[name]["type"]["name"],
+            "classRefDartName": sdkUtils.typeName(fields[name]["type"]),
             "classRefLibraryId" : field["type"][libraryUri],
           }
         }
@@ -359,9 +373,11 @@ function($argsString) {
         .cast<Map<String, Object>>();
     var classRefs = <ClassRef>[];
     for (var classDescriptor in classDescriptors) {
-      var classMetaData =
-          ClassMetaData(classDescriptor['name'] as String, libraryRef.id);
-      var classRef = ClassRef(name: classMetaData.name, id: classMetaData.id);
+      var classMetaData = ClassMetaData(
+          jsName: classDescriptor['name'] as String,
+          libraryId: libraryRef.id,
+          dartName: classDescriptor['dartName'] as String);
+      var classRef = ClassRef(name: classMetaData.jsName, id: classMetaData.id);
       classRefs.add(classRef);
 
       var methodRefs = <FuncRef>[];
@@ -381,9 +397,9 @@ function($argsString) {
       var fieldDescriptors = classDescriptor['fields'] as Map<String, dynamic>;
       fieldDescriptors.forEach((name, descriptor) async {
         var classMetaData = ClassMetaData(
-          descriptor['classRefName'] as String,
-          descriptor['classRefLibraryId'] as String,
-        );
+            jsName: descriptor['classRefName'],
+            libraryId: descriptor['classRefLibraryId'],
+            dartName: descriptor['classRefDartName']);
         fieldRefs.add(FieldRef(
             name: name,
             owner: classRef,
@@ -391,7 +407,7 @@ function($argsString) {
                 id: createId(),
                 kind: InstanceKind.kType,
                 classRef:
-                    ClassRef(name: classMetaData.name, id: classMetaData.id)),
+                    ClassRef(name: classMetaData.jsName, id: classMetaData.id)),
             isConst: descriptor['isConst'] as bool,
             isFinal: descriptor['isFinal'] as bool,
             isStatic: descriptor['isStatic'] as bool,
@@ -401,7 +417,7 @@ function($argsString) {
       // TODO: Implement the rest of these
       // https://github.com/dart-lang/webdev/issues/176.
       _classes[classMetaData.id] = Class(
-          name: classMetaData.name,
+          name: classMetaData.jsName,
           isAbstract: false,
           isConst: false,
           library: libraryRef,
@@ -436,7 +452,7 @@ function($argsString) {
       library: _libraryRefs[libraryId],
       id: scriptRef.id,
     )
-      ..tokenPosTable = debugger.sources.tokenPosTableFor(serverPath)
+      ..tokenPosTable = await _locations.tokenPosTableFor(serverPath)
       ..source = script;
   }
 

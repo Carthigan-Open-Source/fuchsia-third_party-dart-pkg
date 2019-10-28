@@ -6,15 +6,20 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dwds/src/debugging/instance.dart';
+import 'package:pedantic/pedantic.dart';
 import 'package:pub_semver/pub_semver.dart' as semver;
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
 import '../../asset_handler.dart';
 import '../../dwds.dart' show LogWriter;
+import '../connections/app_connection.dart';
 import '../debugging/debugger.dart';
 import '../debugging/inspector.dart';
+import '../debugging/instance.dart';
+import '../debugging/location.dart';
+import '../debugging/modules.dart';
 import '../debugging/remote_debugger.dart';
+import '../debugging/sources.dart';
 import '../utilities/dart_uri.dart';
 import '../utilities/shared.dart';
 import '../utilities/wrapped_service.dart';
@@ -30,8 +35,6 @@ typedef AppInspectorProvider = AppInspector Function();
 
 /// A proxy from the chrome debug protocol to the dart vm service protocol.
 class ChromeProxyService implements VmServiceInterface {
-  final LogWriter _logWriter;
-
   /// Cache of all existing StreamControllers.
   ///
   /// These are all created through [onEvent].
@@ -41,15 +44,25 @@ class ChromeProxyService implements VmServiceInterface {
   /// are dynamic and roughly map to chrome tabs.
   final VM _vm;
 
+  final _initializedCompleter = Completer<void>();
+
+  Future<void> get isInitialized => _initializedCompleter.future;
+
   /// The root URI at which we're serving.
   final String uri;
 
   final RemoteDebugger remoteDebugger;
 
+  /// Provides debugger-related functionality.
+  Future<Debugger> get debugger => _debuggerCompleter.future;
+
   final AssetHandler _assetHandler;
 
-  /// Provides debugger-related functionality.
-  Debugger _debugger;
+  final Locations _locations;
+
+  final Modules _modules;
+
+  final _debuggerCompleter = Completer<Debugger>();
 
   AppInspector _inspector;
 
@@ -65,14 +78,26 @@ class ChromeProxyService implements VmServiceInterface {
     this.uri,
     this._assetHandler,
     this.remoteDebugger,
-    this._logWriter,
-  );
+    Sources sources,
+    this._modules,
+    this._locations,
+  ) {
+    _debuggerCompleter.complete(Debugger.create(
+      remoteDebugger,
+      _streamNotify,
+      appInspectorProvider,
+      sources,
+      _modules,
+      _locations,
+      uri,
+    ));
+  }
 
   static Future<ChromeProxyService> create(
     RemoteDebugger remoteDebugger,
     String tabUrl,
     AssetHandler assetHandler,
-    String appInstanceId,
+    AppConnection appConnection,
     LogWriter logWriter,
   ) async {
     // TODO: What about `architectureBits`, `targetCPU`, `hostCPU` and `pid`?
@@ -81,22 +106,13 @@ class ChromeProxyService implements VmServiceInterface {
       ..name = 'ChromeDebugProxy'
       ..startTime = DateTime.now().millisecondsSinceEpoch
       ..version = Platform.version;
+    var modules = Modules(remoteDebugger, tabUrl);
+    var sources = Sources(assetHandler, logWriter);
+    var locations = Locations(sources, modules, tabUrl);
     var service = ChromeProxyService._(
-        vm, tabUrl, assetHandler, remoteDebugger, logWriter);
-    await service._initialize();
-    await service.createIsolate();
+        vm, tabUrl, assetHandler, remoteDebugger, sources, modules, locations);
+    unawaited(service.createIsolate(appConnection));
     return service;
-  }
-
-  Future<Null> _initialize() async {
-    _debugger = await Debugger.create(
-      _assetHandler,
-      remoteDebugger,
-      _streamNotify,
-      appInspectorProvider,
-      uri,
-      _logWriter,
-    );
   }
 
   /// Creates a new isolate.
@@ -104,17 +120,32 @@ class ChromeProxyService implements VmServiceInterface {
   /// Only one isolate at a time is supported, but they should be cleaned up
   /// with [destroyIsolate] and recreated with this method there is a hot
   /// restart or full page refresh.
-  Future<void> createIsolate() async {
+  Future<void> createIsolate(AppConnection appConnection) async {
     if (_inspector?.isolate != null) {
       throw UnsupportedError(
           'Cannot create multiple isolates for the same app');
     }
 
+    _locations.clearCache();
+    _modules.initialize();
+    (await debugger).notifyPausedAtStart();
+
     var instanceHelper =
-        InstanceHelper(_debugger, remoteDebugger, appInspectorProvider);
+        InstanceHelper(await debugger, remoteDebugger, appInspectorProvider);
 
     _inspector = await AppInspector.initialize(
-        remoteDebugger, _assetHandler, _debugger, uri, instanceHelper);
+      appConnection,
+      remoteDebugger,
+      _assetHandler,
+      _locations,
+      uri,
+      instanceHelper,
+      (await debugger).pauseState,
+    );
+
+    unawaited(appConnection.onStart.then((_) async {
+      await (await debugger).resumeFromStart();
+    }));
 
     var isolateRef = _inspector.isolateRef;
     var timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -149,6 +180,9 @@ class ChromeProxyService implements VmServiceInterface {
               isolate: isolateRef)
             ..extensionRPC = extensionRpc);
     }
+
+    // The service is considered initialized when the first isolate is created.
+    if (!_initializedCompleter.isCompleted) _initializedCompleter.complete();
   }
 
   /// Should be called when there is a hot restart or full page refresh.
@@ -171,8 +205,8 @@ class ChromeProxyService implements VmServiceInterface {
 
   @override
   Future<Breakpoint> addBreakpoint(String isolateId, String scriptId, int line,
-          {int column}) =>
-      _debugger.addBreakpoint(isolateId, scriptId, line, column: column);
+          {int column}) async =>
+      (await debugger).addBreakpoint(isolateId, scriptId, line, column: column);
 
   @override
   Future<Breakpoint> addBreakpointAtEntry(String isolateId, String functionId) {
@@ -185,7 +219,8 @@ class ChromeProxyService implements VmServiceInterface {
       {int column}) async {
     var dartUri = DartUri(scriptUri, uri);
     var ref = await _inspector.scriptRefFor(dartUri.serverPath);
-    return _debugger.addBreakpoint(isolateId, ref.id, line, column: column);
+    return (await debugger)
+        .addBreakpoint(isolateId, ref.id, line, column: column);
   }
 
   @override
@@ -293,10 +328,14 @@ $loadModule("dart_sdk").developer.invokeExtension(
   ///
   /// Returns null if the corresponding isolate is not paused.
   @override
-  Future<Stack> getStack(String isolateId) => _debugger.getStack(isolateId);
+  Future<Stack> getStack(String isolateId) async =>
+      (await debugger).getStack(isolateId);
 
   @override
-  Future<VM> getVM() => Future.value(_vm);
+  Future<VM> getVM() async {
+    await isInitialized;
+    return _vm;
+  }
 
   @override
   Future<Timeline> getVMTimeline({int timeOriginMicros, int timeExtentMicros}) {
@@ -370,7 +409,7 @@ $loadModule("dart_sdk").developer.invokeExtension(
   }
 
   @override
-  Future<Success> pause(String isolateId) => _debugger.pause();
+  Future<Success> pause(String isolateId) async => (await debugger).pause();
 
   @override
   Future<Success> registerService(String service, String alias) async {
@@ -384,17 +423,25 @@ $loadModule("dart_sdk").developer.invokeExtension(
   }
 
   @override
-  Future<Success> removeBreakpoint(String isolateId, String breakpointId) =>
-      _debugger.removeBreakpoint(isolateId, breakpointId);
+  Future<Success> removeBreakpoint(
+          String isolateId, String breakpointId) async =>
+      (await debugger).removeBreakpoint(isolateId, breakpointId);
 
   @override
   Future<Success> resume(String isolateId,
-          {String step, int frameIndex}) async =>
-      _debugger.resume(isolateId, step: step, frameIndex: frameIndex);
+      {String step, int frameIndex}) async {
+    if (_inspector.appConnection.isStarted) {
+      return await (await debugger)
+          .resume(isolateId, step: step, frameIndex: frameIndex);
+    } else {
+      _inspector.appConnection.runMain();
+      return Success();
+    }
+  }
 
   @override
-  Future<Success> setExceptionPauseMode(String isolateId, String mode) =>
-      _debugger.setExceptionPauseMode(isolateId, mode);
+  Future<Success> setExceptionPauseMode(String isolateId, String mode) async =>
+      (await debugger).setExceptionPauseMode(isolateId, mode);
 
   @override
   Future<Success> setFlag(String name, String value) {
@@ -454,9 +501,6 @@ $loadModule("dart_sdk").developer.invokeExtension(
       String isolateId, int timeOriginMicros, int timeExtentMicros) {
     throw UnimplementedError();
   }
-
-  /// Resumes the [Isolate] from start.
-  Future<void> resumeFromStart() async => _debugger.resumeFromStart();
 
   /// Returns a streamController that listens for console logs from chrome and
   /// adds all events passing [filter] to the stream.

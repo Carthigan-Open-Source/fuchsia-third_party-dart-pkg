@@ -4,17 +4,23 @@
 
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:analyzer/dart/element/element.dart';
-import 'package:analyzer/src/dart/analysis/driver.dart' show AnalysisDriver;
-import 'package:analyzer/src/generated/engine.dart' hide Logger;
-import 'package:analyzer/src/generated/source.dart';
 import 'package:analyzer/src/summary/summary_file_builder.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/file_system/file_system.dart' hide File;
+import 'package:analyzer/file_system/physical_file_system.dart';
+import 'package:analyzer/src/generated/sdk.dart';
+import 'package:analyzer/src/generated/source.dart';
+import 'package:analyzer/src/dart/analysis/driver.dart' show AnalysisDriver;
+import 'package:analyzer/src/dart/sdk/sdk.dart';
+import 'package:analyzer/src/generated/engine.dart' hide Logger;
 import 'package:build/build.dart';
 import 'package:logging/logging.dart';
 import 'package:package_resolver/package_resolver.dart';
 import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 import 'analysis_driver.dart';
 import 'build_asset_uri_resolver.dart';
@@ -192,16 +198,19 @@ Future<String> _defaultSdkSummaryGenerator() async {
 
   var cacheDir = p.join(dartToolPath, 'build_resolvers');
   var summaryPath = p.join(cacheDir, 'sdk.sum');
-  var analyzerPathFile = File('$summaryPath.analyzer.path');
-  var sdkVersionFile = File('$summaryPath.sdk.version');
+  var depsFile = File('$summaryPath.deps');
   var summaryFile = File(summaryPath);
 
+  var currentDeps = {
+    'sdk': Platform.version,
+    for (var package in _packageDepsToCheck)
+      package: await PackageResolver.current.packagePath(package),
+  };
+
   // Invalidate existing summary/version/analyzer files if present.
-  if (await sdkVersionFile.exists() && await analyzerPathFile.exists()) {
-    if (!await _checkSdkVersion(sdkVersionFile) ||
-        !await _checkAnalyzerPath(analyzerPathFile)) {
-      await sdkVersionFile.delete();
-      await analyzerPathFile.delete();
+  if (await depsFile.exists()) {
+    if (!await _checkDeps(depsFile, currentDeps)) {
+      await depsFile.delete();
       if (await summaryFile.exists()) await summaryFile.delete();
     }
   } else if (await summaryFile.exists()) {
@@ -215,10 +224,9 @@ Future<String> _defaultSdkSummaryGenerator() async {
     _logger.info('Generating SDK summary...');
     await summaryFile.create(recursive: true);
     var sdkPath = p.dirname(p.dirname(Platform.resolvedExecutable));
-    await summaryFile.writeAsBytes(SummaryBuilder.forSdk(sdkPath).build());
+    await summaryFile.writeAsBytes(_buildSdkSummary(sdkPath));
 
-    await _createSdkVersionFile(sdkVersionFile);
-    await _createAnalyzerPathFile(analyzerPathFile);
+    await _createDepsFile(depsFile, currentDeps);
     watch.stop();
     _logger.info('Generating SDK summary completed, took '
         '${humanReadable(watch.elapsed)}\n');
@@ -227,25 +235,65 @@ Future<String> _defaultSdkSummaryGenerator() async {
   return p.absolute(summaryPath);
 }
 
-Future<String> get _analyzerPath =>
-    PackageResolver.current.packagePath('analyzer');
+final _packageDepsToCheck = ['analyzer', 'build_resolvers'];
 
-Future<bool> _checkAnalyzerPath(File analyzerPathFile) async {
-  var lastPath = await analyzerPathFile.readAsString();
-  return lastPath == await _analyzerPath;
+Future<bool> _checkDeps(
+    File versionsFile, Map<String, Object> currentDeps) async {
+  var previous =
+      jsonDecode(await versionsFile.readAsString()) as Map<String, Object>;
+
+  if (previous.keys.length != currentDeps.keys.length) return false;
+
+  for (var entry in previous.entries) {
+    if (entry.value != currentDeps[entry.key]) return false;
+  }
+
+  return true;
 }
 
-Future<void> _createAnalyzerPathFile(File analyzerPathFile) async {
-  await analyzerPathFile.create(recursive: true);
-  await analyzerPathFile.writeAsString(await _analyzerPath);
+Future<void> _createDepsFile(
+    File depsFile, Map<String, Object> currentDeps) async {
+  await depsFile.create(recursive: true);
+  await depsFile.writeAsString(jsonEncode(currentDeps));
 }
 
-Future<bool> _checkSdkVersion(File sdkVersionFile) async {
-  var lastVersion = await sdkVersionFile.readAsString();
-  return lastVersion == Platform.version;
+List<int> _buildSdkSummary(String dartSdkPath) {
+  var resourceProvider = PhysicalResourceProvider.INSTANCE;
+  var dartSdkFolder = resourceProvider.getFolder(dartSdkPath);
+  var sdk = FolderBasedDartSdk(resourceProvider, dartSdkFolder, true)
+    ..useSummary = false
+    ..analysisOptions = AnalysisOptionsImpl();
+
+  if (_isFlutter) _addFlutterLibraries(sdk, resourceProvider, dartSdkPath);
+
+  var sdkSources = {
+    for (var library in sdk.sdkLibraries) sdk.mapDartUri(library.shortName),
+  };
+
+  return SummaryBuilder(sdkSources, sdk.context).build();
 }
 
-Future<void> _createSdkVersionFile(File sdkVersionFile) async {
-  await sdkVersionFile.create(recursive: true);
-  await sdkVersionFile.writeAsString(Platform.version);
+/// Loads the flutter engine _embedder.yaml file and adds any new libraries to
+/// [sdk].
+void _addFlutterLibraries(AbstractDartSdk sdk,
+    ResourceProvider resourceProvider, String dartSdkPath) {
+  var embedderSdkPath =
+      p.join(p.dirname(dartSdkPath), 'pkg', 'sky_engine', 'lib');
+  var embedderYamlFile =
+      resourceProvider.getFile(p.join(embedderSdkPath, '_embedder.yaml'));
+  if (!embedderYamlFile.exists) {
+    throw StateError('Unable to find flutter libraries, please run '
+        '`flutter precache` and try again.');
+  }
+
+  var embedderYaml = loadYaml(embedderYamlFile.readAsStringSync()) as YamlMap;
+  var flutterSdk = EmbedderSdk(resourceProvider,
+      {resourceProvider.getFolder(embedderSdkPath): embedderYaml});
+
+  for (var library in flutterSdk.sdkLibraries) {
+    if (sdk.libraryMap.getLibrary(library.shortName) != null) continue;
+    sdk.libraryMap.setLibrary(library.shortName, library as SdkLibraryImpl);
+  }
 }
+
+final _isFlutter = Platform.version.contains('flutter');
