@@ -1,3 +1,9 @@
+## 0.7.6
+
+- Fix issue with source map logic for the legacy module system.
+- Allow setting breakpoints multiple times and just return the old breakpoint.
+- Fix a bug with Maps that contain lists of simple types.
+
 ## 0.7.5
 
 - The injected client's connection is now based off the request URI.
