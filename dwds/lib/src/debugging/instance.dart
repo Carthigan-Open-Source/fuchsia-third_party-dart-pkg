@@ -9,26 +9,48 @@ import '../utilities/domain.dart';
 import '../utilities/objects.dart';
 import '../utilities/shared.dart';
 import '../utilities/wrapped_service.dart';
-import 'classes.dart';
+import 'debugger.dart';
 import 'inspector.dart';
 import 'metadata.dart';
+import 'remote_debugger.dart';
 
 /// Creates an [InstanceRef] for a primitive [RemoteObject].
 InstanceRef _primitiveInstance(String kind, RemoteObject remoteObject) {
-  var classRef = classRefFor('dart:core', kind);
+  var classRef = ClassRef(
+      // TODO(grouma) - is this ID correct?
+      id: 'dart:core:${remoteObject?.type}',
+      name: kind);
   return InstanceRef(
       kind: kind, classRef: classRef, id: dartIdFor(remoteObject?.value))
     ..valueAsString = '${remoteObject?.value}';
 }
 
+/// A hard-coded ClassRef for the String class.
+final _classRefForString =
+    ClassRef(id: 'dart:core:String', name: InstanceKind.kString);
+
+/// A hard-coded ClassRef for the Closure class.
+// TODO(grouma) - orgnaize our static classRefs better.
+final _classRefForClosure = ClassRef(name: 'Closure', id: createId());
+
+/// A hard-coded ClassRef for a (non-existent) class called Unknown.
+final _classRefForUnknown = ClassRef(name: 'Unknown', id: createId());
+
 /// Contains a set of methods for getting [Instance]s and [InstanceRef]s.
 class InstanceHelper extends Domain {
-  InstanceHelper(AppInspector Function() provider) : super(provider);
+  final Debugger _debugger;
+  final RemoteDebugger _remoteDebugger;
+
+  InstanceHelper(
+      this._debugger, this._remoteDebugger, AppInspector Function() provider)
+      : super(provider);
 
   Future<Instance> _stringInstanceFor(RemoteObject remoteObject) async {
     var actualString = stringFromDartId(remoteObject.objectId);
     return Instance(
-        kind: InstanceKind.kString, classRef: classRefForString, id: createId())
+        kind: InstanceKind.kString,
+        classRef: _classRefForString,
+        id: createId())
       ..valueAsString = actualString
       ..length = actualString.length;
   }
@@ -37,7 +59,7 @@ class InstanceHelper extends Domain {
     var result = Instance(
         kind: InstanceKind.kClosure,
         id: remoteObject.objectId,
-        classRef: classRefForClosure);
+        classRef: _classRefForClosure);
     return result;
   }
 
@@ -50,13 +72,12 @@ class InstanceHelper extends Domain {
       return _stringInstanceFor(remoteObject);
     }
     var metaData = await ClassMetaData.metaDataFor(
-        inspector.remoteDebugger, remoteObject, inspector);
+        _remoteDebugger, remoteObject, inspector);
     var classRef = metaData.classRef;
     if (metaData.jsName == 'Function') {
       return _closureInstanceFor(remoteObject);
     }
-    var properties =
-        await inspector.debugger.getProperties(remoteObject.objectId);
+    var properties = await _debugger.getProperties(remoteObject.objectId);
     if (metaData.jsName == 'JSArray') {
       return await _listInstanceFor(classRef, remoteObject, properties);
     } else if (metaData.jsName == 'LinkedMap' ||
@@ -106,38 +127,28 @@ class InstanceHelper extends Domain {
 
   /// The associations for a Dart Map or IdentityMap.
   Future<List<MapAssociation>> _mapAssociations(RemoteObject map) async {
-    // We do this in in awkward way because we want the keys and values, but we
-    // can't return things by value or some Dart objects will come back as
-    // values that we need to be RemoteObject, e.g. a List of int.
     var expression = '''
       function() {
         var sdkUtils = $loadModule('dart_sdk').dart;
         var entries = sdkUtils.dloadRepl(this, "entries");
         entries = sdkUtils.dsendRepl(entries, "toList", []);
-        function asKey(entry) {
-          return sdkUtils.dloadRepl(entry, "key");
+        function asKeyValue(entry) {
+          return {
+            key: sdkUtils.dloadRepl(entry, "key"),
+            value: sdkUtils.dloadRepl(entry, "value")
+          }
         }
-        function asValue(entry) {
-          return sdkUtils.dloadRepl(entry, "value");
-        }
-        return {
-          keys: entries.map(asKey),
-          values: entries.map(asValue)
-        };
+        return entries.map(asKeyValue);
       }
     ''';
-    var keysAndValues = await inspector.jsCallFunctionOn(map, expression, []);
-    var keys = await inspector.loadField(keysAndValues, 'keys');
-    var values = await inspector.loadField(keysAndValues, 'values');
-    var keysInstance = await instanceFor(keys);
-    var valuesInstance = await instanceFor(values);
+    var keysAndValues = await inspector.jsCallFunctionOn(map, expression, [],
+        returnByValue: true);
     var associations = <MapAssociation>[];
-    Map.fromIterables(keysInstance.elements, valuesInstance.elements)
-        .forEach((key, value) {
+    for (var each in keysAndValues.value as List) {
       associations.add(MapAssociation()
-        ..key = key
-        ..value = value);
-    });
+        ..key = await instanceRefFor(each['key'])
+        ..value = await instanceRefFor(each['value']));
+    }
     return associations;
   }
 
@@ -194,12 +205,12 @@ class InstanceHelper extends Domain {
       const sdk = $loadModule("dart_sdk");
       const sdk_utils = sdk.dart;
       const fields = sdk_utils.getFields(sdk_utils.getType(this)) || [];
-      if (!fields && (dart_sdk._interceptors.JSArray.is(this) ||
+      if (!fields && (dart_sdk._interceptors.JSArray.is(this) || 
           dart_sdk._js_helper.InternalMap.is(this))) {
         // Trim off the 'length' property.
         const fields = allJsProperties.slice(0, allJsProperties.length -1);
         return fields.join(',');
-      }
+      } 
       const privateFields = sdk_utils.getOwnPropertySymbols(fields);
       const nonSymbolNames = privateFields.map(sym => sym.description);
       const publicFieldNames = sdk_utils.getOwnPropertyNames(fields);
@@ -246,7 +257,7 @@ class InstanceHelper extends Domain {
       case 'string':
         return InstanceRef(
             id: dartIdFor(remoteObject.value),
-            classRef: classRefForString,
+            classRef: _classRefForString,
             kind: InstanceKind.kString)
           ..valueAsString = remoteObject.value as String;
       case 'number':
@@ -260,7 +271,7 @@ class InstanceHelper extends Domain {
           return _primitiveInstance(InstanceKind.kNull, remoteObject);
         }
         var metaData = await ClassMetaData.metaDataFor(
-            inspector.remoteDebugger, remoteObject, inspector);
+            _remoteDebugger, remoteObject, inspector);
         if (metaData == null) return null;
         if (metaData.jsName == 'JSArray') {
           return InstanceRef(
@@ -282,18 +293,18 @@ class InstanceHelper extends Domain {
             id: remoteObject.objectId,
             classRef: metaData.classRef);
       case 'function':
-        var functionMetaData = await FunctionMetaData.metaDataFor(
-            inspector.remoteDebugger, remoteObject);
+        var functionMetaData =
+            await FunctionMetaData.metaDataFor(_remoteDebugger, remoteObject);
         return InstanceRef(
             kind: InstanceKind.kClosure,
             id: remoteObject.objectId,
-            classRef: classRefForClosure)
+            classRef: _classRefForClosure)
           // TODO(grouma) - fill this in properly.
           ..closureFunction = FuncRef(
               name: functionMetaData.name,
               id: createId(),
               // TODO(alanknight): The right ClassRef
-              owner: classRefForUnknown,
+              owner: _classRefForUnknown,
               isConst: false,
               isStatic: false)
           ..closureContext = (ContextRef()..length = 0);
