@@ -15,6 +15,7 @@ import '../../dwds.dart' show LogWriter;
 import '../connections/app_connection.dart';
 import '../debugging/debugger.dart';
 import '../debugging/inspector.dart';
+import '../debugging/instance.dart';
 import '../debugging/location.dart';
 import '../debugging/modules.dart';
 import '../debugging/remote_debugger.dart';
@@ -53,7 +54,7 @@ class ChromeProxyService implements VmServiceInterface {
   final RemoteDebugger remoteDebugger;
 
   /// Provides debugger-related functionality.
-  Future<Debugger> get _debugger => _debuggerCompleter.future;
+  Future<Debugger> get debugger => _debuggerCompleter.future;
 
   final AssetHandler _assetHandler;
 
@@ -127,7 +128,10 @@ class ChromeProxyService implements VmServiceInterface {
 
     _locations.clearCache();
     _modules.initialize();
-    (await _debugger).notifyPausedAtStart();
+    (await debugger).notifyPausedAtStart();
+
+    var instanceHelper =
+        InstanceHelper(await debugger, remoteDebugger, appInspectorProvider);
 
     _inspector = await AppInspector.initialize(
       appConnection,
@@ -135,11 +139,12 @@ class ChromeProxyService implements VmServiceInterface {
       _assetHandler,
       _locations,
       uri,
-      await _debugger,
+      instanceHelper,
+      (await debugger).pauseState,
     );
 
     unawaited(appConnection.onStart.then((_) async {
-      await (await _debugger).resumeFromStart();
+      await (await debugger).resumeFromStart();
     }));
 
     var isolateRef = _inspector.isolateRef;
@@ -201,8 +206,7 @@ class ChromeProxyService implements VmServiceInterface {
   @override
   Future<Breakpoint> addBreakpoint(String isolateId, String scriptId, int line,
           {int column}) async =>
-      (await _debugger)
-          .addBreakpoint(isolateId, scriptId, line, column: column);
+      (await debugger).addBreakpoint(isolateId, scriptId, line, column: column);
 
   @override
   Future<Breakpoint> addBreakpointAtEntry(String isolateId, String functionId) {
@@ -215,7 +219,7 @@ class ChromeProxyService implements VmServiceInterface {
       {int column}) async {
     var dartUri = DartUri(scriptUri, uri);
     var ref = await _inspector.scriptRefFor(dartUri.serverPath);
-    return (await _debugger)
+    return (await debugger)
         .addBreakpoint(isolateId, ref.id, line, column: column);
   }
 
@@ -325,7 +329,7 @@ $loadModule("dart_sdk").developer.invokeExtension(
   /// Returns null if the corresponding isolate is not paused.
   @override
   Future<Stack> getStack(String isolateId) async =>
-      (await _debugger).getStack(isolateId);
+      (await debugger).getStack(isolateId);
 
   @override
   Future<VM> getVM() async {
@@ -405,7 +409,7 @@ $loadModule("dart_sdk").developer.invokeExtension(
   }
 
   @override
-  Future<Success> pause(String isolateId) async => (await _debugger).pause();
+  Future<Success> pause(String isolateId) async => (await debugger).pause();
 
   @override
   Future<Success> registerService(String service, String alias) async {
@@ -421,13 +425,13 @@ $loadModule("dart_sdk").developer.invokeExtension(
   @override
   Future<Success> removeBreakpoint(
           String isolateId, String breakpointId) async =>
-      (await _debugger).removeBreakpoint(isolateId, breakpointId);
+      (await debugger).removeBreakpoint(isolateId, breakpointId);
 
   @override
   Future<Success> resume(String isolateId,
       {String step, int frameIndex}) async {
     if (_inspector.appConnection.isStarted) {
-      return await (await _debugger)
+      return await (await debugger)
           .resume(isolateId, step: step, frameIndex: frameIndex);
     } else {
       _inspector.appConnection.runMain();
@@ -437,7 +441,7 @@ $loadModule("dart_sdk").developer.invokeExtension(
 
   @override
   Future<Success> setExceptionPauseMode(String isolateId, String mode) async =>
-      (await _debugger).setExceptionPauseMode(isolateId, mode);
+      (await debugger).setExceptionPauseMode(isolateId, mode);
 
   @override
   Future<Success> setFlag(String name, String value) {
@@ -629,6 +633,19 @@ const _stderrTypes = ['error'];
 
 /// The `type`s of [ConsoleAPIEvent]s that are treated as `stdout` logs.
 const _stdoutTypes = ['log', 'info', 'warning'];
+
+/// Throws an [ExceptionDetails] object if `exceptionDetails` is present on the
+/// result.
+void handleErrorIfPresent(WipResponse response,
+    {String evalContents, Object additionalDetails}) {
+  if (response == null) return;
+  if (response.result.containsKey('exceptionDetails')) {
+    throw ChromeDebugException(
+        response.result['exceptionDetails'] as Map<String, dynamic>,
+        evalContents: evalContents,
+        additionalDetails: additionalDetails);
+  }
+}
 
 class ChromeDebugException extends ExceptionDetails implements Exception {
   /// Optional, additional information about the exception.

@@ -6,7 +6,6 @@ import 'dart:convert';
 
 import 'package:async/async.dart';
 import 'package:build/build.dart';
-import 'package:crypto/crypto.dart';
 
 import 'meta_module.dart';
 import 'modules.dart';
@@ -38,19 +37,14 @@ class DecodingCache<T> {
       Resource<DecodingCache<T>>(() => DecodingCache._(fromBytes, toBytes),
           dispose: (c) => c._dispose());
 
-  final _cached = <AssetId, _Entry<T>>{};
+  final _cached = <AssetId, Future<Result<T>>>{};
 
   final T Function(List<int>) _fromBytes;
   final List<int> Function(T) _toBytes;
 
   DecodingCache._(this._fromBytes, this._toBytes);
 
-  void _dispose() {
-    _cached.removeWhere((_, entry) => entry.digest == null);
-    for (var entry in _cached.values) {
-      entry.needsCheck = true;
-    }
-  }
+  void _dispose() => _cached.clear();
 
   /// Find and deserialize a [T] stored in [id].
   ///
@@ -59,29 +53,9 @@ class DecodingCache<T> {
   /// content dependencies will be tracked through [reader].
   Future<T> find(AssetId id, AssetReader reader) async {
     if (!await reader.canRead(id)) return null;
-    _Entry<T> entry;
-    if (!_cached.containsKey(id)) {
-      entry = _cached[id] = _Entry()
-        ..needsCheck = false
-        ..value = Result.capture(reader.readAsBytes(id).then(_fromBytes))
-        ..digest = Result.capture(reader.digest(id));
-    } else {
-      entry = _cached[id];
-      if (entry.needsCheck) {
-        await (entry.onGoingCheck ??= () async {
-          var previousDigest = await Result.release(entry.digest);
-          entry.digest = Result.capture(reader.digest(id));
-          if (await Result.release(entry.digest) != previousDigest) {
-            entry.value =
-                Result.capture(reader.readAsBytes(id).then(_fromBytes));
-          }
-          entry
-            ..needsCheck = false
-            ..onGoingCheck = null;
-        }());
-      }
-    }
-    return Result.release(entry.value);
+    var result = _cached.putIfAbsent(
+        id, () => Result.capture(reader.readAsBytes(id).then(_fromBytes)));
+    return Result.release(result);
   }
 
   /// Serialized and write a [T] to [id].
@@ -90,15 +64,6 @@ class DecodingCache<T> {
   /// instances without deserializing it.
   Future<void> write(AssetId id, AssetWriter writer, T instance) async {
     await writer.writeAsBytes(id, _toBytes(instance));
-    _cached[id] = _Entry()
-      ..needsCheck = false
-      ..value = Result.capture(Future.value(instance));
+    _cached[id] = Result.capture(Future.value(instance));
   }
-}
-
-class _Entry<T> {
-  bool needsCheck = false;
-  Future<Result<T>> value;
-  Future<Result<Digest>> digest;
-  Future<void> onGoingCheck;
 }

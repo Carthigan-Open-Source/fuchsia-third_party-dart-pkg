@@ -1,5 +1,5 @@
 dart:
-  - dev
+  - dev/release/2.6.0-dev.1.0
 
 stages:
   - analyze_and_format:
@@ -13,9 +13,6 @@ stages:
     # Run the script directly - running from snapshot has issues for packages
     # that are depended on by build_runner itself.
     - command: dart $(pub run build_runner generate-build-script) test --delete-conflicting-outputs -- -P presubmit
-      os:
-        - linux
-        - windows
 
 cache:
   directories:
