@@ -4,12 +4,25 @@
 
 import 'dart:async';
 
+/// A utility to end a stream based on an external trigger.
+extension TakeUntil<T> on Stream<T> {
+  /// Returns a stream which emits values from the source stream until [trigger]
+  /// fires.
+  ///
+  /// Completing [trigger] differs from canceling a subscription in that values
+  /// which are emitted before the trigger, but have further asynchronous delays
+  /// in transformations following the takeUtil, will still go through.
+  /// Cancelling a subscription immediately stops values.
+  Stream<T> takeUntil(Future<void> trigger) => transform(_TakeUntil(trigger));
+}
+
 /// Emits values from the stream until [trigger] fires.
 ///
 /// Completing [trigger] differs from canceling a subscription in that values
 /// which are emitted before the trigger, but have further asynchronous delays
 /// in transformations following the takeUtil, will still go through. Cancelling
 /// a subscription immediately stops values.
+@Deprecated('Use the extension instead')
 StreamTransformer<T, T> takeUntil<T>(Future<void> trigger) =>
     _TakeUntil(trigger);
 
