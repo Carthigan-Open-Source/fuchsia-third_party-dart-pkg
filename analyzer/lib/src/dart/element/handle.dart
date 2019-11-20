@@ -6,6 +6,7 @@ import 'package:analyzer/dart/analysis/session.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/constant/value.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/src/dart/element/element.dart';
 import 'package:analyzer/src/generated/engine.dart';
@@ -13,6 +14,7 @@ import 'package:analyzer/src/generated/java_engine.dart';
 import 'package:analyzer/src/generated/resolver.dart';
 import 'package:analyzer/src/generated/source.dart';
 import 'package:analyzer/src/generated/utilities_dart.dart';
+import 'package:meta/meta.dart';
 
 /**
  * A handle to a [ClassElement].
@@ -70,6 +72,9 @@ class ClassElementHandle extends ElementHandle implements ClassElement {
   bool get isAbstract => actualElement.isAbstract;
 
   @override
+  bool get isDartCoreObject => actualElement.isDartCoreObject;
+
+  @override
   bool get isEnum => actualElement.isEnum;
 
   @override
@@ -113,6 +118,9 @@ class ClassElementHandle extends ElementHandle implements ClassElement {
   InterfaceType get supertype => actualElement.supertype;
 
   @override
+  InterfaceType get thisType => actualElement.thisType;
+
+  @override
   InterfaceType get type => actualElement.type;
 
   @override
@@ -143,6 +151,17 @@ class ClassElementHandle extends ElementHandle implements ClassElement {
   @override
   PropertyAccessorElement getSetter(String setterName) =>
       actualElement.getSetter(setterName);
+
+  @override
+  InterfaceType instantiate({
+    @required List<DartType> typeArguments,
+    @required NullabilitySuffix nullabilitySuffix,
+  }) {
+    return actualElement.instantiate(
+      typeArguments: typeArguments,
+      nullabilitySuffix: nullabilitySuffix,
+    );
+  }
 
   @override
   MethodElement lookUpConcreteMethod(
@@ -212,6 +231,9 @@ class CompilationUnitElementHandle extends ElementHandle
 
   @override
   List<ClassElement> get enums => actualElement.enums;
+
+  @override
+  List<ExtensionElement> get extensions => actualElement.extensions;
 
   @override
   List<FunctionElement> get functions => actualElement.functions;
@@ -760,6 +782,17 @@ class FunctionTypeAliasElementHandle extends ElementHandle
   @override
   FunctionType instantiate(List<DartType> argumentTypes) =>
       actualElement.instantiate(argumentTypes);
+
+  @override
+  FunctionType instantiate2({
+    @required List<DartType> typeArguments,
+    @required NullabilitySuffix nullabilitySuffix,
+  }) {
+    return actualElement.instantiate2(
+      typeArguments: typeArguments,
+      nullabilitySuffix: nullabilitySuffix,
+    );
+  }
 }
 
 /**
@@ -807,6 +840,17 @@ class GenericTypeAliasElementHandle extends ElementHandle
   @override
   FunctionType instantiate(List<DartType> argumentTypes) =>
       actualElement.instantiate(argumentTypes);
+
+  @override
+  FunctionType instantiate2({
+    @required List<DartType> typeArguments,
+    @required NullabilitySuffix nullabilitySuffix,
+  }) {
+    return actualElement.instantiate2(
+      typeArguments: typeArguments,
+      nullabilitySuffix: nullabilitySuffix,
+    );
+  }
 }
 
 /**
@@ -894,9 +938,6 @@ class LibraryElementHandle extends ElementHandle implements LibraryElement {
   LibraryElement get actualElement => super.actualElement as LibraryElement;
 
   @override
-  bool get isNonNullableByDefault => actualElement.isNonNullableByDefault;
-
-  @override
   CompilationUnitElement get definingCompilationUnit =>
       actualElement.definingCompilationUnit;
 
@@ -938,6 +979,9 @@ class LibraryElementHandle extends ElementHandle implements LibraryElement {
 
   @override
   bool get isInSdk => actualElement.isInSdk;
+
+  @override
+  bool get isNonNullableByDefault => actualElement.isNonNullableByDefault;
 
   @override
   ElementKind get kind => ElementKind.LIBRARY;
@@ -990,9 +1034,6 @@ class LocalVariableElementHandle extends VariableElementHandle
       super.actualElement as LocalVariableElement;
 
   @override
-  bool get isLate => actualElement.isLate;
-
-  @override
   ElementKind get kind => ElementKind.LOCAL_VARIABLE;
 
   @override
@@ -1032,11 +1073,6 @@ class MethodElementHandle extends ExecutableElementHandle
   @deprecated
   @override
   MethodDeclaration computeNode() => actualElement.computeNode();
-
-  @deprecated
-  @override
-  FunctionType getReifiedType(DartType objectType) =>
-      actualElement.getReifiedType(objectType);
 }
 
 /**
@@ -1183,9 +1219,6 @@ abstract class PropertyInducingElementHandle extends VariableElementHandle
   @override
   bool get isConstantEvaluated => actualElement.isConstantEvaluated;
 
-  @override
-  bool get isLate => actualElement.isLate;
-
   @deprecated
   @override
   DartType get propagatedType => null;
@@ -1242,6 +1275,13 @@ class TypeParameterElementHandle extends ElementHandle
 
   @override
   TypeParameterType get type => actualElement.type;
+
+  @override
+  TypeParameterType instantiate({
+    @required NullabilitySuffix nullabilitySuffix,
+  }) {
+    return actualElement.instantiate(nullabilitySuffix: nullabilitySuffix);
+  }
 }
 
 /**
@@ -1278,6 +1318,9 @@ abstract class VariableElementHandle extends ElementHandle
 
   @override
   bool get isFinal => actualElement.isFinal;
+
+  @override
+  bool get isLate => actualElement.isLate;
 
   @deprecated
   @override

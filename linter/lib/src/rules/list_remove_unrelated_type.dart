@@ -128,17 +128,17 @@ class ListRemoveUnrelatedType extends LintRule implements NodeLintRule {
             group: Group.errors);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this, context.typeSystem);
     registry.addMethodInvocation(this, visitor);
   }
 }
 
 class _Visitor extends UnrelatedTypesProcessors {
-  static final _DEFINITION = new InterfaceTypeDefinition('List', 'dart.core');
+  static final _DEFINITION = InterfaceTypeDefinition('List', 'dart.core');
 
-  _Visitor(LintRule rule) : super(rule);
+  _Visitor(LintRule rule, TypeSystem typeSystem) : super(rule, typeSystem);
 
   @override
   InterfaceTypeDefinition get definition => _DEFINITION;

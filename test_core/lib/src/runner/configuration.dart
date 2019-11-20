@@ -51,6 +51,14 @@ class Configuration {
   bool get pauseAfterLoad => _pauseAfterLoad ?? false;
   final bool _pauseAfterLoad;
 
+  /// Whether to run browsers in their respective debug modes
+  bool get debug => pauseAfterLoad || (_debug ?? false) || _coverage != null;
+  final bool _debug;
+
+  /// The output folder for coverage gathering
+  String get coverage => _coverage;
+  final String _coverage;
+
   /// The path to the file from which to load more configuration information.
   ///
   /// This is *not* resolved automatically.
@@ -210,10 +218,12 @@ class Configuration {
       {bool help,
       bool version,
       bool pauseAfterLoad,
+      bool debug,
       bool color,
       String configurationPath,
       String dart2jsPath,
       String reporter,
+      String coverage,
       int pubServePort,
       int concurrency,
       int shardIndex,
@@ -239,6 +249,7 @@ class Configuration {
       BooleanSelector excludeTags,
       Map<BooleanSelector, SuiteConfiguration> tags,
       Map<PlatformSelector, SuiteConfiguration> onPlatform,
+      int testRandomizeOrderingSeed,
 
       // Test-level configuration
       Timeout timeout,
@@ -254,10 +265,12 @@ class Configuration {
         help: help,
         version: version,
         pauseAfterLoad: pauseAfterLoad,
+        debug: debug,
         color: color,
         configurationPath: configurationPath,
         dart2jsPath: dart2jsPath,
         reporter: reporter,
+        coverage: coverage,
         pubServePort: pubServePort,
         concurrency: concurrency,
         shardIndex: shardIndex,
@@ -282,6 +295,7 @@ class Configuration {
             excludeTags: excludeTags,
             tags: tags,
             onPlatform: onPlatform,
+            testRandomizeOrderingSeed: testRandomizeOrderingSeed,
 
             // Test-level configuration
             timeout: timeout,
@@ -311,10 +325,12 @@ class Configuration {
       {bool help,
       bool version,
       bool pauseAfterLoad,
+      bool debug,
       bool color,
       String configurationPath,
       String dart2jsPath,
       String reporter,
+      String coverage,
       int pubServePort,
       int concurrency,
       this.shardIndex,
@@ -332,10 +348,12 @@ class Configuration {
       : _help = help,
         _version = version,
         _pauseAfterLoad = pauseAfterLoad,
+        _debug = debug,
         _color = color,
         _configurationPath = configurationPath,
         _dart2jsPath = dart2jsPath,
         _reporter = reporter,
+        _coverage = coverage,
         pubServeUrl = pubServePort == null
             ? null
             : Uri.parse("http://localhost:$pubServePort"),
@@ -457,6 +475,7 @@ class Configuration {
         configurationPath: other._configurationPath ?? _configurationPath,
         dart2jsPath: other._dart2jsPath ?? _dart2jsPath,
         reporter: other._reporter ?? _reporter,
+        coverage: other._coverage ?? _coverage,
         pubServePort: (other.pubServeUrl ?? pubServeUrl)?.port,
         concurrency: other._concurrency ?? _concurrency,
         shardIndex: other.shardIndex ?? shardIndex,
@@ -522,6 +541,7 @@ class Configuration {
       BooleanSelector excludeTags,
       Map<BooleanSelector, SuiteConfiguration> tags,
       Map<PlatformSelector, SuiteConfiguration> onPlatform,
+      int testRandomizeOrderingSeed,
 
       // Test-level configuration
       Timeout timeout,
@@ -563,6 +583,7 @@ class Configuration {
             excludeTags: excludeTags,
             tags: tags,
             onPlatform: onPlatform,
+            testRandomizeOrderingSeed: testRandomizeOrderingSeed,
             timeout: timeout,
             verboseTrace: verboseTrace,
             chainStackTraces: chainStackTraces,

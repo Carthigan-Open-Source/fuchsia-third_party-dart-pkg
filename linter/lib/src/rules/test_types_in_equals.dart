@@ -3,7 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/standard_resolution_map.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:linter/src/analyzer.dart';
 
@@ -77,9 +76,9 @@ class TestTypesInEquals extends LintRule implements NodeLintRule {
             group: Group.errors);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addAsExpression(this, visitor);
   }
 }
@@ -98,14 +97,9 @@ class _Visitor extends SimpleAstVisitor<void> {
       return;
     }
 
-    SimpleIdentifier identifier = node.expression;
+    SimpleIdentifier identifier = node.expression as SimpleIdentifier;
     var parameters = declaration.parameters;
-    String parameterName = parameters == null
-        ? null
-        : resolutionMap
-            .parameterElementsForFormalParameterList(parameters)
-            ?.first
-            ?.name;
+    String parameterName = parameters?.parameterElements?.first?.name;
     if (identifier.name == parameterName) {
       rule.reportLint(node);
     }

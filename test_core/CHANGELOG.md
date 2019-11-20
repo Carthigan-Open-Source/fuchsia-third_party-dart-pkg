@@ -1,3 +1,62 @@
+## 0.2.15
+
+* Add a `StringSink` argument to reporters to prepare for reporting to a file.
+* Add --test-randomize-ordering-seed` argument to randomize test
+execution order based on a provided seed
+* Depend on the latest `test_api`.
+
+## 0.2.14
+
+* Support the latest `package:analyzer`.
+* Update to latest `package:matcher`. Improves output for instances of private
+  classes.
+
+## 0.2.13
+
+* Depend on the latest `package:test_api`.
+
+## 0.2.12
+
+* Conditionally import coverage logic in `engine.dart`. This ensures the engine
+  is platform agnostic.
+
+## 0.2.11
+
+* Implement code coverage gathering for VM tests.
+
+## 0.2.10
+
+* Add a `--debug` argument for running the VM/Chrome in debug mode.
+
+## 0.2.9+2
+
+* Depend on the latest `test_api`.
+
+## 0.2.9+1
+
+* Allow the latest `package:vm_service`.
+
+## 0.2.9
+
+* Mark `package:test_core` as deprecated to prevent accidental use.
+* Depend on the latest `test_api`.
+
+## 0.2.8
+
+* Depend on `vm_service` instead of `vm_service_lib`.
+* Drop dependency on `pub_semver`.
+* Allow `analyzer` version `0.38.x`.
+
+## 0.2.7
+
+* Depend on `vm_service_lib` instead of `vm_service_client`.
+* Depend on latest `package:analyzer`.
+
+## 0.2.6
+
+* Internal cleanup - fix lints.
+* Use the latest `test_api`.
+
 ## 0.2.5
 
 * Fix an issue where non-completed tests were considered passing.

@@ -3,7 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/standard_resolution_map.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:linter/src/analyzer.dart';
@@ -76,28 +75,30 @@ class PublicMemberApiDocs extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this, context);
     registry.addClassDeclaration(this, visitor);
     registry.addClassTypeAlias(this, visitor);
     registry.addCompilationUnit(this, visitor);
     registry.addConstructorDeclaration(this, visitor);
     registry.addEnumConstantDeclaration(this, visitor);
     registry.addEnumDeclaration(this, visitor);
+    registry.addExtensionDeclaration(this, visitor);
     registry.addFieldDeclaration(this, visitor);
     registry.addFunctionTypeAlias(this, visitor);
+    // todo (pq): add mixins
     registry.addTopLevelVariableDeclaration(this, visitor);
   }
 }
 
 class _Visitor extends SimpleAstVisitor {
-  InheritanceManager2 manager;
+  final LintRule rule;
+  final LinterContext context;
+
   bool isInLibFolder;
 
-  final LintRule rule;
-
-  _Visitor(this.rule);
+  _Visitor(this.rule, this.context);
 
   bool check(Declaration node) {
     if (node.documentationComment == null && !isOverridingMember(node)) {
@@ -107,8 +108,8 @@ class _Visitor extends SimpleAstVisitor {
     return false;
   }
 
-  ExecutableElement getOverriddenMember(Element member) {
-    if (member == null || manager == null) {
+  Element getOverriddenMember(Element member) {
+    if (member == null) {
       return null;
     }
 
@@ -118,9 +119,10 @@ class _Visitor extends SimpleAstVisitor {
       return null;
     }
     Uri libraryUri = classElement.library.source.uri;
-    return manager
-        .getInherited(classElement.type, new Name(libraryUri, member.name))
-        ?.element;
+    return context.inheritanceManager.getInherited(
+      classElement.thisType,
+      Name(libraryUri, member.name),
+    );
   }
 
   bool isOverridingMember(Declaration node) =>
@@ -169,10 +171,10 @@ class _Visitor extends SimpleAstVisitor {
       if (getter == null) {
         Uri libraryUri = node.declaredElement.library.source.uri;
         // Look for an inherited getter.
-        ExecutableElement getter = manager
-            .getMember(node.declaredElement.type,
-                new Name(libraryUri, setter.name.name))
-            ?.element;
+        Element getter = context.inheritanceManager.getMember(
+          node.declaredElement.thisType,
+          Name(libraryUri, setter.name.name),
+        );
         if (getter is PropertyAccessorElement) {
           if (getter.documentationComment != null) {
             continue;
@@ -199,16 +201,9 @@ class _Visitor extends SimpleAstVisitor {
 
   @override
   visitCompilationUnit(CompilationUnit node) {
-    // Ignore this compilation unit if its not in the lib/ folder.
+    // Ignore this compilation unit if it's not in the lib/ folder.
     isInLibFolder = isDefinedInLib(node);
     if (!isInLibFolder) return;
-
-    LibraryElement library = node == null
-        ? null
-        : resolutionMap.elementDeclaredByCompilationUnit(node)?.library;
-    manager = library == null
-        ? null
-        : new InheritanceManager2(library.context.typeSystem);
 
     Map<String, FunctionDeclaration> getters = <String, FunctionDeclaration>{};
     List<FunctionDeclaration> setters = <FunctionDeclaration>[];
@@ -221,7 +216,7 @@ class _Visitor extends SimpleAstVisitor {
     // Identify getter/setter pairs.
     for (CompilationUnitMember member in node.declarations) {
       if (member is FunctionDeclaration) {
-        Identifier name = member.name;
+        var name = member.name;
         if (!isPrivate(name) && name.name != 'main') {
           if (member.isGetter) {
             getters[member.name.name] = member;
@@ -281,6 +276,57 @@ class _Visitor extends SimpleAstVisitor {
     if (!isPrivate(node.name)) {
       check(node);
     }
+  }
+
+  @override
+  visitExtensionDeclaration(ExtensionDeclaration node) {
+    if (!isInLibFolder) return;
+
+    if (node.name == null || isPrivate(node.name)) {
+      return;
+    }
+
+    check(node);
+
+    // Check methods
+
+    Map<String, MethodDeclaration> getters = <String, MethodDeclaration>{};
+    List<MethodDeclaration> setters = <MethodDeclaration>[];
+
+    // Non-getters/setters.
+    List<MethodDeclaration> methods = <MethodDeclaration>[];
+
+    // Identify getter/setter pairs.
+    for (ClassMember member in node.members) {
+      if (member is MethodDeclaration && !isPrivate(member.name)) {
+        if (member.isGetter) {
+          getters[member.name.name] = member;
+        } else if (member.isSetter) {
+          setters.add(member);
+        } else {
+          methods.add(member);
+        }
+      }
+    }
+
+    // Check all getters, and collect offenders along the way.
+    Set<MethodDeclaration> missingDocs = <MethodDeclaration>{};
+    for (MethodDeclaration getter in getters.values) {
+      if (check(getter)) {
+        missingDocs.add(getter);
+      }
+    }
+
+    // But only setters whose getter is missing a doc.
+    for (MethodDeclaration setter in setters) {
+      MethodDeclaration getter = getters[setter.name.name];
+      if (getter != null && missingDocs.contains(getter)) {
+        check(setter);
+      }
+    }
+
+    // Check remaining methods.
+    methods.forEach(check);
   }
 
   @override

@@ -12,12 +12,12 @@ void _addNodeComparisons(Expression node, Set<Expression> comparisons) {
   if (_isComparison(node)) {
     comparisons.add(node);
   } else if (_isBooleanOperation(node)) {
-    comparisons.addAll(_extractComparisons(node));
+    comparisons.addAll(_extractComparisons(node as BinaryExpression));
   }
 }
 
 Set<Expression> _extractComparisons(BinaryExpression node) {
-  final Set<Expression> comparisons = new HashSet<Expression>.identity();
+  final Set<Expression> comparisons = HashSet<Expression>.identity();
   if (_isComparison(node)) {
     comparisons.add(node);
   }
@@ -76,8 +76,8 @@ class ContradictoryComparisons {
 
 class TestedExpressions {
   final Expression testingExpression;
-  final LinkedHashSet<Expression> truths;
-  final LinkedHashSet<Expression> negations;
+  final Set<Expression> truths;
+  final Set<Expression> negations;
   LinkedHashSet<ContradictoryComparisons> _contradictions;
 
   TestedExpressions(this.testingExpression, this.truths, this.negations);
@@ -94,14 +94,14 @@ class TestedExpressions {
         ? [binaryExpression.leftOperand, binaryExpression.rightOperand]
         : [testingExpression];
     _contradictions = _findContradictoryComparisons(
-        new LinkedHashSet.from(facts),
+        LinkedHashSet.from(facts),
         binaryExpression != null
             ? binaryExpression.operator.type
             : TokenType.AMPERSAND_AMPERSAND);
 
     if (_contradictions.isEmpty) {
       Set<Expression> set = (binaryExpression != null
-          ? _extractComparisons(testingExpression)
+          ? _extractComparisons(testingExpression as BinaryExpression)
           : {testingExpression})
         ..addAll(truths)
         ..addAll(negations);
@@ -124,16 +124,17 @@ class TestedExpressions {
     final Iterable<Expression> binaryExpressions =
         comparisons.whereType<BinaryExpression>().toSet();
     LinkedHashSet<ContradictoryComparisons> contradictions =
-        new LinkedHashSet.identity();
+        LinkedHashSet.identity();
 
     if (testingExpression is SimpleIdentifier) {
-      SimpleIdentifier identifier = testingExpression;
+      SimpleIdentifier identifier = testingExpression as SimpleIdentifier;
       bool sameIdentifier(n) =>
           n is SimpleIdentifier && identifier.staticElement == n.staticElement;
       if (negations.any(sameIdentifier)) {
-        SimpleIdentifier otherIdentifier = negations.firstWhere(sameIdentifier);
+        SimpleIdentifier otherIdentifier =
+            negations.firstWhere(sameIdentifier) as SimpleIdentifier;
         contradictions
-            .add(new ContradictoryComparisons(otherIdentifier, identifier));
+            .add(ContradictoryComparisons(otherIdentifier, identifier));
       }
     }
 
@@ -156,7 +157,7 @@ class TestedExpressions {
           return;
         }
 
-        final BinaryExpression otherExpression = c;
+        final BinaryExpression otherExpression = c as BinaryExpression;
 
         final String bcLeftOperand = otherExpression.leftOperand.toString();
         final String bcRightOperand = otherExpression.rightOperand.toString();
@@ -172,7 +173,7 @@ class TestedExpressions {
 
         if (isNegationOrComparison && sameOperands) {
           contradictions
-              .add(new ContradictoryComparisons(otherExpression, expression));
+              .add(ContradictoryComparisons(otherExpression, expression));
         }
       });
     });
@@ -194,7 +195,7 @@ class TestedExpressions {
 
         LinkedHashSet<ContradictoryComparisons> set =
             _findContradictoryComparisons(
-                new HashSet.from([ex.leftOperand, ex.rightOperand]),
+                HashSet.from([ex.leftOperand, ex.rightOperand]),
                 ex.operator.type);
         expressions.addAll(set);
       };

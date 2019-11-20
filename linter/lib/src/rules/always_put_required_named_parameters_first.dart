@@ -34,9 +34,9 @@ class AlwaysPutRequiredNamedParametersFirst extends LintRule
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addFormalParameterList(this, visitor);
   }
 }
@@ -49,8 +49,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   @override
   void visitFormalParameterList(FormalParameterList node) {
     bool nonRequiredSeen = false;
-    for (DefaultFormalParameter param
-        in node.parameters.where((p) => p.isNamed)) {
+    for (FormalParameter param in node.parameters.where((p) => p.isNamed)) {
       if (param.declaredElement.hasRequired) {
         if (nonRequiredSeen) {
           rule.reportLintForToken(param.identifier.token);

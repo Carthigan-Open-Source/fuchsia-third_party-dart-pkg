@@ -1,3 +1,31 @@
+# 1.3.3
+
+* Support `package:analyzer` `0.39.0`.
+
+# 1.3.2
+
+* Restore the code that publishes the dart-style npm package.
+* Preserve comma after nullable function-typed parameters (#862).
+
+# 1.3.1
+
+* Fix crash in formatting complex method chains (#855).
+
+# 1.3.0
+
+* Add support for formatting extension methods (#830).
+* Format `?` in types.
+* Format the `late` modifier.
+* Format the `required` modifier.
+* Better formatting of empty spread collections (#831).
+* Don't force split before `.` when the target is parenthesized (#704).
+
+# 1.2.10
+
+* Format null assertion operators.
+* Better formatting for invocation expressions inside method call chains.
+* Support `package:analyzer` `0.38.0`.
+
 # 1.2.9
 
 * Support `package:analyzer` `0.37.0`.

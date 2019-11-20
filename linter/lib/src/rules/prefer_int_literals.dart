@@ -41,9 +41,9 @@ class PreferIntLiterals extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    registry.addDoubleLiteral(this, new _Visitor(this));
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    registry.addDoubleLiteral(this, _Visitor(this));
   }
 }
 

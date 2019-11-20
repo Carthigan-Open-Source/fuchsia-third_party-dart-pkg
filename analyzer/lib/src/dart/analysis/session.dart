@@ -12,8 +12,8 @@ import 'package:analyzer/dart/analysis/uri_converter.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/file_system/file_system.dart';
 import 'package:analyzer/src/dart/analysis/driver.dart' as driver;
-import 'package:analyzer/src/dart/analysis/top_level_declaration.dart';
 import 'package:analyzer/src/dart/analysis/uri_converter.dart';
+import 'package:analyzer/src/dart/element/type_provider.dart';
 import 'package:analyzer/src/generated/engine.dart' show AnalysisOptionsImpl;
 import 'package:analyzer/src/generated/resolver.dart';
 import 'package:analyzer/src/generated/source.dart';
@@ -89,6 +89,12 @@ class AnalysisSessionImpl implements AnalysisSession {
   }
 
   @override
+  FileResult getFile(String path) {
+    _checkConsistency();
+    return _driver.getFileSync(path);
+  }
+
+  @override
   Future<LibraryElement> getLibraryByUri(String uri) async {
     // TODO(brianwilkerson) Determine whether this await is necessary.
     await null;
@@ -159,13 +165,6 @@ class AnalysisSessionImpl implements AnalysisSession {
   }
 
   @override
-  Future<List<TopLevelDeclarationInSource>> getTopLevelDeclarations(
-      String name) {
-    _checkConsistency();
-    return _driver.getTopLevelNameDeclarations(name);
-  }
-
-  @override
   Future<UnitElementResult> getUnitElement(String path) {
     _checkConsistency();
     return _driver.getUnitElement(path);
@@ -220,6 +219,7 @@ class SynchronousSession {
     return _typeSystem ??= Dart2TypeSystem(
       typeProvider,
       implicitCasts: analysisOptions.implicitCasts,
+      strictInference: analysisOptions.strictInference,
     );
   }
 

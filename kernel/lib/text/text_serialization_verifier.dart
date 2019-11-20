@@ -396,6 +396,12 @@ class TextSerializationVerifier implements Visitor<void> {
   }
 
   @override
+  void visitFileUriExpression(FileUriExpression node) {
+    storeLastSeenUriAndOffset(node);
+    node.visitChildren(this);
+  }
+
+  @override
   void visitSymbolConstant(SymbolConstant node) {
     storeLastSeenUriAndOffset(node);
     node.visitChildren(this);
@@ -601,6 +607,12 @@ class TextSerializationVerifier implements Visitor<void> {
 
   @override
   void visitClass(Class node) {
+    storeLastSeenUriAndOffset(node);
+    node.visitChildren(this);
+  }
+
+  @override
+  void visitExtension(Extension node) {
     storeLastSeenUriAndOffset(node);
     node.visitChildren(this);
   }
@@ -925,6 +937,12 @@ class TextSerializationVerifier implements Visitor<void> {
 
   @override
   void visitNot(Not node) {
+    storeLastSeenUriAndOffset(node);
+    makeExpressionRoundTrip(node);
+  }
+
+  @override
+  void visitNullCheck(NullCheck node) {
     storeLastSeenUriAndOffset(node);
     makeExpressionRoundTrip(node);
   }

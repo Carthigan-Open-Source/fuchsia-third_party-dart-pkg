@@ -17,6 +17,7 @@ import 'package:analyzer/src/dart/constant/evaluation.dart';
 import 'package:analyzer/src/dart/constant/potentially_constant.dart';
 import 'package:analyzer/src/dart/constant/value.dart';
 import 'package:analyzer/src/dart/element/element.dart';
+import 'package:analyzer/src/diagnostic/diagnostic_factory.dart';
 import 'package:analyzer/src/error/codes.dart';
 import 'package:analyzer/src/generated/engine.dart';
 import 'package:analyzer/src/generated/resolver.dart';
@@ -44,6 +45,8 @@ class ConstantVerifier extends RecursiveAstVisitor<void> {
   final bool _constantUpdate2018Enabled;
 
   final ConstantEvaluationEngine _evaluationEngine;
+
+  final DiagnosticFactory _diagnosticFactory = DiagnosticFactory();
 
   /// Initialize a newly created constant verifier.
   ConstantVerifier(ErrorReporter errorReporter, LibraryElement currentLibrary,
@@ -171,23 +174,23 @@ class ConstantVerifier extends RecursiveAstVisitor<void> {
       if (node.isConst) {
         InterfaceType nodeType = node.staticType;
         var elementType = nodeType.typeArguments[0];
-        var duplicateElements = <Expression>[];
+        var duplicateElements = <Expression, Expression>{};
         var verifier = _ConstLiteralVerifier(
           this,
           errorCode: CompileTimeErrorCode.NON_CONSTANT_SET_ELEMENT,
           forSet: true,
           setElementType: elementType,
-          setUniqueValues: Set<DartObject>(),
+          setUniqueValues: <DartObject, Expression>{},
           setDuplicateExpressions: duplicateElements,
         );
         for (CollectionElement element in node.elements) {
           verifier.verify(element);
         }
-        for (var duplicateElement in duplicateElements) {
-          _errorReporter.reportErrorForNode(
-            CompileTimeErrorCode.EQUAL_ELEMENTS_IN_CONST_SET,
-            duplicateElement,
-          );
+        for (var duplicateElement in duplicateElements.keys) {
+          _errorReporter.reportError(_diagnosticFactory.equalElementsInConstSet(
+              _errorReporter.source,
+              duplicateElement,
+              duplicateElements[duplicateElement]));
         }
       }
     } else if (node.isMap) {
@@ -196,25 +199,25 @@ class ConstantVerifier extends RecursiveAstVisitor<void> {
         var keyType = nodeType.typeArguments[0];
         var valueType = nodeType.typeArguments[1];
         bool reportEqualKeys = true;
-        var duplicateKeyElements = <Expression>[];
+        var duplicateKeyElements = <Expression, Expression>{};
         var verifier = _ConstLiteralVerifier(
           this,
           errorCode: CompileTimeErrorCode.NON_CONSTANT_MAP_ELEMENT,
           forMap: true,
           mapKeyType: keyType,
           mapValueType: valueType,
-          mapUniqueKeys: Set<DartObject>(),
+          mapUniqueKeys: <DartObject, Expression>{},
           mapDuplicateKeyExpressions: duplicateKeyElements,
         );
         for (CollectionElement entry in node.elements) {
           verifier.verify(entry);
         }
         if (reportEqualKeys) {
-          for (var duplicateKeyElement in duplicateKeyElements) {
-            _errorReporter.reportErrorForNode(
-              CompileTimeErrorCode.EQUAL_KEYS_IN_CONST_MAP,
-              duplicateKeyElement,
-            );
+          for (var duplicateKeyElement in duplicateKeyElements.keys) {
+            _errorReporter.reportError(_diagnosticFactory.equalKeysInConstMap(
+                _errorReporter.source,
+                duplicateKeyElement,
+                duplicateKeyElements[duplicateKeyElement]));
           }
         }
       }
@@ -228,7 +231,7 @@ class ConstantVerifier extends RecursiveAstVisitor<void> {
     // type.
     NodeList<SwitchMember> switchMembers = node.members;
     bool foundError = false;
-    DartType firstType = null;
+    DartType firstType;
     for (SwitchMember switchMember in switchMembers) {
       if (switchMember is SwitchCase) {
         Expression expression = switchMember.expression;
@@ -276,8 +279,12 @@ class ConstantVerifier extends RecursiveAstVisitor<void> {
         assert(!node.isConst);
         return;
       }
-      _reportErrors(result.errors,
-          CompileTimeErrorCode.CONST_INITIALIZED_WITH_NON_CONSTANT_VALUE);
+      if (node.isConst) {
+        _reportErrors(result.errors,
+            CompileTimeErrorCode.CONST_INITIALIZED_WITH_NON_CONSTANT_VALUE);
+      } else {
+        _reportErrors(result.errors, null);
+      }
       _reportErrorIfFromDeferredLibrary(
           initializer,
           CompileTimeErrorCode
@@ -348,7 +355,8 @@ class ConstantVerifier extends RecursiveAstVisitor<void> {
       // lookup for ==
       MethodElement method =
           element.lookUpConcreteMethod("==", _currentLibrary);
-      if (method == null || method.enclosingElement.type.isObject) {
+      if (method == null ||
+          (method.enclosingElement as ClassElement).isDartCoreObject) {
         return false;
       }
       // there is == that we don't like
@@ -562,15 +570,15 @@ class ConstantVerifier extends RecursiveAstVisitor<void> {
 
 class _ConstLiteralVerifier {
   final ConstantVerifier verifier;
-  final Set<DartObject> mapUniqueKeys;
-  final List<Expression> mapDuplicateKeyExpressions;
+  final Map<DartObject, Expression> mapUniqueKeys;
+  final Map<Expression, Expression> mapDuplicateKeyExpressions;
   final ErrorCode errorCode;
   final DartType listElementType;
   final DartType mapKeyType;
   final DartType mapValueType;
   final DartType setElementType;
-  final Set<DartObject> setUniqueValues;
-  final List<CollectionElement> setDuplicateExpressions;
+  final Map<DartObject, Expression> setUniqueValues;
+  final Map<Expression, Expression> setDuplicateExpressions;
   final bool forList;
   final bool forMap;
   final bool forSet;
@@ -596,8 +604,7 @@ class _ConstLiteralVerifier {
       return CompileTimeErrorCode
           .NON_CONSTANT_LIST_ELEMENT_FROM_DEFERRED_LIBRARY;
     } else if (forSet) {
-      return CompileTimeErrorCode
-          .NON_CONSTANT_SET_ELEMENT_FROM_DEFERRED_LIBRARY;
+      return CompileTimeErrorCode.SET_ELEMENT_FROM_DEFERRED_LIBRARY;
     }
 
     return null;
@@ -636,10 +643,8 @@ class _ConstLiteralVerifier {
       // The errors have already been reported.
       if (conditionBool == null) return false;
 
-      verifier._reportErrorIfFromDeferredLibrary(
-          element.condition,
-          CompileTimeErrorCode
-              .NON_CONSTANT_IF_ELEMENT_CONDITION_FROM_DEFERRED_LIBRARY);
+      verifier._reportErrorIfFromDeferredLibrary(element.condition,
+          CompileTimeErrorCode.IF_ELEMENT_CONDITION_FROM_DEFERRED_LIBRARY);
 
       var thenValid = true;
       var elseValid = true;
@@ -666,10 +671,8 @@ class _ConstLiteralVerifier {
       var value = verifier._validate(element.expression, errorCode);
       if (value == null) return false;
 
-      verifier._reportErrorIfFromDeferredLibrary(
-          element.expression,
-          CompileTimeErrorCode
-              .NON_CONSTANT_SPREAD_EXPRESSION_FROM_DEFERRED_LIBRARY);
+      verifier._reportErrorIfFromDeferredLibrary(element.expression,
+          CompileTimeErrorCode.SPREAD_EXPRESSION_FROM_DEFERRED_LIBRARY);
 
       if (forList || forSet) {
         return _validateListOrSetSpread(element, value);
@@ -764,8 +767,11 @@ class _ConstLiteralVerifier {
     if (forSet) {
       var iterableValue = listValue ?? setValue;
       for (var item in iterableValue) {
-        if (!setUniqueValues.add(item)) {
-          setDuplicateExpressions.add(element.expression);
+        Expression expression = element.expression;
+        if (setUniqueValues.containsKey(item)) {
+          setDuplicateExpressions[expression] = setUniqueValues[item];
+        } else {
+          setUniqueValues[item] = expression;
         }
       }
     }
@@ -812,8 +818,10 @@ class _ConstLiteralVerifier {
         CompileTimeErrorCode.NON_CONSTANT_MAP_KEY_FROM_DEFERRED_LIBRARY,
       );
 
-      if (!mapUniqueKeys.add(keyValue)) {
-        mapDuplicateKeyExpressions.add(keyExpression);
+      if (mapUniqueKeys.containsKey(keyValue)) {
+        mapDuplicateKeyExpressions[keyExpression] = mapUniqueKeys[keyValue];
+      } else {
+        mapUniqueKeys[keyValue] = keyExpression;
       }
     }
 
@@ -849,8 +857,11 @@ class _ConstLiteralVerifier {
       for (var entry in map.entries) {
         DartObjectImpl keyValue = entry.key;
         if (keyValue != null) {
-          if (!mapUniqueKeys.add(keyValue)) {
-            mapDuplicateKeyExpressions.add(element.expression);
+          if (mapUniqueKeys.containsKey(keyValue)) {
+            mapDuplicateKeyExpressions[element.expression] =
+                mapUniqueKeys[keyValue];
+          } else {
+            mapUniqueKeys[keyValue] = element.expression;
           }
         }
       }
@@ -884,11 +895,13 @@ class _ConstLiteralVerifier {
 
     verifier._reportErrorIfFromDeferredLibrary(
       expression,
-      CompileTimeErrorCode.NON_CONSTANT_SET_ELEMENT_FROM_DEFERRED_LIBRARY,
+      CompileTimeErrorCode.SET_ELEMENT_FROM_DEFERRED_LIBRARY,
     );
 
-    if (!setUniqueValues.add(value)) {
-      setDuplicateExpressions.add(expression);
+    if (setUniqueValues.containsKey(value)) {
+      setDuplicateExpressions[expression] = setUniqueValues[value];
+    } else {
+      setUniqueValues[value] = expression;
     }
 
     return true;

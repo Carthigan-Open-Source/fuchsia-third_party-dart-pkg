@@ -2270,6 +2270,8 @@ class AvailableDeclarationBuilder extends Object
     with _AvailableDeclarationMixin
     implements idl.AvailableDeclaration {
   List<AvailableDeclarationBuilder> _children;
+  int _codeLength;
+  int _codeOffset;
   String _defaultArgumentListString;
   List<int> _defaultArgumentListTextRanges;
   String _docComplete;
@@ -2298,6 +2300,22 @@ class AvailableDeclarationBuilder extends Object
 
   set children(List<AvailableDeclarationBuilder> value) {
     this._children = value;
+  }
+
+  @override
+  int get codeLength => _codeLength ??= 0;
+
+  set codeLength(int value) {
+    assert(value == null || value >= 0);
+    this._codeLength = value;
+  }
+
+  @override
+  int get codeOffset => _codeOffset ??= 0;
+
+  set codeOffset(int value) {
+    assert(value == null || value >= 0);
+    this._codeOffset = value;
   }
 
   @override
@@ -2464,6 +2482,8 @@ class AvailableDeclarationBuilder extends Object
 
   AvailableDeclarationBuilder(
       {List<AvailableDeclarationBuilder> children,
+      int codeLength,
+      int codeOffset,
       String defaultArgumentListString,
       List<int> defaultArgumentListTextRanges,
       String docComplete,
@@ -2486,6 +2506,8 @@ class AvailableDeclarationBuilder extends Object
       String returnType,
       String typeParameters})
       : _children = children,
+        _codeLength = codeLength,
+        _codeOffset = codeOffset,
         _defaultArgumentListString = defaultArgumentListString,
         _defaultArgumentListTextRanges = defaultArgumentListTextRanges,
         _docComplete = docComplete,
@@ -2523,6 +2545,8 @@ class AvailableDeclarationBuilder extends Object
         x?.collectApiSignature(signature);
       }
     }
+    signature.addInt(this._codeLength ?? 0);
+    signature.addInt(this._codeOffset ?? 0);
     signature.addString(this._defaultArgumentListString ?? '');
     if (this._defaultArgumentListTextRanges == null) {
       signature.addInt(0);
@@ -2634,68 +2658,74 @@ class AvailableDeclarationBuilder extends Object
     if (offset_children != null) {
       fbBuilder.addOffset(0, offset_children);
     }
+    if (_codeLength != null && _codeLength != 0) {
+      fbBuilder.addUint32(1, _codeLength);
+    }
+    if (_codeOffset != null && _codeOffset != 0) {
+      fbBuilder.addUint32(2, _codeOffset);
+    }
     if (offset_defaultArgumentListString != null) {
-      fbBuilder.addOffset(1, offset_defaultArgumentListString);
+      fbBuilder.addOffset(3, offset_defaultArgumentListString);
     }
     if (offset_defaultArgumentListTextRanges != null) {
-      fbBuilder.addOffset(2, offset_defaultArgumentListTextRanges);
+      fbBuilder.addOffset(4, offset_defaultArgumentListTextRanges);
     }
     if (offset_docComplete != null) {
-      fbBuilder.addOffset(3, offset_docComplete);
+      fbBuilder.addOffset(5, offset_docComplete);
     }
     if (offset_docSummary != null) {
-      fbBuilder.addOffset(4, offset_docSummary);
+      fbBuilder.addOffset(6, offset_docSummary);
     }
     if (_fieldMask != null && _fieldMask != 0) {
-      fbBuilder.addUint32(5, _fieldMask);
+      fbBuilder.addUint32(7, _fieldMask);
     }
     if (_isAbstract == true) {
-      fbBuilder.addBool(6, true);
-    }
-    if (_isConst == true) {
-      fbBuilder.addBool(7, true);
-    }
-    if (_isDeprecated == true) {
       fbBuilder.addBool(8, true);
     }
-    if (_isFinal == true) {
+    if (_isConst == true) {
       fbBuilder.addBool(9, true);
     }
+    if (_isDeprecated == true) {
+      fbBuilder.addBool(10, true);
+    }
+    if (_isFinal == true) {
+      fbBuilder.addBool(11, true);
+    }
     if (_kind != null && _kind != idl.AvailableDeclarationKind.CLASS) {
-      fbBuilder.addUint8(10, _kind.index);
+      fbBuilder.addUint8(12, _kind.index);
     }
     if (_locationOffset != null && _locationOffset != 0) {
-      fbBuilder.addUint32(11, _locationOffset);
+      fbBuilder.addUint32(13, _locationOffset);
     }
     if (_locationStartColumn != null && _locationStartColumn != 0) {
-      fbBuilder.addUint32(12, _locationStartColumn);
+      fbBuilder.addUint32(14, _locationStartColumn);
     }
     if (_locationStartLine != null && _locationStartLine != 0) {
-      fbBuilder.addUint32(13, _locationStartLine);
+      fbBuilder.addUint32(15, _locationStartLine);
     }
     if (offset_name != null) {
-      fbBuilder.addOffset(14, offset_name);
+      fbBuilder.addOffset(16, offset_name);
     }
     if (offset_parameterNames != null) {
-      fbBuilder.addOffset(15, offset_parameterNames);
+      fbBuilder.addOffset(17, offset_parameterNames);
     }
     if (offset_parameters != null) {
-      fbBuilder.addOffset(16, offset_parameters);
+      fbBuilder.addOffset(18, offset_parameters);
     }
     if (offset_parameterTypes != null) {
-      fbBuilder.addOffset(17, offset_parameterTypes);
+      fbBuilder.addOffset(19, offset_parameterTypes);
     }
     if (offset_relevanceTags != null) {
-      fbBuilder.addOffset(18, offset_relevanceTags);
+      fbBuilder.addOffset(20, offset_relevanceTags);
     }
     if (_requiredParameterCount != null && _requiredParameterCount != 0) {
-      fbBuilder.addUint32(19, _requiredParameterCount);
+      fbBuilder.addUint32(21, _requiredParameterCount);
     }
     if (offset_returnType != null) {
-      fbBuilder.addOffset(20, offset_returnType);
+      fbBuilder.addOffset(22, offset_returnType);
     }
     if (offset_typeParameters != null) {
-      fbBuilder.addOffset(21, offset_typeParameters);
+      fbBuilder.addOffset(23, offset_typeParameters);
     }
     return fbBuilder.endTable();
   }
@@ -2719,6 +2749,8 @@ class _AvailableDeclarationImpl extends Object
   _AvailableDeclarationImpl(this._bc, this._bcOffset);
 
   List<idl.AvailableDeclaration> _children;
+  int _codeLength;
+  int _codeOffset;
   String _defaultArgumentListString;
   List<int> _defaultArgumentListTextRanges;
   String _docComplete;
@@ -2750,139 +2782,152 @@ class _AvailableDeclarationImpl extends Object
   }
 
   @override
+  int get codeLength {
+    _codeLength ??= const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 1, 0);
+    return _codeLength;
+  }
+
+  @override
+  int get codeOffset {
+    _codeOffset ??= const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 2, 0);
+    return _codeOffset;
+  }
+
+  @override
   String get defaultArgumentListString {
     _defaultArgumentListString ??=
-        const fb.StringReader().vTableGet(_bc, _bcOffset, 1, '');
+        const fb.StringReader().vTableGet(_bc, _bcOffset, 3, '');
     return _defaultArgumentListString;
   }
 
   @override
   List<int> get defaultArgumentListTextRanges {
     _defaultArgumentListTextRanges ??=
-        const fb.Uint32ListReader().vTableGet(_bc, _bcOffset, 2, const <int>[]);
+        const fb.Uint32ListReader().vTableGet(_bc, _bcOffset, 4, const <int>[]);
     return _defaultArgumentListTextRanges;
   }
 
   @override
   String get docComplete {
-    _docComplete ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 3, '');
+    _docComplete ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 5, '');
     return _docComplete;
   }
 
   @override
   String get docSummary {
-    _docSummary ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 4, '');
+    _docSummary ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 6, '');
     return _docSummary;
   }
 
   @override
   int get fieldMask {
-    _fieldMask ??= const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 5, 0);
+    _fieldMask ??= const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 7, 0);
     return _fieldMask;
   }
 
   @override
   bool get isAbstract {
-    _isAbstract ??= const fb.BoolReader().vTableGet(_bc, _bcOffset, 6, false);
+    _isAbstract ??= const fb.BoolReader().vTableGet(_bc, _bcOffset, 8, false);
     return _isAbstract;
   }
 
   @override
   bool get isConst {
-    _isConst ??= const fb.BoolReader().vTableGet(_bc, _bcOffset, 7, false);
+    _isConst ??= const fb.BoolReader().vTableGet(_bc, _bcOffset, 9, false);
     return _isConst;
   }
 
   @override
   bool get isDeprecated {
-    _isDeprecated ??= const fb.BoolReader().vTableGet(_bc, _bcOffset, 8, false);
+    _isDeprecated ??=
+        const fb.BoolReader().vTableGet(_bc, _bcOffset, 10, false);
     return _isDeprecated;
   }
 
   @override
   bool get isFinal {
-    _isFinal ??= const fb.BoolReader().vTableGet(_bc, _bcOffset, 9, false);
+    _isFinal ??= const fb.BoolReader().vTableGet(_bc, _bcOffset, 11, false);
     return _isFinal;
   }
 
   @override
   idl.AvailableDeclarationKind get kind {
     _kind ??= const _AvailableDeclarationKindReader()
-        .vTableGet(_bc, _bcOffset, 10, idl.AvailableDeclarationKind.CLASS);
+        .vTableGet(_bc, _bcOffset, 12, idl.AvailableDeclarationKind.CLASS);
     return _kind;
   }
 
   @override
   int get locationOffset {
     _locationOffset ??=
-        const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 11, 0);
+        const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 13, 0);
     return _locationOffset;
   }
 
   @override
   int get locationStartColumn {
     _locationStartColumn ??=
-        const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 12, 0);
+        const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 14, 0);
     return _locationStartColumn;
   }
 
   @override
   int get locationStartLine {
     _locationStartLine ??=
-        const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 13, 0);
+        const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 15, 0);
     return _locationStartLine;
   }
 
   @override
   String get name {
-    _name ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 14, '');
+    _name ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 16, '');
     return _name;
   }
 
   @override
   List<String> get parameterNames {
     _parameterNames ??= const fb.ListReader<String>(const fb.StringReader())
-        .vTableGet(_bc, _bcOffset, 15, const <String>[]);
+        .vTableGet(_bc, _bcOffset, 17, const <String>[]);
     return _parameterNames;
   }
 
   @override
   String get parameters {
-    _parameters ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 16, '');
+    _parameters ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 18, '');
     return _parameters;
   }
 
   @override
   List<String> get parameterTypes {
     _parameterTypes ??= const fb.ListReader<String>(const fb.StringReader())
-        .vTableGet(_bc, _bcOffset, 17, const <String>[]);
+        .vTableGet(_bc, _bcOffset, 19, const <String>[]);
     return _parameterTypes;
   }
 
   @override
   List<String> get relevanceTags {
     _relevanceTags ??= const fb.ListReader<String>(const fb.StringReader())
-        .vTableGet(_bc, _bcOffset, 18, const <String>[]);
+        .vTableGet(_bc, _bcOffset, 20, const <String>[]);
     return _relevanceTags;
   }
 
   @override
   int get requiredParameterCount {
     _requiredParameterCount ??=
-        const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 19, 0);
+        const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 21, 0);
     return _requiredParameterCount;
   }
 
   @override
   String get returnType {
-    _returnType ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 20, '');
+    _returnType ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 22, '');
     return _returnType;
   }
 
   @override
   String get typeParameters {
     _typeParameters ??=
-        const fb.StringReader().vTableGet(_bc, _bcOffset, 21, '');
+        const fb.StringReader().vTableGet(_bc, _bcOffset, 23, '');
     return _typeParameters;
   }
 }
@@ -2893,6 +2938,8 @@ abstract class _AvailableDeclarationMixin implements idl.AvailableDeclaration {
     Map<String, Object> _result = <String, Object>{};
     if (children.isNotEmpty)
       _result["children"] = children.map((_value) => _value.toJson()).toList();
+    if (codeLength != 0) _result["codeLength"] = codeLength;
+    if (codeOffset != 0) _result["codeOffset"] = codeOffset;
     if (defaultArgumentListString != '')
       _result["defaultArgumentListString"] = defaultArgumentListString;
     if (defaultArgumentListTextRanges.isNotEmpty)
@@ -2926,6 +2973,8 @@ abstract class _AvailableDeclarationMixin implements idl.AvailableDeclaration {
   @override
   Map<String, Object> toMap() => {
         "children": children,
+        "codeLength": codeLength,
+        "codeOffset": codeOffset,
         "defaultArgumentListString": defaultArgumentListString,
         "defaultArgumentListTextRanges": defaultArgumentListTextRanges,
         "docComplete": docComplete,
@@ -2961,6 +3010,7 @@ class AvailableFileBuilder extends Object
   List<AvailableFileExportBuilder> _exports;
   bool _isLibrary;
   bool _isLibraryDeprecated;
+  List<int> _lineStarts;
   List<String> _parts;
 
   @override
@@ -3006,6 +3056,15 @@ class AvailableFileBuilder extends Object
   }
 
   @override
+  List<int> get lineStarts => _lineStarts ??= <int>[];
+
+  /// Offsets of the first character of each line in the source code.
+  set lineStarts(List<int> value) {
+    assert(value == null || value.every((e) => e >= 0));
+    this._lineStarts = value;
+  }
+
+  @override
   List<String> get parts => _parts ??= <String>[];
 
   /// URIs of `part` directives.
@@ -3019,12 +3078,14 @@ class AvailableFileBuilder extends Object
       List<AvailableFileExportBuilder> exports,
       bool isLibrary,
       bool isLibraryDeprecated,
+      List<int> lineStarts,
       List<String> parts})
       : _declarations = declarations,
         _directiveInfo = directiveInfo,
         _exports = exports,
         _isLibrary = isLibrary,
         _isLibraryDeprecated = isLibraryDeprecated,
+        _lineStarts = lineStarts,
         _parts = parts;
 
   /// Flush [informative] data recursively.
@@ -3032,6 +3093,7 @@ class AvailableFileBuilder extends Object
     _declarations?.forEach((b) => b.flushInformative());
     _directiveInfo?.flushInformative();
     _exports?.forEach((b) => b.flushInformative());
+    _lineStarts = null;
   }
 
   /// Accumulate non-[informative] data into [signature].
@@ -3044,6 +3106,8 @@ class AvailableFileBuilder extends Object
         x?.collectApiSignature(signature);
       }
     }
+    signature.addBool(this._directiveInfo != null);
+    this._directiveInfo?.collectApiSignature(signature);
     if (this._exports == null) {
       signature.addInt(0);
     } else {
@@ -3062,8 +3126,6 @@ class AvailableFileBuilder extends Object
         signature.addString(x);
       }
     }
-    signature.addBool(this._directiveInfo != null);
-    this._directiveInfo?.collectApiSignature(signature);
   }
 
   List<int> toBuffer() {
@@ -3075,6 +3137,7 @@ class AvailableFileBuilder extends Object
     fb.Offset offset_declarations;
     fb.Offset offset_directiveInfo;
     fb.Offset offset_exports;
+    fb.Offset offset_lineStarts;
     fb.Offset offset_parts;
     if (!(_declarations == null || _declarations.isEmpty)) {
       offset_declarations = fbBuilder
@@ -3087,6 +3150,9 @@ class AvailableFileBuilder extends Object
       offset_exports = fbBuilder
           .writeList(_exports.map((b) => b.finish(fbBuilder)).toList());
     }
+    if (!(_lineStarts == null || _lineStarts.isEmpty)) {
+      offset_lineStarts = fbBuilder.writeListUint32(_lineStarts);
+    }
     if (!(_parts == null || _parts.isEmpty)) {
       offset_parts = fbBuilder
           .writeList(_parts.map((b) => fbBuilder.writeString(b)).toList());
@@ -3096,19 +3162,22 @@ class AvailableFileBuilder extends Object
       fbBuilder.addOffset(0, offset_declarations);
     }
     if (offset_directiveInfo != null) {
-      fbBuilder.addOffset(5, offset_directiveInfo);
+      fbBuilder.addOffset(1, offset_directiveInfo);
     }
     if (offset_exports != null) {
-      fbBuilder.addOffset(1, offset_exports);
+      fbBuilder.addOffset(2, offset_exports);
     }
     if (_isLibrary == true) {
-      fbBuilder.addBool(2, true);
-    }
-    if (_isLibraryDeprecated == true) {
       fbBuilder.addBool(3, true);
     }
+    if (_isLibraryDeprecated == true) {
+      fbBuilder.addBool(4, true);
+    }
+    if (offset_lineStarts != null) {
+      fbBuilder.addOffset(5, offset_lineStarts);
+    }
     if (offset_parts != null) {
-      fbBuilder.addOffset(4, offset_parts);
+      fbBuilder.addOffset(6, offset_parts);
     }
     return fbBuilder.endTable();
   }
@@ -3140,6 +3209,7 @@ class _AvailableFileImpl extends Object
   List<idl.AvailableFileExport> _exports;
   bool _isLibrary;
   bool _isLibraryDeprecated;
+  List<int> _lineStarts;
   List<String> _parts;
 
   @override
@@ -3153,7 +3223,7 @@ class _AvailableFileImpl extends Object
   @override
   idl.DirectiveInfo get directiveInfo {
     _directiveInfo ??=
-        const _DirectiveInfoReader().vTableGet(_bc, _bcOffset, 5, null);
+        const _DirectiveInfoReader().vTableGet(_bc, _bcOffset, 1, null);
     return _directiveInfo;
   }
 
@@ -3161,27 +3231,34 @@ class _AvailableFileImpl extends Object
   List<idl.AvailableFileExport> get exports {
     _exports ??= const fb.ListReader<idl.AvailableFileExport>(
             const _AvailableFileExportReader())
-        .vTableGet(_bc, _bcOffset, 1, const <idl.AvailableFileExport>[]);
+        .vTableGet(_bc, _bcOffset, 2, const <idl.AvailableFileExport>[]);
     return _exports;
   }
 
   @override
   bool get isLibrary {
-    _isLibrary ??= const fb.BoolReader().vTableGet(_bc, _bcOffset, 2, false);
+    _isLibrary ??= const fb.BoolReader().vTableGet(_bc, _bcOffset, 3, false);
     return _isLibrary;
   }
 
   @override
   bool get isLibraryDeprecated {
     _isLibraryDeprecated ??=
-        const fb.BoolReader().vTableGet(_bc, _bcOffset, 3, false);
+        const fb.BoolReader().vTableGet(_bc, _bcOffset, 4, false);
     return _isLibraryDeprecated;
+  }
+
+  @override
+  List<int> get lineStarts {
+    _lineStarts ??=
+        const fb.Uint32ListReader().vTableGet(_bc, _bcOffset, 5, const <int>[]);
+    return _lineStarts;
   }
 
   @override
   List<String> get parts {
     _parts ??= const fb.ListReader<String>(const fb.StringReader())
-        .vTableGet(_bc, _bcOffset, 4, const <String>[]);
+        .vTableGet(_bc, _bcOffset, 6, const <String>[]);
     return _parts;
   }
 }
@@ -3200,6 +3277,7 @@ abstract class _AvailableFileMixin implements idl.AvailableFile {
     if (isLibrary != false) _result["isLibrary"] = isLibrary;
     if (isLibraryDeprecated != false)
       _result["isLibraryDeprecated"] = isLibraryDeprecated;
+    if (lineStarts.isNotEmpty) _result["lineStarts"] = lineStarts;
     if (parts.isNotEmpty) _result["parts"] = parts;
     return _result;
   }
@@ -3211,6 +3289,7 @@ abstract class _AvailableFileMixin implements idl.AvailableFile {
         "exports": exports,
         "isLibrary": isLibrary,
         "isLibraryDeprecated": isLibraryDeprecated,
+        "lineStarts": lineStarts,
         "parts": parts,
       };
 
@@ -4926,8 +5005,8 @@ class LinkedNodeBuilder extends Object
   LinkedNodeBuilder _variantField_6;
   LinkedNodeBuilder _variantField_7;
   int _variantField_17;
-  LinkedNodeTypeBuilder _variantField_23;
   LinkedNodeBuilder _variantField_8;
+  LinkedNodeTypeSubstitutionBuilder _variantField_38;
   int _variantField_15;
   idl.UnlinkedTokenType _variantField_28;
   bool _variantField_27;
@@ -4942,6 +5021,8 @@ class LinkedNodeBuilder extends Object
   idl.LinkedNodeFormalParameterKind _variantField_26;
   double _variantField_21;
   LinkedNodeTypeBuilder _variantField_25;
+  String _variantField_20;
+  List<LinkedNodeTypeBuilder> _variantField_39;
   int _flags;
   String _variantField_1;
   int _variantField_36;
@@ -4951,10 +5032,10 @@ class LinkedNodeBuilder extends Object
   idl.LinkedNodeKind _kind;
   List<String> _variantField_34;
   String _name;
-  String _variantField_20;
   bool _variantField_31;
   idl.UnlinkedTokenType _variantField_35;
   TopLevelInferenceErrorBuilder _variantField_32;
+  LinkedNodeTypeBuilder _variantField_23;
   LinkedNodeBuilder _variantField_11;
   String _variantField_22;
   int _variantField_19;
@@ -4985,6 +5066,12 @@ class LinkedNodeBuilder extends Object
   }
 
   @override
+  LinkedNodeTypeBuilder get extensionOverride_extendedType {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
+    return _variantField_24;
+  }
+
+  @override
   LinkedNodeTypeBuilder get invocationExpression_invokeType {
     assert(kind == idl.LinkedNodeKind.functionExpressionInvocation ||
         kind == idl.LinkedNodeKind.methodInvocation);
@@ -5011,6 +5098,11 @@ class LinkedNodeBuilder extends Object
 
   set binaryExpression_invokeType(LinkedNodeTypeBuilder value) {
     assert(kind == idl.LinkedNodeKind.binaryExpression);
+    _variantField_24 = value;
+  }
+
+  set extensionOverride_extendedType(LinkedNodeTypeBuilder value) {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
     _variantField_24 = value;
   }
 
@@ -5071,6 +5163,12 @@ class LinkedNodeBuilder extends Object
   @override
   List<LinkedNodeBuilder> get enumDeclaration_constants {
     assert(kind == idl.LinkedNodeKind.enumDeclaration);
+    return _variantField_2 ??= <LinkedNodeBuilder>[];
+  }
+
+  @override
+  List<LinkedNodeBuilder> get extensionOverride_arguments {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
     return _variantField_2 ??= <LinkedNodeBuilder>[];
   }
 
@@ -5217,6 +5315,11 @@ class LinkedNodeBuilder extends Object
     _variantField_2 = value;
   }
 
+  set extensionOverride_arguments(List<LinkedNodeBuilder> value) {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
+    _variantField_2 = value;
+  }
+
   set formalParameterList_parameters(List<LinkedNodeBuilder> value) {
     assert(kind == idl.LinkedNodeKind.formalParameterList);
     _variantField_2 = value;
@@ -5308,6 +5411,7 @@ class LinkedNodeBuilder extends Object
         kind == idl.LinkedNodeKind.enumDeclaration ||
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.exportDirective ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldDeclaration ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -5348,6 +5452,7 @@ class LinkedNodeBuilder extends Object
         kind == idl.LinkedNodeKind.enumDeclaration ||
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.exportDirective ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldDeclaration ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -5537,6 +5642,12 @@ class LinkedNodeBuilder extends Object
   @override
   LinkedNodeBuilder get extendsClause_superclass {
     assert(kind == idl.LinkedNodeKind.extendsClause);
+    return _variantField_6;
+  }
+
+  @override
+  LinkedNodeBuilder get extensionDeclaration_typeParameters {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
     return _variantField_6;
   }
 
@@ -5973,6 +6084,11 @@ class LinkedNodeBuilder extends Object
     _variantField_6 = value;
   }
 
+  set extensionDeclaration_typeParameters(LinkedNodeBuilder value) {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
+    _variantField_6 = value;
+  }
+
   set fieldDeclaration_fields(LinkedNodeBuilder value) {
     assert(kind == idl.LinkedNodeKind.fieldDeclaration);
     _variantField_6 = value;
@@ -6320,6 +6436,18 @@ class LinkedNodeBuilder extends Object
   }
 
   @override
+  LinkedNodeBuilder get extensionDeclaration_extendedType {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
+    return _variantField_7;
+  }
+
+  @override
+  LinkedNodeBuilder get extensionOverride_extensionName {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
+    return _variantField_7;
+  }
+
+  @override
   LinkedNodeBuilder get fieldFormalParameter_typeParameters {
     assert(kind == idl.LinkedNodeKind.fieldFormalParameter);
     return _variantField_7;
@@ -6573,6 +6701,16 @@ class LinkedNodeBuilder extends Object
     _variantField_7 = value;
   }
 
+  set extensionDeclaration_extendedType(LinkedNodeBuilder value) {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
+    _variantField_7 = value;
+  }
+
+  set extensionOverride_extensionName(LinkedNodeBuilder value) {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
+    _variantField_7 = value;
+  }
+
   set fieldFormalParameter_typeParameters(LinkedNodeBuilder value) {
     assert(kind == idl.LinkedNodeKind.fieldFormalParameter);
     _variantField_7 = value;
@@ -6744,139 +6882,6 @@ class LinkedNodeBuilder extends Object
   }
 
   @override
-  LinkedNodeTypeBuilder get annotation_elementType {
-    assert(kind == idl.LinkedNodeKind.annotation);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get assignmentExpression_elementType {
-    assert(kind == idl.LinkedNodeKind.assignmentExpression);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get binaryExpression_elementType {
-    assert(kind == idl.LinkedNodeKind.binaryExpression);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get constructorName_elementType {
-    assert(kind == idl.LinkedNodeKind.constructorName);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get indexExpression_elementType {
-    assert(kind == idl.LinkedNodeKind.indexExpression);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get postfixExpression_elementType {
-    assert(kind == idl.LinkedNodeKind.postfixExpression);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get prefixExpression_elementType {
-    assert(kind == idl.LinkedNodeKind.prefixExpression);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get redirectingConstructorInvocation_elementType {
-    assert(kind == idl.LinkedNodeKind.redirectingConstructorInvocation);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get simpleIdentifier_elementType {
-    assert(kind == idl.LinkedNodeKind.simpleIdentifier);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get superConstructorInvocation_elementType {
-    assert(kind == idl.LinkedNodeKind.superConstructorInvocation);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get typeName_type {
-    assert(kind == idl.LinkedNodeKind.typeName);
-    return _variantField_23;
-  }
-
-  @override
-  LinkedNodeTypeBuilder get typeParameter_defaultType {
-    assert(kind == idl.LinkedNodeKind.typeParameter);
-    return _variantField_23;
-  }
-
-  set annotation_elementType(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.annotation);
-    _variantField_23 = value;
-  }
-
-  set assignmentExpression_elementType(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.assignmentExpression);
-    _variantField_23 = value;
-  }
-
-  set binaryExpression_elementType(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.binaryExpression);
-    _variantField_23 = value;
-  }
-
-  set constructorName_elementType(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.constructorName);
-    _variantField_23 = value;
-  }
-
-  set indexExpression_elementType(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.indexExpression);
-    _variantField_23 = value;
-  }
-
-  set postfixExpression_elementType(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.postfixExpression);
-    _variantField_23 = value;
-  }
-
-  set prefixExpression_elementType(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.prefixExpression);
-    _variantField_23 = value;
-  }
-
-  set redirectingConstructorInvocation_elementType(
-      LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.redirectingConstructorInvocation);
-    _variantField_23 = value;
-  }
-
-  set simpleIdentifier_elementType(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.simpleIdentifier);
-    _variantField_23 = value;
-  }
-
-  set superConstructorInvocation_elementType(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.superConstructorInvocation);
-    _variantField_23 = value;
-  }
-
-  set typeName_type(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.typeName);
-    _variantField_23 = value;
-  }
-
-  set typeParameter_defaultType(LinkedNodeTypeBuilder value) {
-    assert(kind == idl.LinkedNodeKind.typeParameter);
-    _variantField_23 = value;
-  }
-
-  @override
   LinkedNodeBuilder get annotation_name {
     assert(kind == idl.LinkedNodeKind.annotation);
     return _variantField_8;
@@ -6915,6 +6920,12 @@ class LinkedNodeBuilder extends Object
   @override
   LinkedNodeBuilder get constructorDeclaration_parameters {
     assert(kind == idl.LinkedNodeKind.constructorDeclaration);
+    return _variantField_8;
+  }
+
+  @override
+  LinkedNodeBuilder get extensionOverride_typeArguments {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
     return _variantField_8;
   }
 
@@ -7007,6 +7018,11 @@ class LinkedNodeBuilder extends Object
     _variantField_8 = value;
   }
 
+  set extensionOverride_typeArguments(LinkedNodeBuilder value) {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
+    _variantField_8 = value;
+  }
+
   set fieldFormalParameter_formalParameters(LinkedNodeBuilder value) {
     assert(kind == idl.LinkedNodeKind.fieldFormalParameter);
     _variantField_8 = value;
@@ -7053,6 +7069,121 @@ class LinkedNodeBuilder extends Object
   }
 
   @override
+  LinkedNodeTypeSubstitutionBuilder get annotation_substitution {
+    assert(kind == idl.LinkedNodeKind.annotation);
+    return _variantField_38;
+  }
+
+  @override
+  LinkedNodeTypeSubstitutionBuilder get assignmentExpression_substitution {
+    assert(kind == idl.LinkedNodeKind.assignmentExpression);
+    return _variantField_38;
+  }
+
+  @override
+  LinkedNodeTypeSubstitutionBuilder get binaryExpression_substitution {
+    assert(kind == idl.LinkedNodeKind.binaryExpression);
+    return _variantField_38;
+  }
+
+  @override
+  LinkedNodeTypeSubstitutionBuilder get constructorName_substitution {
+    assert(kind == idl.LinkedNodeKind.constructorName);
+    return _variantField_38;
+  }
+
+  @override
+  LinkedNodeTypeSubstitutionBuilder get indexExpression_substitution {
+    assert(kind == idl.LinkedNodeKind.indexExpression);
+    return _variantField_38;
+  }
+
+  @override
+  LinkedNodeTypeSubstitutionBuilder get postfixExpression_substitution {
+    assert(kind == idl.LinkedNodeKind.postfixExpression);
+    return _variantField_38;
+  }
+
+  @override
+  LinkedNodeTypeSubstitutionBuilder get prefixExpression_substitution {
+    assert(kind == idl.LinkedNodeKind.prefixExpression);
+    return _variantField_38;
+  }
+
+  @override
+  LinkedNodeTypeSubstitutionBuilder
+      get redirectingConstructorInvocation_substitution {
+    assert(kind == idl.LinkedNodeKind.redirectingConstructorInvocation);
+    return _variantField_38;
+  }
+
+  @override
+  LinkedNodeTypeSubstitutionBuilder get simpleIdentifier_substitution {
+    assert(kind == idl.LinkedNodeKind.simpleIdentifier);
+    return _variantField_38;
+  }
+
+  @override
+  LinkedNodeTypeSubstitutionBuilder
+      get superConstructorInvocation_substitution {
+    assert(kind == idl.LinkedNodeKind.superConstructorInvocation);
+    return _variantField_38;
+  }
+
+  set annotation_substitution(LinkedNodeTypeSubstitutionBuilder value) {
+    assert(kind == idl.LinkedNodeKind.annotation);
+    _variantField_38 = value;
+  }
+
+  set assignmentExpression_substitution(
+      LinkedNodeTypeSubstitutionBuilder value) {
+    assert(kind == idl.LinkedNodeKind.assignmentExpression);
+    _variantField_38 = value;
+  }
+
+  set binaryExpression_substitution(LinkedNodeTypeSubstitutionBuilder value) {
+    assert(kind == idl.LinkedNodeKind.binaryExpression);
+    _variantField_38 = value;
+  }
+
+  set constructorName_substitution(LinkedNodeTypeSubstitutionBuilder value) {
+    assert(kind == idl.LinkedNodeKind.constructorName);
+    _variantField_38 = value;
+  }
+
+  set indexExpression_substitution(LinkedNodeTypeSubstitutionBuilder value) {
+    assert(kind == idl.LinkedNodeKind.indexExpression);
+    _variantField_38 = value;
+  }
+
+  set postfixExpression_substitution(LinkedNodeTypeSubstitutionBuilder value) {
+    assert(kind == idl.LinkedNodeKind.postfixExpression);
+    _variantField_38 = value;
+  }
+
+  set prefixExpression_substitution(LinkedNodeTypeSubstitutionBuilder value) {
+    assert(kind == idl.LinkedNodeKind.prefixExpression);
+    _variantField_38 = value;
+  }
+
+  set redirectingConstructorInvocation_substitution(
+      LinkedNodeTypeSubstitutionBuilder value) {
+    assert(kind == idl.LinkedNodeKind.redirectingConstructorInvocation);
+    _variantField_38 = value;
+  }
+
+  set simpleIdentifier_substitution(LinkedNodeTypeSubstitutionBuilder value) {
+    assert(kind == idl.LinkedNodeKind.simpleIdentifier);
+    _variantField_38 = value;
+  }
+
+  set superConstructorInvocation_substitution(
+      LinkedNodeTypeSubstitutionBuilder value) {
+    assert(kind == idl.LinkedNodeKind.superConstructorInvocation);
+    _variantField_38 = value;
+  }
+
+  @override
   int get assignmentExpression_element {
     assert(kind == idl.LinkedNodeKind.assignmentExpression);
     return _variantField_15 ??= 0;
@@ -7079,12 +7210,6 @@ class LinkedNodeBuilder extends Object
   @override
   int get emptyStatement_fake {
     assert(kind == idl.LinkedNodeKind.emptyStatement);
-    return _variantField_15 ??= 0;
-  }
-
-  @override
-  int get importDirective_prefixOffset {
-    assert(kind == idl.LinkedNodeKind.importDirective);
     return _variantField_15 ??= 0;
   }
 
@@ -7156,12 +7281,6 @@ class LinkedNodeBuilder extends Object
 
   set emptyStatement_fake(int value) {
     assert(kind == idl.LinkedNodeKind.emptyStatement);
-    assert(value == null || value >= 0);
-    _variantField_15 = value;
-  }
-
-  set importDirective_prefixOffset(int value) {
-    assert(kind == idl.LinkedNodeKind.importDirective);
     assert(value == null || value >= 0);
     _variantField_15 = value;
   }
@@ -7404,6 +7523,12 @@ class LinkedNodeBuilder extends Object
   }
 
   @override
+  List<LinkedNodeBuilder> get extensionDeclaration_members {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
+    return _variantField_5 ??= <LinkedNodeBuilder>[];
+  }
+
+  @override
   List<LinkedNodeBuilder> get forParts_updaters {
     assert(kind == idl.LinkedNodeKind.forPartsWithDeclarations ||
         kind == idl.LinkedNodeKind.forPartsWithExpression);
@@ -7413,6 +7538,11 @@ class LinkedNodeBuilder extends Object
   set classOrMixinDeclaration_members(List<LinkedNodeBuilder> value) {
     assert(kind == idl.LinkedNodeKind.classDeclaration ||
         kind == idl.LinkedNodeKind.mixinDeclaration);
+    _variantField_5 = value;
+  }
+
+  set extensionDeclaration_members(List<LinkedNodeBuilder> value) {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
     _variantField_5 = value;
   }
 
@@ -7561,6 +7691,7 @@ class LinkedNodeBuilder extends Object
         kind == idl.LinkedNodeKind.functionExpressionInvocation ||
         kind == idl.LinkedNodeKind.indexExpression ||
         kind == idl.LinkedNodeKind.instanceCreationExpression ||
+        kind == idl.LinkedNodeKind.integerLiteral ||
         kind == idl.LinkedNodeKind.listLiteral ||
         kind == idl.LinkedNodeKind.methodInvocation ||
         kind == idl.LinkedNodeKind.nullLiteral ||
@@ -7595,6 +7726,7 @@ class LinkedNodeBuilder extends Object
         kind == idl.LinkedNodeKind.functionExpressionInvocation ||
         kind == idl.LinkedNodeKind.indexExpression ||
         kind == idl.LinkedNodeKind.instanceCreationExpression ||
+        kind == idl.LinkedNodeKind.integerLiteral ||
         kind == idl.LinkedNodeKind.listLiteral ||
         kind == idl.LinkedNodeKind.methodInvocation ||
         kind == idl.LinkedNodeKind.nullLiteral ||
@@ -7616,6 +7748,52 @@ class LinkedNodeBuilder extends Object
   set genericFunctionType_type(LinkedNodeTypeBuilder value) {
     assert(kind == idl.LinkedNodeKind.genericFunctionType);
     _variantField_25 = value;
+  }
+
+  @override
+  String get extensionDeclaration_refName {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
+    return _variantField_20 ??= '';
+  }
+
+  @override
+  String get namespaceDirective_selectedUri {
+    assert(kind == idl.LinkedNodeKind.exportDirective ||
+        kind == idl.LinkedNodeKind.importDirective);
+    return _variantField_20 ??= '';
+  }
+
+  @override
+  String get simpleStringLiteral_value {
+    assert(kind == idl.LinkedNodeKind.simpleStringLiteral);
+    return _variantField_20 ??= '';
+  }
+
+  set extensionDeclaration_refName(String value) {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
+    _variantField_20 = value;
+  }
+
+  set namespaceDirective_selectedUri(String value) {
+    assert(kind == idl.LinkedNodeKind.exportDirective ||
+        kind == idl.LinkedNodeKind.importDirective);
+    _variantField_20 = value;
+  }
+
+  set simpleStringLiteral_value(String value) {
+    assert(kind == idl.LinkedNodeKind.simpleStringLiteral);
+    _variantField_20 = value;
+  }
+
+  @override
+  List<LinkedNodeTypeBuilder> get extensionOverride_typeArgumentTypes {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
+    return _variantField_39 ??= <LinkedNodeTypeBuilder>[];
+  }
+
+  set extensionOverride_typeArgumentTypes(List<LinkedNodeTypeBuilder> value) {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
+    _variantField_39 = value;
   }
 
   @override
@@ -7648,18 +7826,21 @@ class LinkedNodeBuilder extends Object
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
         kind == idl.LinkedNodeKind.exportDirective ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypedFormalParameter ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
         kind == idl.LinkedNodeKind.genericTypeAlias ||
+        kind == idl.LinkedNodeKind.hideCombinator ||
         kind == idl.LinkedNodeKind.importDirective ||
         kind == idl.LinkedNodeKind.libraryDirective ||
         kind == idl.LinkedNodeKind.methodDeclaration ||
         kind == idl.LinkedNodeKind.mixinDeclaration ||
         kind == idl.LinkedNodeKind.partDirective ||
         kind == idl.LinkedNodeKind.partOfDirective ||
+        kind == idl.LinkedNodeKind.showCombinator ||
         kind == idl.LinkedNodeKind.simpleFormalParameter ||
         kind == idl.LinkedNodeKind.topLevelVariableDeclaration ||
         kind == idl.LinkedNodeKind.typeParameter ||
@@ -7678,18 +7859,21 @@ class LinkedNodeBuilder extends Object
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
         kind == idl.LinkedNodeKind.exportDirective ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypedFormalParameter ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
         kind == idl.LinkedNodeKind.genericTypeAlias ||
+        kind == idl.LinkedNodeKind.hideCombinator ||
         kind == idl.LinkedNodeKind.importDirective ||
         kind == idl.LinkedNodeKind.libraryDirective ||
         kind == idl.LinkedNodeKind.methodDeclaration ||
         kind == idl.LinkedNodeKind.mixinDeclaration ||
         kind == idl.LinkedNodeKind.partDirective ||
         kind == idl.LinkedNodeKind.partOfDirective ||
+        kind == idl.LinkedNodeKind.showCombinator ||
         kind == idl.LinkedNodeKind.simpleFormalParameter ||
         kind == idl.LinkedNodeKind.topLevelVariableDeclaration ||
         kind == idl.LinkedNodeKind.typeParameter ||
@@ -7791,30 +7975,6 @@ class LinkedNodeBuilder extends Object
   }
 
   @override
-  String get namespaceDirective_selectedUri {
-    assert(kind == idl.LinkedNodeKind.exportDirective ||
-        kind == idl.LinkedNodeKind.importDirective);
-    return _variantField_20 ??= '';
-  }
-
-  @override
-  String get simpleStringLiteral_value {
-    assert(kind == idl.LinkedNodeKind.simpleStringLiteral);
-    return _variantField_20 ??= '';
-  }
-
-  set namespaceDirective_selectedUri(String value) {
-    assert(kind == idl.LinkedNodeKind.exportDirective ||
-        kind == idl.LinkedNodeKind.importDirective);
-    _variantField_20 = value;
-  }
-
-  set simpleStringLiteral_value(String value) {
-    assert(kind == idl.LinkedNodeKind.simpleStringLiteral);
-    _variantField_20 = value;
-  }
-
-  @override
   bool get simplyBoundable_isSimplyBounded {
     assert(kind == idl.LinkedNodeKind.classDeclaration ||
         kind == idl.LinkedNodeKind.classTypeAlias ||
@@ -7855,6 +8015,28 @@ class LinkedNodeBuilder extends Object
     assert(kind == idl.LinkedNodeKind.simpleFormalParameter ||
         kind == idl.LinkedNodeKind.variableDeclaration);
     _variantField_32 = value;
+  }
+
+  @override
+  LinkedNodeTypeBuilder get typeName_type {
+    assert(kind == idl.LinkedNodeKind.typeName);
+    return _variantField_23;
+  }
+
+  @override
+  LinkedNodeTypeBuilder get typeParameter_defaultType {
+    assert(kind == idl.LinkedNodeKind.typeParameter);
+    return _variantField_23;
+  }
+
+  set typeName_type(LinkedNodeTypeBuilder value) {
+    assert(kind == idl.LinkedNodeKind.typeName);
+    _variantField_23 = value;
+  }
+
+  set typeParameter_defaultType(LinkedNodeTypeBuilder value) {
+    assert(kind == idl.LinkedNodeKind.typeParameter);
+    _variantField_23 = value;
   }
 
   @override
@@ -7908,14 +8090,14 @@ class LinkedNodeBuilder extends Object
     LinkedNodeBuilder annotation_arguments,
     LinkedNodeBuilder annotation_constructorName,
     int annotation_element,
-    LinkedNodeTypeBuilder annotation_elementType,
     LinkedNodeBuilder annotation_name,
+    LinkedNodeTypeSubstitutionBuilder annotation_substitution,
   })  : _kind = idl.LinkedNodeKind.annotation,
         _variantField_6 = annotation_arguments,
         _variantField_7 = annotation_constructorName,
         _variantField_17 = annotation_element,
-        _variantField_23 = annotation_elementType,
-        _variantField_8 = annotation_name;
+        _variantField_8 = annotation_name,
+        _variantField_38 = annotation_substitution;
 
   LinkedNodeBuilder.argumentList({
     List<LinkedNodeBuilder> argumentList_arguments,
@@ -7948,14 +8130,14 @@ class LinkedNodeBuilder extends Object
   LinkedNodeBuilder.assignmentExpression({
     LinkedNodeBuilder assignmentExpression_leftHandSide,
     LinkedNodeBuilder assignmentExpression_rightHandSide,
-    LinkedNodeTypeBuilder assignmentExpression_elementType,
+    LinkedNodeTypeSubstitutionBuilder assignmentExpression_substitution,
     int assignmentExpression_element,
     idl.UnlinkedTokenType assignmentExpression_operator,
     LinkedNodeTypeBuilder expression_type,
   })  : _kind = idl.LinkedNodeKind.assignmentExpression,
         _variantField_6 = assignmentExpression_leftHandSide,
         _variantField_7 = assignmentExpression_rightHandSide,
-        _variantField_23 = assignmentExpression_elementType,
+        _variantField_38 = assignmentExpression_substitution,
         _variantField_15 = assignmentExpression_element,
         _variantField_28 = assignmentExpression_operator,
         _variantField_25 = expression_type;
@@ -7971,7 +8153,7 @@ class LinkedNodeBuilder extends Object
     LinkedNodeTypeBuilder binaryExpression_invokeType,
     LinkedNodeBuilder binaryExpression_leftOperand,
     LinkedNodeBuilder binaryExpression_rightOperand,
-    LinkedNodeTypeBuilder binaryExpression_elementType,
+    LinkedNodeTypeSubstitutionBuilder binaryExpression_substitution,
     int binaryExpression_element,
     idl.UnlinkedTokenType binaryExpression_operator,
     LinkedNodeTypeBuilder expression_type,
@@ -7979,7 +8161,7 @@ class LinkedNodeBuilder extends Object
         _variantField_24 = binaryExpression_invokeType,
         _variantField_6 = binaryExpression_leftOperand,
         _variantField_7 = binaryExpression_rightOperand,
-        _variantField_23 = binaryExpression_elementType,
+        _variantField_38 = binaryExpression_substitution,
         _variantField_15 = binaryExpression_element,
         _variantField_28 = binaryExpression_operator,
         _variantField_25 = expression_type;
@@ -8138,12 +8320,12 @@ class LinkedNodeBuilder extends Object
   LinkedNodeBuilder.constructorName({
     LinkedNodeBuilder constructorName_name,
     LinkedNodeBuilder constructorName_type,
-    LinkedNodeTypeBuilder constructorName_elementType,
+    LinkedNodeTypeSubstitutionBuilder constructorName_substitution,
     int constructorName_element,
   })  : _kind = idl.LinkedNodeKind.constructorName,
         _variantField_6 = constructorName_name,
         _variantField_7 = constructorName_type,
-        _variantField_23 = constructorName_elementType,
+        _variantField_38 = constructorName_substitution,
         _variantField_15 = constructorName_element;
 
   LinkedNodeBuilder.continueStatement({
@@ -8218,18 +8400,18 @@ class LinkedNodeBuilder extends Object
     List<LinkedNodeBuilder> namespaceDirective_combinators,
     List<LinkedNodeBuilder> annotatedNode_metadata,
     List<LinkedNodeBuilder> namespaceDirective_configurations,
+    String namespaceDirective_selectedUri,
     int informativeId,
     LinkedNodeBuilder uriBasedDirective_uri,
-    String namespaceDirective_selectedUri,
     String uriBasedDirective_uriContent,
     int uriBasedDirective_uriElement,
   })  : _kind = idl.LinkedNodeKind.exportDirective,
         _variantField_2 = namespaceDirective_combinators,
         _variantField_4 = annotatedNode_metadata,
         _variantField_3 = namespaceDirective_configurations,
+        _variantField_20 = namespaceDirective_selectedUri,
         _variantField_36 = informativeId,
         _variantField_14 = uriBasedDirective_uri,
-        _variantField_20 = namespaceDirective_selectedUri,
         _variantField_22 = uriBasedDirective_uriContent,
         _variantField_19 = uriBasedDirective_uriElement;
 
@@ -8247,6 +8429,34 @@ class LinkedNodeBuilder extends Object
     LinkedNodeBuilder extendsClause_superclass,
   })  : _kind = idl.LinkedNodeKind.extendsClause,
         _variantField_6 = extendsClause_superclass;
+
+  LinkedNodeBuilder.extensionDeclaration({
+    List<LinkedNodeBuilder> annotatedNode_metadata,
+    LinkedNodeBuilder extensionDeclaration_typeParameters,
+    LinkedNodeBuilder extensionDeclaration_extendedType,
+    List<LinkedNodeBuilder> extensionDeclaration_members,
+    String extensionDeclaration_refName,
+    int informativeId,
+  })  : _kind = idl.LinkedNodeKind.extensionDeclaration,
+        _variantField_4 = annotatedNode_metadata,
+        _variantField_6 = extensionDeclaration_typeParameters,
+        _variantField_7 = extensionDeclaration_extendedType,
+        _variantField_5 = extensionDeclaration_members,
+        _variantField_20 = extensionDeclaration_refName,
+        _variantField_36 = informativeId;
+
+  LinkedNodeBuilder.extensionOverride({
+    LinkedNodeTypeBuilder extensionOverride_extendedType,
+    List<LinkedNodeBuilder> extensionOverride_arguments,
+    LinkedNodeBuilder extensionOverride_extensionName,
+    LinkedNodeBuilder extensionOverride_typeArguments,
+    List<LinkedNodeTypeBuilder> extensionOverride_typeArgumentTypes,
+  })  : _kind = idl.LinkedNodeKind.extensionOverride,
+        _variantField_24 = extensionOverride_extendedType,
+        _variantField_2 = extensionOverride_arguments,
+        _variantField_7 = extensionOverride_extensionName,
+        _variantField_8 = extensionOverride_typeArguments,
+        _variantField_39 = extensionOverride_typeArgumentTypes;
 
   LinkedNodeBuilder.fieldDeclaration({
     List<LinkedNodeBuilder> annotatedNode_metadata,
@@ -8434,8 +8644,10 @@ class LinkedNodeBuilder extends Object
         _variantField_31 = simplyBoundable_isSimplyBounded;
 
   LinkedNodeBuilder.hideCombinator({
+    int informativeId,
     List<String> names,
   })  : _kind = idl.LinkedNodeKind.hideCombinator,
+        _variantField_36 = informativeId,
         _variantField_34 = names;
 
   LinkedNodeBuilder.ifElement({
@@ -8464,36 +8676,34 @@ class LinkedNodeBuilder extends Object
   LinkedNodeBuilder.importDirective({
     List<LinkedNodeBuilder> namespaceDirective_combinators,
     List<LinkedNodeBuilder> annotatedNode_metadata,
-    int importDirective_prefixOffset,
     List<LinkedNodeBuilder> namespaceDirective_configurations,
+    String namespaceDirective_selectedUri,
     String importDirective_prefix,
     int informativeId,
     LinkedNodeBuilder uriBasedDirective_uri,
-    String namespaceDirective_selectedUri,
     String uriBasedDirective_uriContent,
     int uriBasedDirective_uriElement,
   })  : _kind = idl.LinkedNodeKind.importDirective,
         _variantField_2 = namespaceDirective_combinators,
         _variantField_4 = annotatedNode_metadata,
-        _variantField_15 = importDirective_prefixOffset,
         _variantField_3 = namespaceDirective_configurations,
+        _variantField_20 = namespaceDirective_selectedUri,
         _variantField_1 = importDirective_prefix,
         _variantField_36 = informativeId,
         _variantField_14 = uriBasedDirective_uri,
-        _variantField_20 = namespaceDirective_selectedUri,
         _variantField_22 = uriBasedDirective_uriContent,
         _variantField_19 = uriBasedDirective_uriElement;
 
   LinkedNodeBuilder.indexExpression({
     LinkedNodeBuilder indexExpression_index,
     LinkedNodeBuilder indexExpression_target,
-    LinkedNodeTypeBuilder indexExpression_elementType,
+    LinkedNodeTypeSubstitutionBuilder indexExpression_substitution,
     int indexExpression_element,
     LinkedNodeTypeBuilder expression_type,
   })  : _kind = idl.LinkedNodeKind.indexExpression,
         _variantField_6 = indexExpression_index,
         _variantField_7 = indexExpression_target,
-        _variantField_23 = indexExpression_elementType,
+        _variantField_38 = indexExpression_substitution,
         _variantField_15 = indexExpression_element,
         _variantField_25 = expression_type;
 
@@ -8509,8 +8719,10 @@ class LinkedNodeBuilder extends Object
         _variantField_25 = expression_type;
 
   LinkedNodeBuilder.integerLiteral({
+    LinkedNodeTypeBuilder expression_type,
     int integerLiteral_value,
   })  : _kind = idl.LinkedNodeKind.integerLiteral,
+        _variantField_25 = expression_type,
         _variantField_16 = integerLiteral_value;
 
   LinkedNodeBuilder.interpolationExpression({
@@ -8685,26 +8897,26 @@ class LinkedNodeBuilder extends Object
 
   LinkedNodeBuilder.postfixExpression({
     LinkedNodeBuilder postfixExpression_operand,
-    LinkedNodeTypeBuilder postfixExpression_elementType,
+    LinkedNodeTypeSubstitutionBuilder postfixExpression_substitution,
     int postfixExpression_element,
     idl.UnlinkedTokenType postfixExpression_operator,
     LinkedNodeTypeBuilder expression_type,
   })  : _kind = idl.LinkedNodeKind.postfixExpression,
         _variantField_6 = postfixExpression_operand,
-        _variantField_23 = postfixExpression_elementType,
+        _variantField_38 = postfixExpression_substitution,
         _variantField_15 = postfixExpression_element,
         _variantField_28 = postfixExpression_operator,
         _variantField_25 = expression_type;
 
   LinkedNodeBuilder.prefixExpression({
     LinkedNodeBuilder prefixExpression_operand,
-    LinkedNodeTypeBuilder prefixExpression_elementType,
+    LinkedNodeTypeSubstitutionBuilder prefixExpression_substitution,
     int prefixExpression_element,
     idl.UnlinkedTokenType prefixExpression_operator,
     LinkedNodeTypeBuilder expression_type,
   })  : _kind = idl.LinkedNodeKind.prefixExpression,
         _variantField_6 = prefixExpression_operand,
-        _variantField_23 = prefixExpression_elementType,
+        _variantField_38 = prefixExpression_substitution,
         _variantField_15 = prefixExpression_element,
         _variantField_28 = prefixExpression_operator,
         _variantField_25 = expression_type;
@@ -8732,12 +8944,13 @@ class LinkedNodeBuilder extends Object
   LinkedNodeBuilder.redirectingConstructorInvocation({
     LinkedNodeBuilder redirectingConstructorInvocation_arguments,
     LinkedNodeBuilder redirectingConstructorInvocation_constructorName,
-    LinkedNodeTypeBuilder redirectingConstructorInvocation_elementType,
+    LinkedNodeTypeSubstitutionBuilder
+        redirectingConstructorInvocation_substitution,
     int redirectingConstructorInvocation_element,
   })  : _kind = idl.LinkedNodeKind.redirectingConstructorInvocation,
         _variantField_6 = redirectingConstructorInvocation_arguments,
         _variantField_7 = redirectingConstructorInvocation_constructorName,
-        _variantField_23 = redirectingConstructorInvocation_elementType,
+        _variantField_38 = redirectingConstructorInvocation_substitution,
         _variantField_15 = redirectingConstructorInvocation_element;
 
   LinkedNodeBuilder.rethrowExpression({
@@ -8760,8 +8973,10 @@ class LinkedNodeBuilder extends Object
         _variantField_25 = expression_type;
 
   LinkedNodeBuilder.showCombinator({
+    int informativeId,
     List<String> names,
   })  : _kind = idl.LinkedNodeKind.showCombinator,
+        _variantField_36 = informativeId,
         _variantField_34 = names;
 
   LinkedNodeBuilder.simpleFormalParameter({
@@ -8780,11 +8995,11 @@ class LinkedNodeBuilder extends Object
         _variantField_32 = topLevelTypeInferenceError;
 
   LinkedNodeBuilder.simpleIdentifier({
-    LinkedNodeTypeBuilder simpleIdentifier_elementType,
+    LinkedNodeTypeSubstitutionBuilder simpleIdentifier_substitution,
     int simpleIdentifier_element,
     LinkedNodeTypeBuilder expression_type,
   })  : _kind = idl.LinkedNodeKind.simpleIdentifier,
-        _variantField_23 = simpleIdentifier_elementType,
+        _variantField_38 = simpleIdentifier_substitution,
         _variantField_15 = simpleIdentifier_element,
         _variantField_25 = expression_type;
 
@@ -8808,12 +9023,12 @@ class LinkedNodeBuilder extends Object
   LinkedNodeBuilder.superConstructorInvocation({
     LinkedNodeBuilder superConstructorInvocation_arguments,
     LinkedNodeBuilder superConstructorInvocation_constructorName,
-    LinkedNodeTypeBuilder superConstructorInvocation_elementType,
+    LinkedNodeTypeSubstitutionBuilder superConstructorInvocation_substitution,
     int superConstructorInvocation_element,
   })  : _kind = idl.LinkedNodeKind.superConstructorInvocation,
         _variantField_6 = superConstructorInvocation_arguments,
         _variantField_7 = superConstructorInvocation_constructorName,
-        _variantField_23 = superConstructorInvocation_elementType,
+        _variantField_38 = superConstructorInvocation_substitution,
         _variantField_15 = superConstructorInvocation_element;
 
   LinkedNodeBuilder.superExpression({
@@ -8898,13 +9113,13 @@ class LinkedNodeBuilder extends Object
   LinkedNodeBuilder.typeParameter({
     List<LinkedNodeBuilder> annotatedNode_metadata,
     LinkedNodeBuilder typeParameter_bound,
-    LinkedNodeTypeBuilder typeParameter_defaultType,
     int informativeId,
+    LinkedNodeTypeBuilder typeParameter_defaultType,
   })  : _kind = idl.LinkedNodeKind.typeParameter,
         _variantField_4 = annotatedNode_metadata,
         _variantField_6 = typeParameter_bound,
-        _variantField_23 = typeParameter_defaultType,
-        _variantField_36 = informativeId;
+        _variantField_36 = informativeId,
+        _variantField_23 = typeParameter_defaultType;
 
   LinkedNodeBuilder.typeParameterList({
     List<LinkedNodeBuilder> typeParameterList_typeParameters,
@@ -8966,8 +9181,8 @@ class LinkedNodeBuilder extends Object
     } else if (kind == idl.LinkedNodeKind.annotation) {
       annotation_arguments?.flushInformative();
       annotation_constructorName?.flushInformative();
-      annotation_elementType?.flushInformative();
       annotation_name?.flushInformative();
+      annotation_substitution?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.argumentList) {
       argumentList_arguments?.forEach((b) => b.flushInformative());
     } else if (kind == idl.LinkedNodeKind.asExpression) {
@@ -8983,7 +9198,7 @@ class LinkedNodeBuilder extends Object
     } else if (kind == idl.LinkedNodeKind.assignmentExpression) {
       assignmentExpression_leftHandSide?.flushInformative();
       assignmentExpression_rightHandSide?.flushInformative();
-      assignmentExpression_elementType?.flushInformative();
+      assignmentExpression_substitution?.flushInformative();
       expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.awaitExpression) {
       awaitExpression_expression?.flushInformative();
@@ -8992,7 +9207,7 @@ class LinkedNodeBuilder extends Object
       binaryExpression_invokeType?.flushInformative();
       binaryExpression_leftOperand?.flushInformative();
       binaryExpression_rightOperand?.flushInformative();
-      binaryExpression_elementType?.flushInformative();
+      binaryExpression_substitution?.flushInformative();
       expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.block) {
       block_statements?.forEach((b) => b.flushInformative());
@@ -9059,7 +9274,7 @@ class LinkedNodeBuilder extends Object
     } else if (kind == idl.LinkedNodeKind.constructorName) {
       constructorName_name?.flushInformative();
       constructorName_type?.flushInformative();
-      constructorName_elementType?.flushInformative();
+      constructorName_substitution?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.continueStatement) {
       continueStatement_label?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.declaredIdentifier) {
@@ -9097,6 +9312,18 @@ class LinkedNodeBuilder extends Object
       expressionStatement_expression?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.extendsClause) {
       extendsClause_superclass?.flushInformative();
+    } else if (kind == idl.LinkedNodeKind.extensionDeclaration) {
+      annotatedNode_metadata?.forEach((b) => b.flushInformative());
+      extensionDeclaration_typeParameters?.flushInformative();
+      extensionDeclaration_extendedType?.flushInformative();
+      extensionDeclaration_members?.forEach((b) => b.flushInformative());
+      informativeId = null;
+    } else if (kind == idl.LinkedNodeKind.extensionOverride) {
+      extensionOverride_extendedType?.flushInformative();
+      extensionOverride_arguments?.forEach((b) => b.flushInformative());
+      extensionOverride_extensionName?.flushInformative();
+      extensionOverride_typeArguments?.flushInformative();
+      extensionOverride_typeArgumentTypes?.forEach((b) => b.flushInformative());
     } else if (kind == idl.LinkedNodeKind.fieldDeclaration) {
       annotatedNode_metadata?.forEach((b) => b.flushInformative());
       fieldDeclaration_fields?.flushInformative();
@@ -9175,6 +9402,7 @@ class LinkedNodeBuilder extends Object
       genericTypeAlias_functionType?.flushInformative();
       informativeId = null;
     } else if (kind == idl.LinkedNodeKind.hideCombinator) {
+      informativeId = null;
     } else if (kind == idl.LinkedNodeKind.ifElement) {
       ifMixin_condition?.flushInformative();
       ifElement_thenElement?.flushInformative();
@@ -9194,7 +9422,7 @@ class LinkedNodeBuilder extends Object
     } else if (kind == idl.LinkedNodeKind.indexExpression) {
       indexExpression_index?.flushInformative();
       indexExpression_target?.flushInformative();
-      indexExpression_elementType?.flushInformative();
+      indexExpression_substitution?.flushInformative();
       expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.instanceCreationExpression) {
       instanceCreationExpression_arguments
@@ -9203,6 +9431,7 @@ class LinkedNodeBuilder extends Object
       instanceCreationExpression_typeArguments?.flushInformative();
       expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.integerLiteral) {
+      expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.interpolationExpression) {
       interpolationExpression_expression?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.interpolationString) {
@@ -9274,11 +9503,11 @@ class LinkedNodeBuilder extends Object
       informativeId = null;
     } else if (kind == idl.LinkedNodeKind.postfixExpression) {
       postfixExpression_operand?.flushInformative();
-      postfixExpression_elementType?.flushInformative();
+      postfixExpression_substitution?.flushInformative();
       expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.prefixExpression) {
       prefixExpression_operand?.flushInformative();
-      prefixExpression_elementType?.flushInformative();
+      prefixExpression_substitution?.flushInformative();
       expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.prefixedIdentifier) {
       prefixedIdentifier_identifier?.flushInformative();
@@ -9291,7 +9520,7 @@ class LinkedNodeBuilder extends Object
     } else if (kind == idl.LinkedNodeKind.redirectingConstructorInvocation) {
       redirectingConstructorInvocation_arguments?.flushInformative();
       redirectingConstructorInvocation_constructorName?.flushInformative();
-      redirectingConstructorInvocation_elementType?.flushInformative();
+      redirectingConstructorInvocation_substitution?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.rethrowExpression) {
       expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.returnStatement) {
@@ -9301,6 +9530,7 @@ class LinkedNodeBuilder extends Object
       setOrMapLiteral_elements?.forEach((b) => b.flushInformative());
       expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.showCombinator) {
+      informativeId = null;
     } else if (kind == idl.LinkedNodeKind.simpleFormalParameter) {
       actualType?.flushInformative();
       normalFormalParameter_metadata?.forEach((b) => b.flushInformative());
@@ -9308,7 +9538,7 @@ class LinkedNodeBuilder extends Object
       informativeId = null;
       topLevelTypeInferenceError?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.simpleIdentifier) {
-      simpleIdentifier_elementType?.flushInformative();
+      simpleIdentifier_substitution?.flushInformative();
       expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.simpleStringLiteral) {
     } else if (kind == idl.LinkedNodeKind.spreadElement) {
@@ -9318,7 +9548,7 @@ class LinkedNodeBuilder extends Object
     } else if (kind == idl.LinkedNodeKind.superConstructorInvocation) {
       superConstructorInvocation_arguments?.flushInformative();
       superConstructorInvocation_constructorName?.flushInformative();
-      superConstructorInvocation_elementType?.flushInformative();
+      superConstructorInvocation_substitution?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.superExpression) {
       expression_type?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.switchCase) {
@@ -9355,8 +9585,8 @@ class LinkedNodeBuilder extends Object
     } else if (kind == idl.LinkedNodeKind.typeParameter) {
       annotatedNode_metadata?.forEach((b) => b.flushInformative());
       typeParameter_bound?.flushInformative();
-      typeParameter_defaultType?.flushInformative();
       informativeId = null;
+      typeParameter_defaultType?.flushInformative();
     } else if (kind == idl.LinkedNodeKind.typeParameterList) {
       typeParameterList_typeParameters?.forEach((b) => b.flushInformative());
     } else if (kind == idl.LinkedNodeKind.variableDeclaration) {
@@ -9406,9 +9636,9 @@ class LinkedNodeBuilder extends Object
       this.annotation_name?.collectApiSignature(signature);
       signature.addInt(this.annotation_element ?? 0);
       signature.addInt(this.flags ?? 0);
-      signature.addBool(this.annotation_elementType != null);
-      this.annotation_elementType?.collectApiSignature(signature);
       signature.addString(this.name ?? '');
+      signature.addBool(this.annotation_substitution != null);
+      this.annotation_substitution?.collectApiSignature(signature);
     } else if (kind == idl.LinkedNodeKind.argumentList) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       if (this.argumentList_arguments == null) {
@@ -9455,14 +9685,14 @@ class LinkedNodeBuilder extends Object
       this.assignmentExpression_rightHandSide?.collectApiSignature(signature);
       signature.addInt(this.assignmentExpression_element ?? 0);
       signature.addInt(this.flags ?? 0);
-      signature.addBool(this.assignmentExpression_elementType != null);
-      this.assignmentExpression_elementType?.collectApiSignature(signature);
       signature.addBool(this.expression_type != null);
       this.expression_type?.collectApiSignature(signature);
       signature.addInt(this.assignmentExpression_operator == null
           ? 0
           : this.assignmentExpression_operator.index);
       signature.addString(this.name ?? '');
+      signature.addBool(this.assignmentExpression_substitution != null);
+      this.assignmentExpression_substitution?.collectApiSignature(signature);
     } else if (kind == idl.LinkedNodeKind.awaitExpression) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addBool(this.awaitExpression_expression != null);
@@ -9479,8 +9709,6 @@ class LinkedNodeBuilder extends Object
       this.binaryExpression_rightOperand?.collectApiSignature(signature);
       signature.addInt(this.binaryExpression_element ?? 0);
       signature.addInt(this.flags ?? 0);
-      signature.addBool(this.binaryExpression_elementType != null);
-      this.binaryExpression_elementType?.collectApiSignature(signature);
       signature.addBool(this.binaryExpression_invokeType != null);
       this.binaryExpression_invokeType?.collectApiSignature(signature);
       signature.addBool(this.expression_type != null);
@@ -9489,6 +9717,8 @@ class LinkedNodeBuilder extends Object
           ? 0
           : this.binaryExpression_operator.index);
       signature.addString(this.name ?? '');
+      signature.addBool(this.binaryExpression_substitution != null);
+      this.binaryExpression_substitution?.collectApiSignature(signature);
     } else if (kind == idl.LinkedNodeKind.block) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       if (this.block_statements == null) {
@@ -9727,9 +9957,9 @@ class LinkedNodeBuilder extends Object
       this.constructorName_type?.collectApiSignature(signature);
       signature.addInt(this.constructorName_element ?? 0);
       signature.addInt(this.flags ?? 0);
-      signature.addBool(this.constructorName_elementType != null);
-      this.constructorName_elementType?.collectApiSignature(signature);
       signature.addString(this.name ?? '');
+      signature.addBool(this.constructorName_substitution != null);
+      this.constructorName_substitution?.collectApiSignature(signature);
     } else if (kind == idl.LinkedNodeKind.continueStatement) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addBool(this.continueStatement_label != null);
@@ -9881,6 +10111,57 @@ class LinkedNodeBuilder extends Object
       this.extendsClause_superclass?.collectApiSignature(signature);
       signature.addInt(this.flags ?? 0);
       signature.addString(this.name ?? '');
+    } else if (kind == idl.LinkedNodeKind.extensionDeclaration) {
+      signature.addInt(this.kind == null ? 0 : this.kind.index);
+      if (this.annotatedNode_metadata == null) {
+        signature.addInt(0);
+      } else {
+        signature.addInt(this.annotatedNode_metadata.length);
+        for (var x in this.annotatedNode_metadata) {
+          x?.collectApiSignature(signature);
+        }
+      }
+      if (this.extensionDeclaration_members == null) {
+        signature.addInt(0);
+      } else {
+        signature.addInt(this.extensionDeclaration_members.length);
+        for (var x in this.extensionDeclaration_members) {
+          x?.collectApiSignature(signature);
+        }
+      }
+      signature.addBool(this.extensionDeclaration_typeParameters != null);
+      this.extensionDeclaration_typeParameters?.collectApiSignature(signature);
+      signature.addBool(this.extensionDeclaration_extendedType != null);
+      this.extensionDeclaration_extendedType?.collectApiSignature(signature);
+      signature.addInt(this.flags ?? 0);
+      signature.addString(this.extensionDeclaration_refName ?? '');
+      signature.addString(this.name ?? '');
+    } else if (kind == idl.LinkedNodeKind.extensionOverride) {
+      signature.addInt(this.kind == null ? 0 : this.kind.index);
+      if (this.extensionOverride_arguments == null) {
+        signature.addInt(0);
+      } else {
+        signature.addInt(this.extensionOverride_arguments.length);
+        for (var x in this.extensionOverride_arguments) {
+          x?.collectApiSignature(signature);
+        }
+      }
+      signature.addBool(this.extensionOverride_extensionName != null);
+      this.extensionOverride_extensionName?.collectApiSignature(signature);
+      signature.addBool(this.extensionOverride_typeArguments != null);
+      this.extensionOverride_typeArguments?.collectApiSignature(signature);
+      signature.addInt(this.flags ?? 0);
+      signature.addBool(this.extensionOverride_extendedType != null);
+      this.extensionOverride_extendedType?.collectApiSignature(signature);
+      signature.addString(this.name ?? '');
+      if (this.extensionOverride_typeArgumentTypes == null) {
+        signature.addInt(0);
+      } else {
+        signature.addInt(this.extensionOverride_typeArgumentTypes.length);
+        for (var x in this.extensionOverride_typeArgumentTypes) {
+          x?.collectApiSignature(signature);
+        }
+      }
     } else if (kind == idl.LinkedNodeKind.fieldDeclaration) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       if (this.annotatedNode_metadata == null) {
@@ -10214,7 +10495,6 @@ class LinkedNodeBuilder extends Object
       }
       signature.addBool(this.uriBasedDirective_uri != null);
       this.uriBasedDirective_uri?.collectApiSignature(signature);
-      signature.addInt(this.importDirective_prefixOffset ?? 0);
       signature.addInt(this.flags ?? 0);
       signature.addInt(this.uriBasedDirective_uriElement ?? 0);
       signature.addString(this.namespaceDirective_selectedUri ?? '');
@@ -10228,11 +10508,11 @@ class LinkedNodeBuilder extends Object
       this.indexExpression_target?.collectApiSignature(signature);
       signature.addInt(this.indexExpression_element ?? 0);
       signature.addInt(this.flags ?? 0);
-      signature.addBool(this.indexExpression_elementType != null);
-      this.indexExpression_elementType?.collectApiSignature(signature);
       signature.addBool(this.expression_type != null);
       this.expression_type?.collectApiSignature(signature);
       signature.addString(this.name ?? '');
+      signature.addBool(this.indexExpression_substitution != null);
+      this.indexExpression_substitution?.collectApiSignature(signature);
     } else if (kind == idl.LinkedNodeKind.instanceCreationExpression) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       if (this.instanceCreationExpression_arguments == null) {
@@ -10260,6 +10540,8 @@ class LinkedNodeBuilder extends Object
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.integerLiteral_value ?? 0);
       signature.addInt(this.flags ?? 0);
+      signature.addBool(this.expression_type != null);
+      this.expression_type?.collectApiSignature(signature);
       signature.addString(this.name ?? '');
     } else if (kind == idl.LinkedNodeKind.interpolationExpression) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
@@ -10518,28 +10800,28 @@ class LinkedNodeBuilder extends Object
       this.postfixExpression_operand?.collectApiSignature(signature);
       signature.addInt(this.postfixExpression_element ?? 0);
       signature.addInt(this.flags ?? 0);
-      signature.addBool(this.postfixExpression_elementType != null);
-      this.postfixExpression_elementType?.collectApiSignature(signature);
       signature.addBool(this.expression_type != null);
       this.expression_type?.collectApiSignature(signature);
       signature.addInt(this.postfixExpression_operator == null
           ? 0
           : this.postfixExpression_operator.index);
       signature.addString(this.name ?? '');
+      signature.addBool(this.postfixExpression_substitution != null);
+      this.postfixExpression_substitution?.collectApiSignature(signature);
     } else if (kind == idl.LinkedNodeKind.prefixExpression) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addBool(this.prefixExpression_operand != null);
       this.prefixExpression_operand?.collectApiSignature(signature);
       signature.addInt(this.prefixExpression_element ?? 0);
       signature.addInt(this.flags ?? 0);
-      signature.addBool(this.prefixExpression_elementType != null);
-      this.prefixExpression_elementType?.collectApiSignature(signature);
       signature.addBool(this.expression_type != null);
       this.expression_type?.collectApiSignature(signature);
       signature.addInt(this.prefixExpression_operator == null
           ? 0
           : this.prefixExpression_operator.index);
       signature.addString(this.name ?? '');
+      signature.addBool(this.prefixExpression_substitution != null);
+      this.prefixExpression_substitution?.collectApiSignature(signature);
     } else if (kind == idl.LinkedNodeKind.prefixedIdentifier) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addBool(this.prefixedIdentifier_identifier != null);
@@ -10577,12 +10859,12 @@ class LinkedNodeBuilder extends Object
           ?.collectApiSignature(signature);
       signature.addInt(this.redirectingConstructorInvocation_element ?? 0);
       signature.addInt(this.flags ?? 0);
-      signature
-          .addBool(this.redirectingConstructorInvocation_elementType != null);
-      this
-          .redirectingConstructorInvocation_elementType
-          ?.collectApiSignature(signature);
       signature.addString(this.name ?? '');
+      signature
+          .addBool(this.redirectingConstructorInvocation_substitution != null);
+      this
+          .redirectingConstructorInvocation_substitution
+          ?.collectApiSignature(signature);
     } else if (kind == idl.LinkedNodeKind.rethrowExpression) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.flags ?? 0);
@@ -10652,11 +10934,11 @@ class LinkedNodeBuilder extends Object
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.simpleIdentifier_element ?? 0);
       signature.addInt(this.flags ?? 0);
-      signature.addBool(this.simpleIdentifier_elementType != null);
-      this.simpleIdentifier_elementType?.collectApiSignature(signature);
       signature.addBool(this.expression_type != null);
       this.expression_type?.collectApiSignature(signature);
       signature.addString(this.name ?? '');
+      signature.addBool(this.simpleIdentifier_substitution != null);
+      this.simpleIdentifier_substitution?.collectApiSignature(signature);
     } else if (kind == idl.LinkedNodeKind.simpleStringLiteral) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.flags ?? 0);
@@ -10694,11 +10976,11 @@ class LinkedNodeBuilder extends Object
           ?.collectApiSignature(signature);
       signature.addInt(this.superConstructorInvocation_element ?? 0);
       signature.addInt(this.flags ?? 0);
-      signature.addBool(this.superConstructorInvocation_elementType != null);
-      this
-          .superConstructorInvocation_elementType
-          ?.collectApiSignature(signature);
       signature.addString(this.name ?? '');
+      signature.addBool(this.superConstructorInvocation_substitution != null);
+      this
+          .superConstructorInvocation_substitution
+          ?.collectApiSignature(signature);
     } else if (kind == idl.LinkedNodeKind.superExpression) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.flags ?? 0);
@@ -10961,8 +11243,8 @@ class LinkedNodeBuilder extends Object
     fb.Offset offset_variantField_4;
     fb.Offset offset_variantField_6;
     fb.Offset offset_variantField_7;
-    fb.Offset offset_variantField_23;
     fb.Offset offset_variantField_8;
+    fb.Offset offset_variantField_38;
     fb.Offset offset_variantField_9;
     fb.Offset offset_variantField_12;
     fb.Offset offset_variantField_5;
@@ -10971,13 +11253,15 @@ class LinkedNodeBuilder extends Object
     fb.Offset offset_variantField_3;
     fb.Offset offset_variantField_10;
     fb.Offset offset_variantField_25;
+    fb.Offset offset_variantField_20;
+    fb.Offset offset_variantField_39;
     fb.Offset offset_variantField_1;
     fb.Offset offset_variantField_30;
     fb.Offset offset_variantField_14;
     fb.Offset offset_variantField_34;
     fb.Offset offset_name;
-    fb.Offset offset_variantField_20;
     fb.Offset offset_variantField_32;
+    fb.Offset offset_variantField_23;
     fb.Offset offset_variantField_11;
     fb.Offset offset_variantField_22;
     if (_variantField_24 != null) {
@@ -10997,11 +11281,11 @@ class LinkedNodeBuilder extends Object
     if (_variantField_7 != null) {
       offset_variantField_7 = _variantField_7.finish(fbBuilder);
     }
-    if (_variantField_23 != null) {
-      offset_variantField_23 = _variantField_23.finish(fbBuilder);
-    }
     if (_variantField_8 != null) {
       offset_variantField_8 = _variantField_8.finish(fbBuilder);
+    }
+    if (_variantField_38 != null) {
+      offset_variantField_38 = _variantField_38.finish(fbBuilder);
     }
     if (_variantField_9 != null) {
       offset_variantField_9 = _variantField_9.finish(fbBuilder);
@@ -11030,6 +11314,13 @@ class LinkedNodeBuilder extends Object
     if (_variantField_25 != null) {
       offset_variantField_25 = _variantField_25.finish(fbBuilder);
     }
+    if (_variantField_20 != null) {
+      offset_variantField_20 = fbBuilder.writeString(_variantField_20);
+    }
+    if (!(_variantField_39 == null || _variantField_39.isEmpty)) {
+      offset_variantField_39 = fbBuilder
+          .writeList(_variantField_39.map((b) => b.finish(fbBuilder)).toList());
+    }
     if (_variantField_1 != null) {
       offset_variantField_1 = fbBuilder.writeString(_variantField_1);
     }
@@ -11046,11 +11337,11 @@ class LinkedNodeBuilder extends Object
     if (_name != null) {
       offset_name = fbBuilder.writeString(_name);
     }
-    if (_variantField_20 != null) {
-      offset_variantField_20 = fbBuilder.writeString(_variantField_20);
-    }
     if (_variantField_32 != null) {
       offset_variantField_32 = _variantField_32.finish(fbBuilder);
+    }
+    if (_variantField_23 != null) {
+      offset_variantField_23 = _variantField_23.finish(fbBuilder);
     }
     if (_variantField_11 != null) {
       offset_variantField_11 = _variantField_11.finish(fbBuilder);
@@ -11077,11 +11368,11 @@ class LinkedNodeBuilder extends Object
     if (_variantField_17 != null && _variantField_17 != 0) {
       fbBuilder.addUint32(17, _variantField_17);
     }
-    if (offset_variantField_23 != null) {
-      fbBuilder.addOffset(23, offset_variantField_23);
-    }
     if (offset_variantField_8 != null) {
       fbBuilder.addOffset(8, offset_variantField_8);
+    }
+    if (offset_variantField_38 != null) {
+      fbBuilder.addOffset(38, offset_variantField_38);
     }
     if (_variantField_15 != null && _variantField_15 != 0) {
       fbBuilder.addUint32(15, _variantField_15);
@@ -11129,6 +11420,12 @@ class LinkedNodeBuilder extends Object
     if (offset_variantField_25 != null) {
       fbBuilder.addOffset(25, offset_variantField_25);
     }
+    if (offset_variantField_20 != null) {
+      fbBuilder.addOffset(20, offset_variantField_20);
+    }
+    if (offset_variantField_39 != null) {
+      fbBuilder.addOffset(39, offset_variantField_39);
+    }
     if (_flags != null && _flags != 0) {
       fbBuilder.addUint32(18, _flags);
     }
@@ -11156,9 +11453,6 @@ class LinkedNodeBuilder extends Object
     if (offset_name != null) {
       fbBuilder.addOffset(37, offset_name);
     }
-    if (offset_variantField_20 != null) {
-      fbBuilder.addOffset(20, offset_variantField_20);
-    }
     if (_variantField_31 == true) {
       fbBuilder.addBool(31, true);
     }
@@ -11168,6 +11462,9 @@ class LinkedNodeBuilder extends Object
     }
     if (offset_variantField_32 != null) {
       fbBuilder.addOffset(32, offset_variantField_32);
+    }
+    if (offset_variantField_23 != null) {
+      fbBuilder.addOffset(23, offset_variantField_23);
     }
     if (offset_variantField_11 != null) {
       fbBuilder.addOffset(11, offset_variantField_11);
@@ -11204,8 +11501,8 @@ class _LinkedNodeImpl extends Object
   idl.LinkedNode _variantField_6;
   idl.LinkedNode _variantField_7;
   int _variantField_17;
-  idl.LinkedNodeType _variantField_23;
   idl.LinkedNode _variantField_8;
+  idl.LinkedNodeTypeSubstitution _variantField_38;
   int _variantField_15;
   idl.UnlinkedTokenType _variantField_28;
   bool _variantField_27;
@@ -11220,6 +11517,8 @@ class _LinkedNodeImpl extends Object
   idl.LinkedNodeFormalParameterKind _variantField_26;
   double _variantField_21;
   idl.LinkedNodeType _variantField_25;
+  String _variantField_20;
+  List<idl.LinkedNodeType> _variantField_39;
   int _flags;
   String _variantField_1;
   int _variantField_36;
@@ -11229,10 +11528,10 @@ class _LinkedNodeImpl extends Object
   idl.LinkedNodeKind _kind;
   List<String> _variantField_34;
   String _name;
-  String _variantField_20;
   bool _variantField_31;
   idl.UnlinkedTokenType _variantField_35;
   idl.TopLevelInferenceError _variantField_32;
+  idl.LinkedNodeType _variantField_23;
   idl.LinkedNode _variantField_11;
   String _variantField_22;
   int _variantField_19;
@@ -11263,6 +11562,14 @@ class _LinkedNodeImpl extends Object
   @override
   idl.LinkedNodeType get binaryExpression_invokeType {
     assert(kind == idl.LinkedNodeKind.binaryExpression);
+    _variantField_24 ??=
+        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 24, null);
+    return _variantField_24;
+  }
+
+  @override
+  idl.LinkedNodeType get extensionOverride_extendedType {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
     _variantField_24 ??=
         const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 24, null);
     return _variantField_24;
@@ -11352,6 +11659,15 @@ class _LinkedNodeImpl extends Object
   @override
   List<idl.LinkedNode> get enumDeclaration_constants {
     assert(kind == idl.LinkedNodeKind.enumDeclaration);
+    _variantField_2 ??=
+        const fb.ListReader<idl.LinkedNode>(const _LinkedNodeReader())
+            .vTableGet(_bc, _bcOffset, 2, const <idl.LinkedNode>[]);
+    return _variantField_2;
+  }
+
+  @override
+  List<idl.LinkedNode> get extensionOverride_arguments {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
     _variantField_2 ??=
         const fb.ListReader<idl.LinkedNode>(const _LinkedNodeReader())
             .vTableGet(_bc, _bcOffset, 2, const <idl.LinkedNode>[]);
@@ -11513,6 +11829,7 @@ class _LinkedNodeImpl extends Object
         kind == idl.LinkedNodeKind.enumDeclaration ||
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.exportDirective ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldDeclaration ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -11765,6 +12082,14 @@ class _LinkedNodeImpl extends Object
   @override
   idl.LinkedNode get extendsClause_superclass {
     assert(kind == idl.LinkedNodeKind.extendsClause);
+    _variantField_6 ??=
+        const _LinkedNodeReader().vTableGet(_bc, _bcOffset, 6, null);
+    return _variantField_6;
+  }
+
+  @override
+  idl.LinkedNode get extensionDeclaration_typeParameters {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
     _variantField_6 ??=
         const _LinkedNodeReader().vTableGet(_bc, _bcOffset, 6, null);
     return _variantField_6;
@@ -12295,6 +12620,22 @@ class _LinkedNodeImpl extends Object
   }
 
   @override
+  idl.LinkedNode get extensionDeclaration_extendedType {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
+    _variantField_7 ??=
+        const _LinkedNodeReader().vTableGet(_bc, _bcOffset, 7, null);
+    return _variantField_7;
+  }
+
+  @override
+  idl.LinkedNode get extensionOverride_extensionName {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
+    _variantField_7 ??=
+        const _LinkedNodeReader().vTableGet(_bc, _bcOffset, 7, null);
+    return _variantField_7;
+  }
+
+  @override
   idl.LinkedNode get fieldFormalParameter_typeParameters {
     assert(kind == idl.LinkedNodeKind.fieldFormalParameter);
     _variantField_7 ??=
@@ -12543,102 +12884,6 @@ class _LinkedNodeImpl extends Object
   }
 
   @override
-  idl.LinkedNodeType get annotation_elementType {
-    assert(kind == idl.LinkedNodeKind.annotation);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get assignmentExpression_elementType {
-    assert(kind == idl.LinkedNodeKind.assignmentExpression);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get binaryExpression_elementType {
-    assert(kind == idl.LinkedNodeKind.binaryExpression);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get constructorName_elementType {
-    assert(kind == idl.LinkedNodeKind.constructorName);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get indexExpression_elementType {
-    assert(kind == idl.LinkedNodeKind.indexExpression);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get postfixExpression_elementType {
-    assert(kind == idl.LinkedNodeKind.postfixExpression);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get prefixExpression_elementType {
-    assert(kind == idl.LinkedNodeKind.prefixExpression);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get redirectingConstructorInvocation_elementType {
-    assert(kind == idl.LinkedNodeKind.redirectingConstructorInvocation);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get simpleIdentifier_elementType {
-    assert(kind == idl.LinkedNodeKind.simpleIdentifier);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get superConstructorInvocation_elementType {
-    assert(kind == idl.LinkedNodeKind.superConstructorInvocation);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get typeName_type {
-    assert(kind == idl.LinkedNodeKind.typeName);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
-  idl.LinkedNodeType get typeParameter_defaultType {
-    assert(kind == idl.LinkedNodeKind.typeParameter);
-    _variantField_23 ??=
-        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
-    return _variantField_23;
-  }
-
-  @override
   idl.LinkedNode get annotation_name {
     assert(kind == idl.LinkedNodeKind.annotation);
     _variantField_8 ??=
@@ -12689,6 +12934,14 @@ class _LinkedNodeImpl extends Object
   @override
   idl.LinkedNode get constructorDeclaration_parameters {
     assert(kind == idl.LinkedNodeKind.constructorDeclaration);
+    _variantField_8 ??=
+        const _LinkedNodeReader().vTableGet(_bc, _bcOffset, 8, null);
+    return _variantField_8;
+  }
+
+  @override
+  idl.LinkedNode get extensionOverride_typeArguments {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
     _variantField_8 ??=
         const _LinkedNodeReader().vTableGet(_bc, _bcOffset, 8, null);
     return _variantField_8;
@@ -12767,6 +13020,87 @@ class _LinkedNodeImpl extends Object
   }
 
   @override
+  idl.LinkedNodeTypeSubstitution get annotation_substitution {
+    assert(kind == idl.LinkedNodeKind.annotation);
+    _variantField_38 ??= const _LinkedNodeTypeSubstitutionReader()
+        .vTableGet(_bc, _bcOffset, 38, null);
+    return _variantField_38;
+  }
+
+  @override
+  idl.LinkedNodeTypeSubstitution get assignmentExpression_substitution {
+    assert(kind == idl.LinkedNodeKind.assignmentExpression);
+    _variantField_38 ??= const _LinkedNodeTypeSubstitutionReader()
+        .vTableGet(_bc, _bcOffset, 38, null);
+    return _variantField_38;
+  }
+
+  @override
+  idl.LinkedNodeTypeSubstitution get binaryExpression_substitution {
+    assert(kind == idl.LinkedNodeKind.binaryExpression);
+    _variantField_38 ??= const _LinkedNodeTypeSubstitutionReader()
+        .vTableGet(_bc, _bcOffset, 38, null);
+    return _variantField_38;
+  }
+
+  @override
+  idl.LinkedNodeTypeSubstitution get constructorName_substitution {
+    assert(kind == idl.LinkedNodeKind.constructorName);
+    _variantField_38 ??= const _LinkedNodeTypeSubstitutionReader()
+        .vTableGet(_bc, _bcOffset, 38, null);
+    return _variantField_38;
+  }
+
+  @override
+  idl.LinkedNodeTypeSubstitution get indexExpression_substitution {
+    assert(kind == idl.LinkedNodeKind.indexExpression);
+    _variantField_38 ??= const _LinkedNodeTypeSubstitutionReader()
+        .vTableGet(_bc, _bcOffset, 38, null);
+    return _variantField_38;
+  }
+
+  @override
+  idl.LinkedNodeTypeSubstitution get postfixExpression_substitution {
+    assert(kind == idl.LinkedNodeKind.postfixExpression);
+    _variantField_38 ??= const _LinkedNodeTypeSubstitutionReader()
+        .vTableGet(_bc, _bcOffset, 38, null);
+    return _variantField_38;
+  }
+
+  @override
+  idl.LinkedNodeTypeSubstitution get prefixExpression_substitution {
+    assert(kind == idl.LinkedNodeKind.prefixExpression);
+    _variantField_38 ??= const _LinkedNodeTypeSubstitutionReader()
+        .vTableGet(_bc, _bcOffset, 38, null);
+    return _variantField_38;
+  }
+
+  @override
+  idl.LinkedNodeTypeSubstitution
+      get redirectingConstructorInvocation_substitution {
+    assert(kind == idl.LinkedNodeKind.redirectingConstructorInvocation);
+    _variantField_38 ??= const _LinkedNodeTypeSubstitutionReader()
+        .vTableGet(_bc, _bcOffset, 38, null);
+    return _variantField_38;
+  }
+
+  @override
+  idl.LinkedNodeTypeSubstitution get simpleIdentifier_substitution {
+    assert(kind == idl.LinkedNodeKind.simpleIdentifier);
+    _variantField_38 ??= const _LinkedNodeTypeSubstitutionReader()
+        .vTableGet(_bc, _bcOffset, 38, null);
+    return _variantField_38;
+  }
+
+  @override
+  idl.LinkedNodeTypeSubstitution get superConstructorInvocation_substitution {
+    assert(kind == idl.LinkedNodeKind.superConstructorInvocation);
+    _variantField_38 ??= const _LinkedNodeTypeSubstitutionReader()
+        .vTableGet(_bc, _bcOffset, 38, null);
+    return _variantField_38;
+  }
+
+  @override
   int get assignmentExpression_element {
     assert(kind == idl.LinkedNodeKind.assignmentExpression);
     _variantField_15 ??=
@@ -12801,14 +13135,6 @@ class _LinkedNodeImpl extends Object
   @override
   int get emptyStatement_fake {
     assert(kind == idl.LinkedNodeKind.emptyStatement);
-    _variantField_15 ??=
-        const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 15, 0);
-    return _variantField_15;
-  }
-
-  @override
-  int get importDirective_prefixOffset {
-    assert(kind == idl.LinkedNodeKind.importDirective);
     _variantField_15 ??=
         const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 15, 0);
     return _variantField_15;
@@ -13015,6 +13341,15 @@ class _LinkedNodeImpl extends Object
   }
 
   @override
+  List<idl.LinkedNode> get extensionDeclaration_members {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
+    _variantField_5 ??=
+        const fb.ListReader<idl.LinkedNode>(const _LinkedNodeReader())
+            .vTableGet(_bc, _bcOffset, 5, const <idl.LinkedNode>[]);
+    return _variantField_5;
+  }
+
+  @override
   List<idl.LinkedNode> get forParts_updaters {
     assert(kind == idl.LinkedNodeKind.forPartsWithDeclarations ||
         kind == idl.LinkedNodeKind.forPartsWithExpression);
@@ -13134,6 +13469,7 @@ class _LinkedNodeImpl extends Object
         kind == idl.LinkedNodeKind.functionExpressionInvocation ||
         kind == idl.LinkedNodeKind.indexExpression ||
         kind == idl.LinkedNodeKind.instanceCreationExpression ||
+        kind == idl.LinkedNodeKind.integerLiteral ||
         kind == idl.LinkedNodeKind.listLiteral ||
         kind == idl.LinkedNodeKind.methodInvocation ||
         kind == idl.LinkedNodeKind.nullLiteral ||
@@ -13163,6 +13499,40 @@ class _LinkedNodeImpl extends Object
   }
 
   @override
+  String get extensionDeclaration_refName {
+    assert(kind == idl.LinkedNodeKind.extensionDeclaration);
+    _variantField_20 ??=
+        const fb.StringReader().vTableGet(_bc, _bcOffset, 20, '');
+    return _variantField_20;
+  }
+
+  @override
+  String get namespaceDirective_selectedUri {
+    assert(kind == idl.LinkedNodeKind.exportDirective ||
+        kind == idl.LinkedNodeKind.importDirective);
+    _variantField_20 ??=
+        const fb.StringReader().vTableGet(_bc, _bcOffset, 20, '');
+    return _variantField_20;
+  }
+
+  @override
+  String get simpleStringLiteral_value {
+    assert(kind == idl.LinkedNodeKind.simpleStringLiteral);
+    _variantField_20 ??=
+        const fb.StringReader().vTableGet(_bc, _bcOffset, 20, '');
+    return _variantField_20;
+  }
+
+  @override
+  List<idl.LinkedNodeType> get extensionOverride_typeArgumentTypes {
+    assert(kind == idl.LinkedNodeKind.extensionOverride);
+    _variantField_39 ??=
+        const fb.ListReader<idl.LinkedNodeType>(const _LinkedNodeTypeReader())
+            .vTableGet(_bc, _bcOffset, 39, const <idl.LinkedNodeType>[]);
+    return _variantField_39;
+  }
+
+  @override
   int get flags {
     _flags ??= const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 18, 0);
     return _flags;
@@ -13187,18 +13557,21 @@ class _LinkedNodeImpl extends Object
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
         kind == idl.LinkedNodeKind.exportDirective ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypedFormalParameter ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
         kind == idl.LinkedNodeKind.genericTypeAlias ||
+        kind == idl.LinkedNodeKind.hideCombinator ||
         kind == idl.LinkedNodeKind.importDirective ||
         kind == idl.LinkedNodeKind.libraryDirective ||
         kind == idl.LinkedNodeKind.methodDeclaration ||
         kind == idl.LinkedNodeKind.mixinDeclaration ||
         kind == idl.LinkedNodeKind.partDirective ||
         kind == idl.LinkedNodeKind.partOfDirective ||
+        kind == idl.LinkedNodeKind.showCombinator ||
         kind == idl.LinkedNodeKind.simpleFormalParameter ||
         kind == idl.LinkedNodeKind.topLevelVariableDeclaration ||
         kind == idl.LinkedNodeKind.typeParameter ||
@@ -13276,23 +13649,6 @@ class _LinkedNodeImpl extends Object
   }
 
   @override
-  String get namespaceDirective_selectedUri {
-    assert(kind == idl.LinkedNodeKind.exportDirective ||
-        kind == idl.LinkedNodeKind.importDirective);
-    _variantField_20 ??=
-        const fb.StringReader().vTableGet(_bc, _bcOffset, 20, '');
-    return _variantField_20;
-  }
-
-  @override
-  String get simpleStringLiteral_value {
-    assert(kind == idl.LinkedNodeKind.simpleStringLiteral);
-    _variantField_20 ??=
-        const fb.StringReader().vTableGet(_bc, _bcOffset, 20, '');
-    return _variantField_20;
-  }
-
-  @override
   bool get simplyBoundable_isSimplyBounded {
     assert(kind == idl.LinkedNodeKind.classDeclaration ||
         kind == idl.LinkedNodeKind.classTypeAlias ||
@@ -13319,6 +13675,22 @@ class _LinkedNodeImpl extends Object
     _variantField_32 ??= const _TopLevelInferenceErrorReader()
         .vTableGet(_bc, _bcOffset, 32, null);
     return _variantField_32;
+  }
+
+  @override
+  idl.LinkedNodeType get typeName_type {
+    assert(kind == idl.LinkedNodeKind.typeName);
+    _variantField_23 ??=
+        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
+    return _variantField_23;
+  }
+
+  @override
+  idl.LinkedNodeType get typeParameter_defaultType {
+    assert(kind == idl.LinkedNodeKind.typeParameter);
+    _variantField_23 ??=
+        const _LinkedNodeTypeReader().vTableGet(_bc, _bcOffset, 23, null);
+    return _variantField_23;
   }
 
   @override
@@ -13371,10 +13743,10 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
             annotation_constructorName.toJson();
       if (annotation_element != 0)
         _result["annotation_element"] = annotation_element;
-      if (annotation_elementType != null)
-        _result["annotation_elementType"] = annotation_elementType.toJson();
       if (annotation_name != null)
         _result["annotation_name"] = annotation_name.toJson();
+      if (annotation_substitution != null)
+        _result["annotation_substitution"] = annotation_substitution.toJson();
     }
     if (kind == idl.LinkedNodeKind.argumentList) {
       if (argumentList_arguments.isNotEmpty)
@@ -13411,9 +13783,9 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
       if (assignmentExpression_rightHandSide != null)
         _result["assignmentExpression_rightHandSide"] =
             assignmentExpression_rightHandSide.toJson();
-      if (assignmentExpression_elementType != null)
-        _result["assignmentExpression_elementType"] =
-            assignmentExpression_elementType.toJson();
+      if (assignmentExpression_substitution != null)
+        _result["assignmentExpression_substitution"] =
+            assignmentExpression_substitution.toJson();
       if (assignmentExpression_element != 0)
         _result["assignmentExpression_element"] = assignmentExpression_element;
       if (assignmentExpression_operator != idl.UnlinkedTokenType.NOTHING)
@@ -13439,9 +13811,9 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
       if (binaryExpression_rightOperand != null)
         _result["binaryExpression_rightOperand"] =
             binaryExpression_rightOperand.toJson();
-      if (binaryExpression_elementType != null)
-        _result["binaryExpression_elementType"] =
-            binaryExpression_elementType.toJson();
+      if (binaryExpression_substitution != null)
+        _result["binaryExpression_substitution"] =
+            binaryExpression_substitution.toJson();
       if (binaryExpression_element != 0)
         _result["binaryExpression_element"] = binaryExpression_element;
       if (binaryExpression_operator != idl.UnlinkedTokenType.NOTHING)
@@ -13628,9 +14000,9 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
         _result["constructorName_name"] = constructorName_name.toJson();
       if (constructorName_type != null)
         _result["constructorName_type"] = constructorName_type.toJson();
-      if (constructorName_elementType != null)
-        _result["constructorName_elementType"] =
-            constructorName_elementType.toJson();
+      if (constructorName_substitution != null)
+        _result["constructorName_substitution"] =
+            constructorName_substitution.toJson();
       if (constructorName_element != 0)
         _result["constructorName_element"] = constructorName_element;
     }
@@ -13715,12 +14087,12 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
             namespaceDirective_configurations
                 .map((_value) => _value.toJson())
                 .toList();
-      if (informativeId != 0) _result["informativeId"] = informativeId;
-      if (uriBasedDirective_uri != null)
-        _result["uriBasedDirective_uri"] = uriBasedDirective_uri.toJson();
       if (namespaceDirective_selectedUri != '')
         _result["namespaceDirective_selectedUri"] =
             namespaceDirective_selectedUri;
+      if (informativeId != 0) _result["informativeId"] = informativeId;
+      if (uriBasedDirective_uri != null)
+        _result["uriBasedDirective_uri"] = uriBasedDirective_uri.toJson();
       if (uriBasedDirective_uriContent != '')
         _result["uriBasedDirective_uriContent"] = uriBasedDirective_uriContent;
       if (uriBasedDirective_uriElement != 0)
@@ -13739,6 +14111,44 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
     if (kind == idl.LinkedNodeKind.extendsClause) {
       if (extendsClause_superclass != null)
         _result["extendsClause_superclass"] = extendsClause_superclass.toJson();
+    }
+    if (kind == idl.LinkedNodeKind.extensionDeclaration) {
+      if (annotatedNode_metadata.isNotEmpty)
+        _result["annotatedNode_metadata"] =
+            annotatedNode_metadata.map((_value) => _value.toJson()).toList();
+      if (extensionDeclaration_typeParameters != null)
+        _result["extensionDeclaration_typeParameters"] =
+            extensionDeclaration_typeParameters.toJson();
+      if (extensionDeclaration_extendedType != null)
+        _result["extensionDeclaration_extendedType"] =
+            extensionDeclaration_extendedType.toJson();
+      if (extensionDeclaration_members.isNotEmpty)
+        _result["extensionDeclaration_members"] = extensionDeclaration_members
+            .map((_value) => _value.toJson())
+            .toList();
+      if (extensionDeclaration_refName != '')
+        _result["extensionDeclaration_refName"] = extensionDeclaration_refName;
+      if (informativeId != 0) _result["informativeId"] = informativeId;
+    }
+    if (kind == idl.LinkedNodeKind.extensionOverride) {
+      if (extensionOverride_extendedType != null)
+        _result["extensionOverride_extendedType"] =
+            extensionOverride_extendedType.toJson();
+      if (extensionOverride_arguments.isNotEmpty)
+        _result["extensionOverride_arguments"] = extensionOverride_arguments
+            .map((_value) => _value.toJson())
+            .toList();
+      if (extensionOverride_extensionName != null)
+        _result["extensionOverride_extensionName"] =
+            extensionOverride_extensionName.toJson();
+      if (extensionOverride_typeArguments != null)
+        _result["extensionOverride_typeArguments"] =
+            extensionOverride_typeArguments.toJson();
+      if (extensionOverride_typeArgumentTypes.isNotEmpty)
+        _result["extensionOverride_typeArgumentTypes"] =
+            extensionOverride_typeArgumentTypes
+                .map((_value) => _value.toJson())
+                .toList();
     }
     if (kind == idl.LinkedNodeKind.fieldDeclaration) {
       if (annotatedNode_metadata.isNotEmpty)
@@ -13945,6 +14355,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
             simplyBoundable_isSimplyBounded;
     }
     if (kind == idl.LinkedNodeKind.hideCombinator) {
+      if (informativeId != 0) _result["informativeId"] = informativeId;
       if (names.isNotEmpty) _result["names"] = names;
     }
     if (kind == idl.LinkedNodeKind.ifElement) {
@@ -13980,21 +14391,19 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
       if (annotatedNode_metadata.isNotEmpty)
         _result["annotatedNode_metadata"] =
             annotatedNode_metadata.map((_value) => _value.toJson()).toList();
-      if (importDirective_prefixOffset != 0)
-        _result["importDirective_prefixOffset"] = importDirective_prefixOffset;
       if (namespaceDirective_configurations.isNotEmpty)
         _result["namespaceDirective_configurations"] =
             namespaceDirective_configurations
                 .map((_value) => _value.toJson())
                 .toList();
+      if (namespaceDirective_selectedUri != '')
+        _result["namespaceDirective_selectedUri"] =
+            namespaceDirective_selectedUri;
       if (importDirective_prefix != '')
         _result["importDirective_prefix"] = importDirective_prefix;
       if (informativeId != 0) _result["informativeId"] = informativeId;
       if (uriBasedDirective_uri != null)
         _result["uriBasedDirective_uri"] = uriBasedDirective_uri.toJson();
-      if (namespaceDirective_selectedUri != '')
-        _result["namespaceDirective_selectedUri"] =
-            namespaceDirective_selectedUri;
       if (uriBasedDirective_uriContent != '')
         _result["uriBasedDirective_uriContent"] = uriBasedDirective_uriContent;
       if (uriBasedDirective_uriElement != 0)
@@ -14005,9 +14414,9 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
         _result["indexExpression_index"] = indexExpression_index.toJson();
       if (indexExpression_target != null)
         _result["indexExpression_target"] = indexExpression_target.toJson();
-      if (indexExpression_elementType != null)
-        _result["indexExpression_elementType"] =
-            indexExpression_elementType.toJson();
+      if (indexExpression_substitution != null)
+        _result["indexExpression_substitution"] =
+            indexExpression_substitution.toJson();
       if (indexExpression_element != 0)
         _result["indexExpression_element"] = indexExpression_element;
       if (expression_type != null)
@@ -14029,6 +14438,8 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
         _result["expression_type"] = expression_type.toJson();
     }
     if (kind == idl.LinkedNodeKind.integerLiteral) {
+      if (expression_type != null)
+        _result["expression_type"] = expression_type.toJson();
       if (integerLiteral_value != 0)
         _result["integerLiteral_value"] = integerLiteral_value;
     }
@@ -14214,9 +14625,9 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
       if (postfixExpression_operand != null)
         _result["postfixExpression_operand"] =
             postfixExpression_operand.toJson();
-      if (postfixExpression_elementType != null)
-        _result["postfixExpression_elementType"] =
-            postfixExpression_elementType.toJson();
+      if (postfixExpression_substitution != null)
+        _result["postfixExpression_substitution"] =
+            postfixExpression_substitution.toJson();
       if (postfixExpression_element != 0)
         _result["postfixExpression_element"] = postfixExpression_element;
       if (postfixExpression_operator != idl.UnlinkedTokenType.NOTHING)
@@ -14228,9 +14639,9 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
     if (kind == idl.LinkedNodeKind.prefixExpression) {
       if (prefixExpression_operand != null)
         _result["prefixExpression_operand"] = prefixExpression_operand.toJson();
-      if (prefixExpression_elementType != null)
-        _result["prefixExpression_elementType"] =
-            prefixExpression_elementType.toJson();
+      if (prefixExpression_substitution != null)
+        _result["prefixExpression_substitution"] =
+            prefixExpression_substitution.toJson();
       if (prefixExpression_element != 0)
         _result["prefixExpression_element"] = prefixExpression_element;
       if (prefixExpression_operator != idl.UnlinkedTokenType.NOTHING)
@@ -14268,9 +14679,9 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
       if (redirectingConstructorInvocation_constructorName != null)
         _result["redirectingConstructorInvocation_constructorName"] =
             redirectingConstructorInvocation_constructorName.toJson();
-      if (redirectingConstructorInvocation_elementType != null)
-        _result["redirectingConstructorInvocation_elementType"] =
-            redirectingConstructorInvocation_elementType.toJson();
+      if (redirectingConstructorInvocation_substitution != null)
+        _result["redirectingConstructorInvocation_substitution"] =
+            redirectingConstructorInvocation_substitution.toJson();
       if (redirectingConstructorInvocation_element != 0)
         _result["redirectingConstructorInvocation_element"] =
             redirectingConstructorInvocation_element;
@@ -14296,6 +14707,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
         _result["expression_type"] = expression_type.toJson();
     }
     if (kind == idl.LinkedNodeKind.showCombinator) {
+      if (informativeId != 0) _result["informativeId"] = informativeId;
       if (names.isNotEmpty) _result["names"] = names;
     }
     if (kind == idl.LinkedNodeKind.simpleFormalParameter) {
@@ -14316,9 +14728,9 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
             topLevelTypeInferenceError.toJson();
     }
     if (kind == idl.LinkedNodeKind.simpleIdentifier) {
-      if (simpleIdentifier_elementType != null)
-        _result["simpleIdentifier_elementType"] =
-            simpleIdentifier_elementType.toJson();
+      if (simpleIdentifier_substitution != null)
+        _result["simpleIdentifier_substitution"] =
+            simpleIdentifier_substitution.toJson();
       if (simpleIdentifier_element != 0)
         _result["simpleIdentifier_element"] = simpleIdentifier_element;
       if (expression_type != null)
@@ -14348,9 +14760,9 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
       if (superConstructorInvocation_constructorName != null)
         _result["superConstructorInvocation_constructorName"] =
             superConstructorInvocation_constructorName.toJson();
-      if (superConstructorInvocation_elementType != null)
-        _result["superConstructorInvocation_elementType"] =
-            superConstructorInvocation_elementType.toJson();
+      if (superConstructorInvocation_substitution != null)
+        _result["superConstructorInvocation_substitution"] =
+            superConstructorInvocation_substitution.toJson();
       if (superConstructorInvocation_element != 0)
         _result["superConstructorInvocation_element"] =
             superConstructorInvocation_element;
@@ -14441,10 +14853,10 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
             annotatedNode_metadata.map((_value) => _value.toJson()).toList();
       if (typeParameter_bound != null)
         _result["typeParameter_bound"] = typeParameter_bound.toJson();
+      if (informativeId != 0) _result["informativeId"] = informativeId;
       if (typeParameter_defaultType != null)
         _result["typeParameter_defaultType"] =
             typeParameter_defaultType.toJson();
-      if (informativeId != 0) _result["informativeId"] = informativeId;
     }
     if (kind == idl.LinkedNodeKind.typeParameterList) {
       if (typeParameterList_typeParameters.isNotEmpty)
@@ -14521,8 +14933,8 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
         "annotation_arguments": annotation_arguments,
         "annotation_constructorName": annotation_constructorName,
         "annotation_element": annotation_element,
-        "annotation_elementType": annotation_elementType,
         "annotation_name": annotation_name,
+        "annotation_substitution": annotation_substitution,
         "flags": flags,
         "kind": kind,
         "name": name,
@@ -14569,7 +14981,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
         "assignmentExpression_leftHandSide": assignmentExpression_leftHandSide,
         "assignmentExpression_rightHandSide":
             assignmentExpression_rightHandSide,
-        "assignmentExpression_elementType": assignmentExpression_elementType,
+        "assignmentExpression_substitution": assignmentExpression_substitution,
         "assignmentExpression_element": assignmentExpression_element,
         "assignmentExpression_operator": assignmentExpression_operator,
         "expression_type": expression_type,
@@ -14592,7 +15004,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
         "binaryExpression_invokeType": binaryExpression_invokeType,
         "binaryExpression_leftOperand": binaryExpression_leftOperand,
         "binaryExpression_rightOperand": binaryExpression_rightOperand,
-        "binaryExpression_elementType": binaryExpression_elementType,
+        "binaryExpression_substitution": binaryExpression_substitution,
         "binaryExpression_element": binaryExpression_element,
         "binaryExpression_operator": binaryExpression_operator,
         "expression_type": expression_type,
@@ -14771,7 +15183,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
       return {
         "constructorName_name": constructorName_name,
         "constructorName_type": constructorName_type,
-        "constructorName_elementType": constructorName_elementType,
+        "constructorName_substitution": constructorName_substitution,
         "constructorName_element": constructorName_element,
         "flags": flags,
         "kind": kind,
@@ -14873,12 +15285,12 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
         "namespaceDirective_combinators": namespaceDirective_combinators,
         "annotatedNode_metadata": annotatedNode_metadata,
         "namespaceDirective_configurations": namespaceDirective_configurations,
+        "namespaceDirective_selectedUri": namespaceDirective_selectedUri,
         "flags": flags,
         "informativeId": informativeId,
         "uriBasedDirective_uri": uriBasedDirective_uri,
         "kind": kind,
         "name": name,
-        "namespaceDirective_selectedUri": namespaceDirective_selectedUri,
         "uriBasedDirective_uriContent": uriBasedDirective_uriContent,
         "uriBasedDirective_uriElement": uriBasedDirective_uriElement,
       };
@@ -14902,6 +15314,33 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
     if (kind == idl.LinkedNodeKind.extendsClause) {
       return {
         "extendsClause_superclass": extendsClause_superclass,
+        "flags": flags,
+        "kind": kind,
+        "name": name,
+      };
+    }
+    if (kind == idl.LinkedNodeKind.extensionDeclaration) {
+      return {
+        "annotatedNode_metadata": annotatedNode_metadata,
+        "extensionDeclaration_typeParameters":
+            extensionDeclaration_typeParameters,
+        "extensionDeclaration_extendedType": extensionDeclaration_extendedType,
+        "extensionDeclaration_members": extensionDeclaration_members,
+        "extensionDeclaration_refName": extensionDeclaration_refName,
+        "flags": flags,
+        "informativeId": informativeId,
+        "kind": kind,
+        "name": name,
+      };
+    }
+    if (kind == idl.LinkedNodeKind.extensionOverride) {
+      return {
+        "extensionOverride_extendedType": extensionOverride_extendedType,
+        "extensionOverride_arguments": extensionOverride_arguments,
+        "extensionOverride_extensionName": extensionOverride_extensionName,
+        "extensionOverride_typeArguments": extensionOverride_typeArguments,
+        "extensionOverride_typeArgumentTypes":
+            extensionOverride_typeArgumentTypes,
         "flags": flags,
         "kind": kind,
         "name": name,
@@ -15113,6 +15552,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
     if (kind == idl.LinkedNodeKind.hideCombinator) {
       return {
         "flags": flags,
+        "informativeId": informativeId,
         "kind": kind,
         "names": names,
         "name": name,
@@ -15150,15 +15590,14 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
       return {
         "namespaceDirective_combinators": namespaceDirective_combinators,
         "annotatedNode_metadata": annotatedNode_metadata,
-        "importDirective_prefixOffset": importDirective_prefixOffset,
         "namespaceDirective_configurations": namespaceDirective_configurations,
+        "namespaceDirective_selectedUri": namespaceDirective_selectedUri,
         "flags": flags,
         "importDirective_prefix": importDirective_prefix,
         "informativeId": informativeId,
         "uriBasedDirective_uri": uriBasedDirective_uri,
         "kind": kind,
         "name": name,
-        "namespaceDirective_selectedUri": namespaceDirective_selectedUri,
         "uriBasedDirective_uriContent": uriBasedDirective_uriContent,
         "uriBasedDirective_uriElement": uriBasedDirective_uriElement,
       };
@@ -15167,7 +15606,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
       return {
         "indexExpression_index": indexExpression_index,
         "indexExpression_target": indexExpression_target,
-        "indexExpression_elementType": indexExpression_elementType,
+        "indexExpression_substitution": indexExpression_substitution,
         "indexExpression_element": indexExpression_element,
         "expression_type": expression_type,
         "flags": flags,
@@ -15191,6 +15630,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
     }
     if (kind == idl.LinkedNodeKind.integerLiteral) {
       return {
+        "expression_type": expression_type,
         "flags": flags,
         "integerLiteral_value": integerLiteral_value,
         "kind": kind,
@@ -15402,7 +15842,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
     if (kind == idl.LinkedNodeKind.postfixExpression) {
       return {
         "postfixExpression_operand": postfixExpression_operand,
-        "postfixExpression_elementType": postfixExpression_elementType,
+        "postfixExpression_substitution": postfixExpression_substitution,
         "postfixExpression_element": postfixExpression_element,
         "postfixExpression_operator": postfixExpression_operator,
         "expression_type": expression_type,
@@ -15414,7 +15854,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
     if (kind == idl.LinkedNodeKind.prefixExpression) {
       return {
         "prefixExpression_operand": prefixExpression_operand,
-        "prefixExpression_elementType": prefixExpression_elementType,
+        "prefixExpression_substitution": prefixExpression_substitution,
         "prefixExpression_element": prefixExpression_element,
         "prefixExpression_operator": prefixExpression_operator,
         "expression_type": expression_type,
@@ -15450,8 +15890,8 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
             redirectingConstructorInvocation_arguments,
         "redirectingConstructorInvocation_constructorName":
             redirectingConstructorInvocation_constructorName,
-        "redirectingConstructorInvocation_elementType":
-            redirectingConstructorInvocation_elementType,
+        "redirectingConstructorInvocation_substitution":
+            redirectingConstructorInvocation_substitution,
         "redirectingConstructorInvocation_element":
             redirectingConstructorInvocation_element,
         "flags": flags,
@@ -15488,6 +15928,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
     if (kind == idl.LinkedNodeKind.showCombinator) {
       return {
         "flags": flags,
+        "informativeId": informativeId,
         "kind": kind,
         "names": names,
         "name": name,
@@ -15508,7 +15949,7 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
     }
     if (kind == idl.LinkedNodeKind.simpleIdentifier) {
       return {
-        "simpleIdentifier_elementType": simpleIdentifier_elementType,
+        "simpleIdentifier_substitution": simpleIdentifier_substitution,
         "simpleIdentifier_element": simpleIdentifier_element,
         "expression_type": expression_type,
         "flags": flags,
@@ -15518,10 +15959,10 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
     }
     if (kind == idl.LinkedNodeKind.simpleStringLiteral) {
       return {
+        "simpleStringLiteral_value": simpleStringLiteral_value,
         "flags": flags,
         "kind": kind,
         "name": name,
-        "simpleStringLiteral_value": simpleStringLiteral_value,
       };
     }
     if (kind == idl.LinkedNodeKind.spreadElement) {
@@ -15547,8 +15988,8 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
             superConstructorInvocation_arguments,
         "superConstructorInvocation_constructorName":
             superConstructorInvocation_constructorName,
-        "superConstructorInvocation_elementType":
-            superConstructorInvocation_elementType,
+        "superConstructorInvocation_substitution":
+            superConstructorInvocation_substitution,
         "superConstructorInvocation_element":
             superConstructorInvocation_element,
         "flags": flags,
@@ -15651,21 +16092,21 @@ abstract class _LinkedNodeMixin implements idl.LinkedNode {
       return {
         "typeName_typeArguments": typeName_typeArguments,
         "typeName_name": typeName_name,
-        "typeName_type": typeName_type,
         "flags": flags,
         "kind": kind,
         "name": name,
+        "typeName_type": typeName_type,
       };
     }
     if (kind == idl.LinkedNodeKind.typeParameter) {
       return {
         "annotatedNode_metadata": annotatedNode_metadata,
         "typeParameter_bound": typeParameter_bound,
-        "typeParameter_defaultType": typeParameter_defaultType,
         "flags": flags,
         "informativeId": informativeId,
         "kind": kind,
         "name": name,
+        "typeParameter_defaultType": typeParameter_defaultType,
       };
     }
     if (kind == idl.LinkedNodeKind.typeParameterList) {
@@ -16775,6 +17216,138 @@ abstract class _LinkedNodeTypeFormalParameterMixin
         "kind": kind,
         "name": name,
         "type": type,
+      };
+
+  @override
+  String toString() => convert.json.encode(toJson());
+}
+
+class LinkedNodeTypeSubstitutionBuilder extends Object
+    with _LinkedNodeTypeSubstitutionMixin
+    implements idl.LinkedNodeTypeSubstitution {
+  List<LinkedNodeTypeBuilder> _typeArguments;
+  List<int> _typeParameters;
+
+  @override
+  List<LinkedNodeTypeBuilder> get typeArguments =>
+      _typeArguments ??= <LinkedNodeTypeBuilder>[];
+
+  set typeArguments(List<LinkedNodeTypeBuilder> value) {
+    this._typeArguments = value;
+  }
+
+  @override
+  List<int> get typeParameters => _typeParameters ??= <int>[];
+
+  set typeParameters(List<int> value) {
+    assert(value == null || value.every((e) => e >= 0));
+    this._typeParameters = value;
+  }
+
+  LinkedNodeTypeSubstitutionBuilder(
+      {List<LinkedNodeTypeBuilder> typeArguments, List<int> typeParameters})
+      : _typeArguments = typeArguments,
+        _typeParameters = typeParameters;
+
+  /// Flush [informative] data recursively.
+  void flushInformative() {
+    _typeArguments?.forEach((b) => b.flushInformative());
+  }
+
+  /// Accumulate non-[informative] data into [signature].
+  void collectApiSignature(api_sig.ApiSignature signature) {
+    if (this._typeParameters == null) {
+      signature.addInt(0);
+    } else {
+      signature.addInt(this._typeParameters.length);
+      for (var x in this._typeParameters) {
+        signature.addInt(x);
+      }
+    }
+    if (this._typeArguments == null) {
+      signature.addInt(0);
+    } else {
+      signature.addInt(this._typeArguments.length);
+      for (var x in this._typeArguments) {
+        x?.collectApiSignature(signature);
+      }
+    }
+  }
+
+  fb.Offset finish(fb.Builder fbBuilder) {
+    fb.Offset offset_typeArguments;
+    fb.Offset offset_typeParameters;
+    if (!(_typeArguments == null || _typeArguments.isEmpty)) {
+      offset_typeArguments = fbBuilder
+          .writeList(_typeArguments.map((b) => b.finish(fbBuilder)).toList());
+    }
+    if (!(_typeParameters == null || _typeParameters.isEmpty)) {
+      offset_typeParameters = fbBuilder.writeListUint32(_typeParameters);
+    }
+    fbBuilder.startTable();
+    if (offset_typeArguments != null) {
+      fbBuilder.addOffset(1, offset_typeArguments);
+    }
+    if (offset_typeParameters != null) {
+      fbBuilder.addOffset(0, offset_typeParameters);
+    }
+    return fbBuilder.endTable();
+  }
+}
+
+class _LinkedNodeTypeSubstitutionReader
+    extends fb.TableReader<_LinkedNodeTypeSubstitutionImpl> {
+  const _LinkedNodeTypeSubstitutionReader();
+
+  @override
+  _LinkedNodeTypeSubstitutionImpl createObject(
+          fb.BufferContext bc, int offset) =>
+      new _LinkedNodeTypeSubstitutionImpl(bc, offset);
+}
+
+class _LinkedNodeTypeSubstitutionImpl extends Object
+    with _LinkedNodeTypeSubstitutionMixin
+    implements idl.LinkedNodeTypeSubstitution {
+  final fb.BufferContext _bc;
+  final int _bcOffset;
+
+  _LinkedNodeTypeSubstitutionImpl(this._bc, this._bcOffset);
+
+  List<idl.LinkedNodeType> _typeArguments;
+  List<int> _typeParameters;
+
+  @override
+  List<idl.LinkedNodeType> get typeArguments {
+    _typeArguments ??=
+        const fb.ListReader<idl.LinkedNodeType>(const _LinkedNodeTypeReader())
+            .vTableGet(_bc, _bcOffset, 1, const <idl.LinkedNodeType>[]);
+    return _typeArguments;
+  }
+
+  @override
+  List<int> get typeParameters {
+    _typeParameters ??=
+        const fb.Uint32ListReader().vTableGet(_bc, _bcOffset, 0, const <int>[]);
+    return _typeParameters;
+  }
+}
+
+abstract class _LinkedNodeTypeSubstitutionMixin
+    implements idl.LinkedNodeTypeSubstitution {
+  @override
+  Map<String, Object> toJson() {
+    Map<String, Object> _result = <String, Object>{};
+    if (typeArguments.isNotEmpty)
+      _result["typeArguments"] =
+          typeArguments.map((_value) => _value.toJson()).toList();
+    if (typeParameters.isNotEmpty) _result["typeParameters"] = typeParameters;
+    return _result;
+  }
+
+  @override
+  Map<String, Object> toMap() => {
+        "typeArguments": typeArguments,
+        "typeParameters": typeParameters,
       };
 
   @override
@@ -22456,6 +23029,372 @@ abstract class _UnlinkedExprMixin implements idl.UnlinkedExpr {
   String toString() => convert.json.encode(toJson());
 }
 
+class UnlinkedExtensionBuilder extends Object
+    with _UnlinkedExtensionMixin
+    implements idl.UnlinkedExtension {
+  List<UnlinkedExprBuilder> _annotations;
+  CodeRangeBuilder _codeRange;
+  UnlinkedDocumentationCommentBuilder _documentationComment;
+  List<UnlinkedExecutableBuilder> _executables;
+  EntityRefBuilder _extendedType;
+  List<UnlinkedVariableBuilder> _fields;
+  String _name;
+  int _nameOffset;
+  List<UnlinkedTypeParamBuilder> _typeParameters;
+
+  @override
+  List<UnlinkedExprBuilder> get annotations =>
+      _annotations ??= <UnlinkedExprBuilder>[];
+
+  /// Annotations for this extension.
+  set annotations(List<UnlinkedExprBuilder> value) {
+    this._annotations = value;
+  }
+
+  @override
+  CodeRangeBuilder get codeRange => _codeRange;
+
+  /// Code range of the extension.
+  set codeRange(CodeRangeBuilder value) {
+    this._codeRange = value;
+  }
+
+  @override
+  UnlinkedDocumentationCommentBuilder get documentationComment =>
+      _documentationComment;
+
+  /// Documentation comment for the extension, or `null` if there is no
+  /// documentation comment.
+  set documentationComment(UnlinkedDocumentationCommentBuilder value) {
+    this._documentationComment = value;
+  }
+
+  @override
+  List<UnlinkedExecutableBuilder> get executables =>
+      _executables ??= <UnlinkedExecutableBuilder>[];
+
+  /// Executable objects (methods, getters, and setters) contained in the
+  /// extension.
+  set executables(List<UnlinkedExecutableBuilder> value) {
+    this._executables = value;
+  }
+
+  @override
+  EntityRefBuilder get extendedType => _extendedType;
+
+  /// The type being extended.
+  set extendedType(EntityRefBuilder value) {
+    this._extendedType = value;
+  }
+
+  @override
+  List<UnlinkedVariableBuilder> get fields =>
+      _fields ??= <UnlinkedVariableBuilder>[];
+
+  /// Field declarations contained in the extension.
+  set fields(List<UnlinkedVariableBuilder> value) {
+    this._fields = value;
+  }
+
+  @override
+  String get name => _name ??= '';
+
+  /// Name of the extension, or an empty string if there is no name.
+  set name(String value) {
+    this._name = value;
+  }
+
+  @override
+  int get nameOffset => _nameOffset ??= 0;
+
+  /// Offset of the extension name relative to the beginning of the file, or
+  /// zero if there is no name.
+  set nameOffset(int value) {
+    assert(value == null || value >= 0);
+    this._nameOffset = value;
+  }
+
+  @override
+  List<UnlinkedTypeParamBuilder> get typeParameters =>
+      _typeParameters ??= <UnlinkedTypeParamBuilder>[];
+
+  /// Type parameters of the extension, if any.
+  set typeParameters(List<UnlinkedTypeParamBuilder> value) {
+    this._typeParameters = value;
+  }
+
+  UnlinkedExtensionBuilder(
+      {List<UnlinkedExprBuilder> annotations,
+      CodeRangeBuilder codeRange,
+      UnlinkedDocumentationCommentBuilder documentationComment,
+      List<UnlinkedExecutableBuilder> executables,
+      EntityRefBuilder extendedType,
+      List<UnlinkedVariableBuilder> fields,
+      String name,
+      int nameOffset,
+      List<UnlinkedTypeParamBuilder> typeParameters})
+      : _annotations = annotations,
+        _codeRange = codeRange,
+        _documentationComment = documentationComment,
+        _executables = executables,
+        _extendedType = extendedType,
+        _fields = fields,
+        _name = name,
+        _nameOffset = nameOffset,
+        _typeParameters = typeParameters;
+
+  /// Flush [informative] data recursively.
+  void flushInformative() {
+    _annotations?.forEach((b) => b.flushInformative());
+    _codeRange = null;
+    _documentationComment = null;
+    _executables?.forEach((b) => b.flushInformative());
+    _extendedType?.flushInformative();
+    _fields?.forEach((b) => b.flushInformative());
+    _nameOffset = null;
+    _typeParameters?.forEach((b) => b.flushInformative());
+  }
+
+  /// Accumulate non-[informative] data into [signature].
+  void collectApiSignature(api_sig.ApiSignature signature) {
+    signature.addString(this._name ?? '');
+    if (this._executables == null) {
+      signature.addInt(0);
+    } else {
+      signature.addInt(this._executables.length);
+      for (var x in this._executables) {
+        x?.collectApiSignature(signature);
+      }
+    }
+    signature.addBool(this._extendedType != null);
+    this._extendedType?.collectApiSignature(signature);
+    if (this._annotations == null) {
+      signature.addInt(0);
+    } else {
+      signature.addInt(this._annotations.length);
+      for (var x in this._annotations) {
+        x?.collectApiSignature(signature);
+      }
+    }
+    if (this._typeParameters == null) {
+      signature.addInt(0);
+    } else {
+      signature.addInt(this._typeParameters.length);
+      for (var x in this._typeParameters) {
+        x?.collectApiSignature(signature);
+      }
+    }
+    if (this._fields == null) {
+      signature.addInt(0);
+    } else {
+      signature.addInt(this._fields.length);
+      for (var x in this._fields) {
+        x?.collectApiSignature(signature);
+      }
+    }
+  }
+
+  fb.Offset finish(fb.Builder fbBuilder) {
+    fb.Offset offset_annotations;
+    fb.Offset offset_codeRange;
+    fb.Offset offset_documentationComment;
+    fb.Offset offset_executables;
+    fb.Offset offset_extendedType;
+    fb.Offset offset_fields;
+    fb.Offset offset_name;
+    fb.Offset offset_typeParameters;
+    if (!(_annotations == null || _annotations.isEmpty)) {
+      offset_annotations = fbBuilder
+          .writeList(_annotations.map((b) => b.finish(fbBuilder)).toList());
+    }
+    if (_codeRange != null) {
+      offset_codeRange = _codeRange.finish(fbBuilder);
+    }
+    if (_documentationComment != null) {
+      offset_documentationComment = _documentationComment.finish(fbBuilder);
+    }
+    if (!(_executables == null || _executables.isEmpty)) {
+      offset_executables = fbBuilder
+          .writeList(_executables.map((b) => b.finish(fbBuilder)).toList());
+    }
+    if (_extendedType != null) {
+      offset_extendedType = _extendedType.finish(fbBuilder);
+    }
+    if (!(_fields == null || _fields.isEmpty)) {
+      offset_fields =
+          fbBuilder.writeList(_fields.map((b) => b.finish(fbBuilder)).toList());
+    }
+    if (_name != null) {
+      offset_name = fbBuilder.writeString(_name);
+    }
+    if (!(_typeParameters == null || _typeParameters.isEmpty)) {
+      offset_typeParameters = fbBuilder
+          .writeList(_typeParameters.map((b) => b.finish(fbBuilder)).toList());
+    }
+    fbBuilder.startTable();
+    if (offset_annotations != null) {
+      fbBuilder.addOffset(4, offset_annotations);
+    }
+    if (offset_codeRange != null) {
+      fbBuilder.addOffset(7, offset_codeRange);
+    }
+    if (offset_documentationComment != null) {
+      fbBuilder.addOffset(5, offset_documentationComment);
+    }
+    if (offset_executables != null) {
+      fbBuilder.addOffset(2, offset_executables);
+    }
+    if (offset_extendedType != null) {
+      fbBuilder.addOffset(3, offset_extendedType);
+    }
+    if (offset_fields != null) {
+      fbBuilder.addOffset(8, offset_fields);
+    }
+    if (offset_name != null) {
+      fbBuilder.addOffset(0, offset_name);
+    }
+    if (_nameOffset != null && _nameOffset != 0) {
+      fbBuilder.addUint32(1, _nameOffset);
+    }
+    if (offset_typeParameters != null) {
+      fbBuilder.addOffset(6, offset_typeParameters);
+    }
+    return fbBuilder.endTable();
+  }
+}
+
+class _UnlinkedExtensionReader extends fb.TableReader<_UnlinkedExtensionImpl> {
+  const _UnlinkedExtensionReader();
+
+  @override
+  _UnlinkedExtensionImpl createObject(fb.BufferContext bc, int offset) =>
+      new _UnlinkedExtensionImpl(bc, offset);
+}
+
+class _UnlinkedExtensionImpl extends Object
+    with _UnlinkedExtensionMixin
+    implements idl.UnlinkedExtension {
+  final fb.BufferContext _bc;
+  final int _bcOffset;
+
+  _UnlinkedExtensionImpl(this._bc, this._bcOffset);
+
+  List<idl.UnlinkedExpr> _annotations;
+  idl.CodeRange _codeRange;
+  idl.UnlinkedDocumentationComment _documentationComment;
+  List<idl.UnlinkedExecutable> _executables;
+  idl.EntityRef _extendedType;
+  List<idl.UnlinkedVariable> _fields;
+  String _name;
+  int _nameOffset;
+  List<idl.UnlinkedTypeParam> _typeParameters;
+
+  @override
+  List<idl.UnlinkedExpr> get annotations {
+    _annotations ??=
+        const fb.ListReader<idl.UnlinkedExpr>(const _UnlinkedExprReader())
+            .vTableGet(_bc, _bcOffset, 4, const <idl.UnlinkedExpr>[]);
+    return _annotations;
+  }
+
+  @override
+  idl.CodeRange get codeRange {
+    _codeRange ??= const _CodeRangeReader().vTableGet(_bc, _bcOffset, 7, null);
+    return _codeRange;
+  }
+
+  @override
+  idl.UnlinkedDocumentationComment get documentationComment {
+    _documentationComment ??= const _UnlinkedDocumentationCommentReader()
+        .vTableGet(_bc, _bcOffset, 5, null);
+    return _documentationComment;
+  }
+
+  @override
+  List<idl.UnlinkedExecutable> get executables {
+    _executables ??= const fb.ListReader<idl.UnlinkedExecutable>(
+            const _UnlinkedExecutableReader())
+        .vTableGet(_bc, _bcOffset, 2, const <idl.UnlinkedExecutable>[]);
+    return _executables;
+  }
+
+  @override
+  idl.EntityRef get extendedType {
+    _extendedType ??=
+        const _EntityRefReader().vTableGet(_bc, _bcOffset, 3, null);
+    return _extendedType;
+  }
+
+  @override
+  List<idl.UnlinkedVariable> get fields {
+    _fields ??= const fb.ListReader<idl.UnlinkedVariable>(
+            const _UnlinkedVariableReader())
+        .vTableGet(_bc, _bcOffset, 8, const <idl.UnlinkedVariable>[]);
+    return _fields;
+  }
+
+  @override
+  String get name {
+    _name ??= const fb.StringReader().vTableGet(_bc, _bcOffset, 0, '');
+    return _name;
+  }
+
+  @override
+  int get nameOffset {
+    _nameOffset ??= const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 1, 0);
+    return _nameOffset;
+  }
+
+  @override
+  List<idl.UnlinkedTypeParam> get typeParameters {
+    _typeParameters ??= const fb.ListReader<idl.UnlinkedTypeParam>(
+            const _UnlinkedTypeParamReader())
+        .vTableGet(_bc, _bcOffset, 6, const <idl.UnlinkedTypeParam>[]);
+    return _typeParameters;
+  }
+}
+
+abstract class _UnlinkedExtensionMixin implements idl.UnlinkedExtension {
+  @override
+  Map<String, Object> toJson() {
+    Map<String, Object> _result = <String, Object>{};
+    if (annotations.isNotEmpty)
+      _result["annotations"] =
+          annotations.map((_value) => _value.toJson()).toList();
+    if (codeRange != null) _result["codeRange"] = codeRange.toJson();
+    if (documentationComment != null)
+      _result["documentationComment"] = documentationComment.toJson();
+    if (executables.isNotEmpty)
+      _result["executables"] =
+          executables.map((_value) => _value.toJson()).toList();
+    if (extendedType != null) _result["extendedType"] = extendedType.toJson();
+    if (fields.isNotEmpty)
+      _result["fields"] = fields.map((_value) => _value.toJson()).toList();
+    if (name != '') _result["name"] = name;
+    if (nameOffset != 0) _result["nameOffset"] = nameOffset;
+    if (typeParameters.isNotEmpty)
+      _result["typeParameters"] =
+          typeParameters.map((_value) => _value.toJson()).toList();
+    return _result;
+  }
+
+  @override
+  Map<String, Object> toMap() => {
+        "annotations": annotations,
+        "codeRange": codeRange,
+        "documentationComment": documentationComment,
+        "executables": executables,
+        "extendedType": extendedType,
+        "fields": fields,
+        "name": name,
+        "nameOffset": nameOffset,
+        "typeParameters": typeParameters,
+      };
+
+  @override
+  String toString() => convert.json.encode(toJson());
+}
+
 class UnlinkedImportBuilder extends Object
     with _UnlinkedImportMixin
     implements idl.UnlinkedImport {
@@ -22850,9 +23789,12 @@ class UnlinkedInformativeDataBuilder extends Object
     implements idl.UnlinkedInformativeData {
   int _variantField_2;
   int _variantField_3;
+  int _variantField_9;
+  int _variantField_8;
   List<int> _variantField_7;
   int _variantField_6;
   int _variantField_5;
+  String _variantField_10;
   int _variantField_1;
   List<String> _variantField_4;
   idl.LinkedNodeKind _kind;
@@ -22864,7 +23806,9 @@ class UnlinkedInformativeDataBuilder extends Object
         kind == idl.LinkedNodeKind.compilationUnit ||
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.defaultFormalParameter ||
+        kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -22884,7 +23828,9 @@ class UnlinkedInformativeDataBuilder extends Object
         kind == idl.LinkedNodeKind.compilationUnit ||
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.defaultFormalParameter ||
+        kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -22906,7 +23852,9 @@ class UnlinkedInformativeDataBuilder extends Object
         kind == idl.LinkedNodeKind.compilationUnit ||
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.defaultFormalParameter ||
+        kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -22926,7 +23874,9 @@ class UnlinkedInformativeDataBuilder extends Object
         kind == idl.LinkedNodeKind.compilationUnit ||
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.defaultFormalParameter ||
+        kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -22939,6 +23889,46 @@ class UnlinkedInformativeDataBuilder extends Object
         kind == idl.LinkedNodeKind.variableDeclaration);
     assert(value == null || value >= 0);
     _variantField_3 = value;
+  }
+
+  @override
+  int get combinatorEnd {
+    assert(kind == idl.LinkedNodeKind.hideCombinator ||
+        kind == idl.LinkedNodeKind.showCombinator);
+    return _variantField_9 ??= 0;
+  }
+
+  set combinatorEnd(int value) {
+    assert(kind == idl.LinkedNodeKind.hideCombinator ||
+        kind == idl.LinkedNodeKind.showCombinator);
+    assert(value == null || value >= 0);
+    _variantField_9 = value;
+  }
+
+  @override
+  int get combinatorKeywordOffset {
+    assert(kind == idl.LinkedNodeKind.hideCombinator ||
+        kind == idl.LinkedNodeKind.showCombinator);
+    return _variantField_8 ??= 0;
+  }
+
+  @override
+  int get importDirective_prefixOffset {
+    assert(kind == idl.LinkedNodeKind.importDirective);
+    return _variantField_8 ??= 0;
+  }
+
+  set combinatorKeywordOffset(int value) {
+    assert(kind == idl.LinkedNodeKind.hideCombinator ||
+        kind == idl.LinkedNodeKind.showCombinator);
+    assert(value == null || value >= 0);
+    _variantField_8 = value;
+  }
+
+  set importDirective_prefixOffset(int value) {
+    assert(kind == idl.LinkedNodeKind.importDirective);
+    assert(value == null || value >= 0);
+    _variantField_8 = value;
   }
 
   @override
@@ -22979,6 +23969,19 @@ class UnlinkedInformativeDataBuilder extends Object
   }
 
   @override
+  String get defaultFormalParameter_defaultValueCode {
+    assert(kind == idl.LinkedNodeKind.defaultFormalParameter);
+    return _variantField_10 ??= '';
+  }
+
+  /// If the parameter has a default value, the source text of the constant
+  /// expression in the default value.  Otherwise the empty string.
+  set defaultFormalParameter_defaultValueCode(String value) {
+    assert(kind == idl.LinkedNodeKind.defaultFormalParameter);
+    _variantField_10 = value;
+  }
+
+  @override
   int get directiveKeywordOffset {
     assert(kind == idl.LinkedNodeKind.exportDirective ||
         kind == idl.LinkedNodeKind.importDirective ||
@@ -22995,6 +23998,7 @@ class UnlinkedInformativeDataBuilder extends Object
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypedFormalParameter ||
@@ -23024,6 +24028,7 @@ class UnlinkedInformativeDataBuilder extends Object
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypedFormalParameter ||
@@ -23045,6 +24050,7 @@ class UnlinkedInformativeDataBuilder extends Object
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldDeclaration ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -23062,6 +24068,7 @@ class UnlinkedInformativeDataBuilder extends Object
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldDeclaration ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -23130,14 +24137,20 @@ class UnlinkedInformativeDataBuilder extends Object
   UnlinkedInformativeDataBuilder.defaultFormalParameter({
     int codeLength,
     int codeOffset,
+    String defaultFormalParameter_defaultValueCode,
   })  : _kind = idl.LinkedNodeKind.defaultFormalParameter,
         _variantField_2 = codeLength,
-        _variantField_3 = codeOffset;
+        _variantField_3 = codeOffset,
+        _variantField_10 = defaultFormalParameter_defaultValueCode;
 
   UnlinkedInformativeDataBuilder.enumConstantDeclaration({
+    int codeLength,
+    int codeOffset,
     int nameOffset,
     List<String> documentationComment_tokens,
   })  : _kind = idl.LinkedNodeKind.enumConstantDeclaration,
+        _variantField_2 = codeLength,
+        _variantField_3 = codeOffset,
         _variantField_1 = nameOffset,
         _variantField_4 = documentationComment_tokens;
 
@@ -23156,6 +24169,17 @@ class UnlinkedInformativeDataBuilder extends Object
     int directiveKeywordOffset,
   })  : _kind = idl.LinkedNodeKind.exportDirective,
         _variantField_1 = directiveKeywordOffset;
+
+  UnlinkedInformativeDataBuilder.extensionDeclaration({
+    int codeLength,
+    int codeOffset,
+    int nameOffset,
+    List<String> documentationComment_tokens,
+  })  : _kind = idl.LinkedNodeKind.extensionDeclaration,
+        _variantField_2 = codeLength,
+        _variantField_3 = codeOffset,
+        _variantField_1 = nameOffset,
+        _variantField_4 = documentationComment_tokens;
 
   UnlinkedInformativeDataBuilder.fieldDeclaration({
     List<String> documentationComment_tokens,
@@ -23213,9 +24237,18 @@ class UnlinkedInformativeDataBuilder extends Object
         _variantField_1 = nameOffset,
         _variantField_4 = documentationComment_tokens;
 
+  UnlinkedInformativeDataBuilder.hideCombinator({
+    int combinatorEnd,
+    int combinatorKeywordOffset,
+  })  : _kind = idl.LinkedNodeKind.hideCombinator,
+        _variantField_9 = combinatorEnd,
+        _variantField_8 = combinatorKeywordOffset;
+
   UnlinkedInformativeDataBuilder.importDirective({
+    int importDirective_prefixOffset,
     int directiveKeywordOffset,
   })  : _kind = idl.LinkedNodeKind.importDirective,
+        _variantField_8 = importDirective_prefixOffset,
         _variantField_1 = directiveKeywordOffset;
 
   UnlinkedInformativeDataBuilder.libraryDirective({
@@ -23256,6 +24289,13 @@ class UnlinkedInformativeDataBuilder extends Object
     int directiveKeywordOffset,
   })  : _kind = idl.LinkedNodeKind.partOfDirective,
         _variantField_1 = directiveKeywordOffset;
+
+  UnlinkedInformativeDataBuilder.showCombinator({
+    int combinatorEnd,
+    int combinatorKeywordOffset,
+  })  : _kind = idl.LinkedNodeKind.showCombinator,
+        _variantField_9 = combinatorEnd,
+        _variantField_8 = combinatorKeywordOffset;
 
   UnlinkedInformativeDataBuilder.simpleFormalParameter({
     int codeLength,
@@ -23299,18 +24339,21 @@ class UnlinkedInformativeDataBuilder extends Object
     } else if (kind == idl.LinkedNodeKind.enumConstantDeclaration) {
     } else if (kind == idl.LinkedNodeKind.enumDeclaration) {
     } else if (kind == idl.LinkedNodeKind.exportDirective) {
+    } else if (kind == idl.LinkedNodeKind.extensionDeclaration) {
     } else if (kind == idl.LinkedNodeKind.fieldDeclaration) {
     } else if (kind == idl.LinkedNodeKind.fieldFormalParameter) {
     } else if (kind == idl.LinkedNodeKind.functionDeclaration) {
     } else if (kind == idl.LinkedNodeKind.functionTypeAlias) {
     } else if (kind == idl.LinkedNodeKind.functionTypedFormalParameter) {
     } else if (kind == idl.LinkedNodeKind.genericTypeAlias) {
+    } else if (kind == idl.LinkedNodeKind.hideCombinator) {
     } else if (kind == idl.LinkedNodeKind.importDirective) {
     } else if (kind == idl.LinkedNodeKind.libraryDirective) {
     } else if (kind == idl.LinkedNodeKind.methodDeclaration) {
     } else if (kind == idl.LinkedNodeKind.mixinDeclaration) {
     } else if (kind == idl.LinkedNodeKind.partDirective) {
     } else if (kind == idl.LinkedNodeKind.partOfDirective) {
+    } else if (kind == idl.LinkedNodeKind.showCombinator) {
     } else if (kind == idl.LinkedNodeKind.simpleFormalParameter) {
     } else if (kind == idl.LinkedNodeKind.topLevelVariableDeclaration) {
     } else if (kind == idl.LinkedNodeKind.typeParameter) {
@@ -23376,9 +24419,12 @@ class UnlinkedInformativeDataBuilder extends Object
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.codeLength ?? 0);
       signature.addInt(this.codeOffset ?? 0);
+      signature.addString(this.defaultFormalParameter_defaultValueCode ?? '');
     } else if (kind == idl.LinkedNodeKind.enumConstantDeclaration) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.nameOffset ?? 0);
+      signature.addInt(this.codeLength ?? 0);
+      signature.addInt(this.codeOffset ?? 0);
       if (this.documentationComment_tokens == null) {
         signature.addInt(0);
       } else {
@@ -23403,6 +24449,19 @@ class UnlinkedInformativeDataBuilder extends Object
     } else if (kind == idl.LinkedNodeKind.exportDirective) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.directiveKeywordOffset ?? 0);
+    } else if (kind == idl.LinkedNodeKind.extensionDeclaration) {
+      signature.addInt(this.kind == null ? 0 : this.kind.index);
+      signature.addInt(this.nameOffset ?? 0);
+      signature.addInt(this.codeLength ?? 0);
+      signature.addInt(this.codeOffset ?? 0);
+      if (this.documentationComment_tokens == null) {
+        signature.addInt(0);
+      } else {
+        signature.addInt(this.documentationComment_tokens.length);
+        for (var x in this.documentationComment_tokens) {
+          signature.addString(x);
+        }
+      }
     } else if (kind == idl.LinkedNodeKind.fieldDeclaration) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       if (this.documentationComment_tokens == null) {
@@ -23462,9 +24521,14 @@ class UnlinkedInformativeDataBuilder extends Object
           signature.addString(x);
         }
       }
+    } else if (kind == idl.LinkedNodeKind.hideCombinator) {
+      signature.addInt(this.kind == null ? 0 : this.kind.index);
+      signature.addInt(this.combinatorKeywordOffset ?? 0);
+      signature.addInt(this.combinatorEnd ?? 0);
     } else if (kind == idl.LinkedNodeKind.importDirective) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.directiveKeywordOffset ?? 0);
+      signature.addInt(this.importDirective_prefixOffset ?? 0);
     } else if (kind == idl.LinkedNodeKind.libraryDirective) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.directiveKeywordOffset ?? 0);
@@ -23508,6 +24572,10 @@ class UnlinkedInformativeDataBuilder extends Object
     } else if (kind == idl.LinkedNodeKind.partOfDirective) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.directiveKeywordOffset ?? 0);
+    } else if (kind == idl.LinkedNodeKind.showCombinator) {
+      signature.addInt(this.kind == null ? 0 : this.kind.index);
+      signature.addInt(this.combinatorKeywordOffset ?? 0);
+      signature.addInt(this.combinatorEnd ?? 0);
     } else if (kind == idl.LinkedNodeKind.simpleFormalParameter) {
       signature.addInt(this.kind == null ? 0 : this.kind.index);
       signature.addInt(this.nameOffset ?? 0);
@@ -23538,9 +24606,13 @@ class UnlinkedInformativeDataBuilder extends Object
 
   fb.Offset finish(fb.Builder fbBuilder) {
     fb.Offset offset_variantField_7;
+    fb.Offset offset_variantField_10;
     fb.Offset offset_variantField_4;
     if (!(_variantField_7 == null || _variantField_7.isEmpty)) {
       offset_variantField_7 = fbBuilder.writeListUint32(_variantField_7);
+    }
+    if (_variantField_10 != null) {
+      offset_variantField_10 = fbBuilder.writeString(_variantField_10);
     }
     if (!(_variantField_4 == null || _variantField_4.isEmpty)) {
       offset_variantField_4 = fbBuilder.writeList(
@@ -23553,6 +24625,12 @@ class UnlinkedInformativeDataBuilder extends Object
     if (_variantField_3 != null && _variantField_3 != 0) {
       fbBuilder.addUint32(3, _variantField_3);
     }
+    if (_variantField_9 != null && _variantField_9 != 0) {
+      fbBuilder.addUint32(9, _variantField_9);
+    }
+    if (_variantField_8 != null && _variantField_8 != 0) {
+      fbBuilder.addUint32(8, _variantField_8);
+    }
     if (offset_variantField_7 != null) {
       fbBuilder.addOffset(7, offset_variantField_7);
     }
@@ -23561,6 +24639,9 @@ class UnlinkedInformativeDataBuilder extends Object
     }
     if (_variantField_5 != null && _variantField_5 != 0) {
       fbBuilder.addUint32(5, _variantField_5);
+    }
+    if (offset_variantField_10 != null) {
+      fbBuilder.addOffset(10, offset_variantField_10);
     }
     if (_variantField_1 != null && _variantField_1 != 0) {
       fbBuilder.addUint32(1, _variantField_1);
@@ -23594,9 +24675,12 @@ class _UnlinkedInformativeDataImpl extends Object
 
   int _variantField_2;
   int _variantField_3;
+  int _variantField_9;
+  int _variantField_8;
   List<int> _variantField_7;
   int _variantField_6;
   int _variantField_5;
+  String _variantField_10;
   int _variantField_1;
   List<String> _variantField_4;
   idl.LinkedNodeKind _kind;
@@ -23608,7 +24692,9 @@ class _UnlinkedInformativeDataImpl extends Object
         kind == idl.LinkedNodeKind.compilationUnit ||
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.defaultFormalParameter ||
+        kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -23630,7 +24716,9 @@ class _UnlinkedInformativeDataImpl extends Object
         kind == idl.LinkedNodeKind.compilationUnit ||
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.defaultFormalParameter ||
+        kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -23643,6 +24731,29 @@ class _UnlinkedInformativeDataImpl extends Object
         kind == idl.LinkedNodeKind.variableDeclaration);
     _variantField_3 ??= const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 3, 0);
     return _variantField_3;
+  }
+
+  @override
+  int get combinatorEnd {
+    assert(kind == idl.LinkedNodeKind.hideCombinator ||
+        kind == idl.LinkedNodeKind.showCombinator);
+    _variantField_9 ??= const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 9, 0);
+    return _variantField_9;
+  }
+
+  @override
+  int get combinatorKeywordOffset {
+    assert(kind == idl.LinkedNodeKind.hideCombinator ||
+        kind == idl.LinkedNodeKind.showCombinator);
+    _variantField_8 ??= const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 8, 0);
+    return _variantField_8;
+  }
+
+  @override
+  int get importDirective_prefixOffset {
+    assert(kind == idl.LinkedNodeKind.importDirective);
+    _variantField_8 ??= const fb.Uint32Reader().vTableGet(_bc, _bcOffset, 8, 0);
+    return _variantField_8;
   }
 
   @override
@@ -23668,6 +24779,14 @@ class _UnlinkedInformativeDataImpl extends Object
   }
 
   @override
+  String get defaultFormalParameter_defaultValueCode {
+    assert(kind == idl.LinkedNodeKind.defaultFormalParameter);
+    _variantField_10 ??=
+        const fb.StringReader().vTableGet(_bc, _bcOffset, 10, '');
+    return _variantField_10;
+  }
+
+  @override
   int get directiveKeywordOffset {
     assert(kind == idl.LinkedNodeKind.exportDirective ||
         kind == idl.LinkedNodeKind.importDirective ||
@@ -23685,6 +24804,7 @@ class _UnlinkedInformativeDataImpl extends Object
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldFormalParameter ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypedFormalParameter ||
@@ -23706,6 +24826,7 @@ class _UnlinkedInformativeDataImpl extends Object
         kind == idl.LinkedNodeKind.constructorDeclaration ||
         kind == idl.LinkedNodeKind.enumDeclaration ||
         kind == idl.LinkedNodeKind.enumConstantDeclaration ||
+        kind == idl.LinkedNodeKind.extensionDeclaration ||
         kind == idl.LinkedNodeKind.fieldDeclaration ||
         kind == idl.LinkedNodeKind.functionDeclaration ||
         kind == idl.LinkedNodeKind.functionTypeAlias ||
@@ -23770,8 +24891,13 @@ abstract class _UnlinkedInformativeDataMixin
     if (kind == idl.LinkedNodeKind.defaultFormalParameter) {
       if (codeLength != 0) _result["codeLength"] = codeLength;
       if (codeOffset != 0) _result["codeOffset"] = codeOffset;
+      if (defaultFormalParameter_defaultValueCode != '')
+        _result["defaultFormalParameter_defaultValueCode"] =
+            defaultFormalParameter_defaultValueCode;
     }
     if (kind == idl.LinkedNodeKind.enumConstantDeclaration) {
+      if (codeLength != 0) _result["codeLength"] = codeLength;
+      if (codeOffset != 0) _result["codeOffset"] = codeOffset;
       if (nameOffset != 0) _result["nameOffset"] = nameOffset;
       if (documentationComment_tokens.isNotEmpty)
         _result["documentationComment_tokens"] = documentationComment_tokens;
@@ -23786,6 +24912,13 @@ abstract class _UnlinkedInformativeDataMixin
     if (kind == idl.LinkedNodeKind.exportDirective) {
       if (directiveKeywordOffset != 0)
         _result["directiveKeywordOffset"] = directiveKeywordOffset;
+    }
+    if (kind == idl.LinkedNodeKind.extensionDeclaration) {
+      if (codeLength != 0) _result["codeLength"] = codeLength;
+      if (codeOffset != 0) _result["codeOffset"] = codeOffset;
+      if (nameOffset != 0) _result["nameOffset"] = nameOffset;
+      if (documentationComment_tokens.isNotEmpty)
+        _result["documentationComment_tokens"] = documentationComment_tokens;
     }
     if (kind == idl.LinkedNodeKind.fieldDeclaration) {
       if (documentationComment_tokens.isNotEmpty)
@@ -23822,7 +24955,14 @@ abstract class _UnlinkedInformativeDataMixin
       if (documentationComment_tokens.isNotEmpty)
         _result["documentationComment_tokens"] = documentationComment_tokens;
     }
+    if (kind == idl.LinkedNodeKind.hideCombinator) {
+      if (combinatorEnd != 0) _result["combinatorEnd"] = combinatorEnd;
+      if (combinatorKeywordOffset != 0)
+        _result["combinatorKeywordOffset"] = combinatorKeywordOffset;
+    }
     if (kind == idl.LinkedNodeKind.importDirective) {
+      if (importDirective_prefixOffset != 0)
+        _result["importDirective_prefixOffset"] = importDirective_prefixOffset;
       if (directiveKeywordOffset != 0)
         _result["directiveKeywordOffset"] = directiveKeywordOffset;
     }
@@ -23853,6 +24993,11 @@ abstract class _UnlinkedInformativeDataMixin
     if (kind == idl.LinkedNodeKind.partOfDirective) {
       if (directiveKeywordOffset != 0)
         _result["directiveKeywordOffset"] = directiveKeywordOffset;
+    }
+    if (kind == idl.LinkedNodeKind.showCombinator) {
+      if (combinatorEnd != 0) _result["combinatorEnd"] = combinatorEnd;
+      if (combinatorKeywordOffset != 0)
+        _result["combinatorKeywordOffset"] = combinatorKeywordOffset;
     }
     if (kind == idl.LinkedNodeKind.simpleFormalParameter) {
       if (codeLength != 0) _result["codeLength"] = codeLength;
@@ -23921,11 +25066,15 @@ abstract class _UnlinkedInformativeDataMixin
       return {
         "codeLength": codeLength,
         "codeOffset": codeOffset,
+        "defaultFormalParameter_defaultValueCode":
+            defaultFormalParameter_defaultValueCode,
         "kind": kind,
       };
     }
     if (kind == idl.LinkedNodeKind.enumConstantDeclaration) {
       return {
+        "codeLength": codeLength,
+        "codeOffset": codeOffset,
         "nameOffset": nameOffset,
         "documentationComment_tokens": documentationComment_tokens,
         "kind": kind,
@@ -23943,6 +25092,15 @@ abstract class _UnlinkedInformativeDataMixin
     if (kind == idl.LinkedNodeKind.exportDirective) {
       return {
         "directiveKeywordOffset": directiveKeywordOffset,
+        "kind": kind,
+      };
+    }
+    if (kind == idl.LinkedNodeKind.extensionDeclaration) {
+      return {
+        "codeLength": codeLength,
+        "codeOffset": codeOffset,
+        "nameOffset": nameOffset,
+        "documentationComment_tokens": documentationComment_tokens,
         "kind": kind,
       };
     }
@@ -23995,8 +25153,16 @@ abstract class _UnlinkedInformativeDataMixin
         "kind": kind,
       };
     }
+    if (kind == idl.LinkedNodeKind.hideCombinator) {
+      return {
+        "combinatorEnd": combinatorEnd,
+        "combinatorKeywordOffset": combinatorKeywordOffset,
+        "kind": kind,
+      };
+    }
     if (kind == idl.LinkedNodeKind.importDirective) {
       return {
+        "importDirective_prefixOffset": importDirective_prefixOffset,
         "directiveKeywordOffset": directiveKeywordOffset,
         "kind": kind,
       };
@@ -24035,6 +25201,13 @@ abstract class _UnlinkedInformativeDataMixin
     if (kind == idl.LinkedNodeKind.partOfDirective) {
       return {
         "directiveKeywordOffset": directiveKeywordOffset,
+        "kind": kind,
+      };
+    }
+    if (kind == idl.LinkedNodeKind.showCombinator) {
+      return {
+        "combinatorEnd": combinatorEnd,
+        "combinatorKeywordOffset": combinatorKeywordOffset,
         "kind": kind,
       };
     }
@@ -26256,6 +27429,7 @@ class UnlinkedUnitBuilder extends Object
   List<UnlinkedEnumBuilder> _enums;
   List<UnlinkedExecutableBuilder> _executables;
   List<UnlinkedExportNonPublicBuilder> _exports;
+  List<UnlinkedExtensionBuilder> _extensions;
   List<UnlinkedImportBuilder> _imports;
   bool _isNNBD;
   bool _isPartOf;
@@ -26325,6 +27499,15 @@ class UnlinkedUnitBuilder extends Object
   /// Export declarations in the compilation unit.
   set exports(List<UnlinkedExportNonPublicBuilder> value) {
     this._exports = value;
+  }
+
+  @override
+  List<UnlinkedExtensionBuilder> get extensions =>
+      _extensions ??= <UnlinkedExtensionBuilder>[];
+
+  /// Extensions declared in the compilation unit.
+  set extensions(List<UnlinkedExtensionBuilder> value) {
+    this._extensions = value;
   }
 
   @override
@@ -26475,6 +27658,7 @@ class UnlinkedUnitBuilder extends Object
       List<UnlinkedEnumBuilder> enums,
       List<UnlinkedExecutableBuilder> executables,
       List<UnlinkedExportNonPublicBuilder> exports,
+      List<UnlinkedExtensionBuilder> extensions,
       List<UnlinkedImportBuilder> imports,
       bool isNNBD,
       bool isPartOf,
@@ -26496,6 +27680,7 @@ class UnlinkedUnitBuilder extends Object
         _enums = enums,
         _executables = executables,
         _exports = exports,
+        _extensions = extensions,
         _imports = imports,
         _isNNBD = isNNBD,
         _isPartOf = isPartOf,
@@ -26519,6 +27704,7 @@ class UnlinkedUnitBuilder extends Object
     _enums?.forEach((b) => b.flushInformative());
     _executables?.forEach((b) => b.flushInformative());
     _exports?.forEach((b) => b.flushInformative());
+    _extensions?.forEach((b) => b.flushInformative());
     _imports?.forEach((b) => b.flushInformative());
     _libraryAnnotations?.forEach((b) => b.flushInformative());
     _libraryDocumentationComment = null;
@@ -26636,6 +27822,14 @@ class UnlinkedUnitBuilder extends Object
       }
     }
     signature.addBool(this._isNNBD == true);
+    if (this._extensions == null) {
+      signature.addInt(0);
+    } else {
+      signature.addInt(this._extensions.length);
+      for (var x in this._extensions) {
+        x?.collectApiSignature(signature);
+      }
+    }
   }
 
   List<int> toBuffer() {
@@ -26650,6 +27844,7 @@ class UnlinkedUnitBuilder extends Object
     fb.Offset offset_enums;
     fb.Offset offset_executables;
     fb.Offset offset_exports;
+    fb.Offset offset_extensions;
     fb.Offset offset_imports;
     fb.Offset offset_libraryAnnotations;
     fb.Offset offset_libraryDocumentationComment;
@@ -26682,6 +27877,10 @@ class UnlinkedUnitBuilder extends Object
     if (!(_exports == null || _exports.isEmpty)) {
       offset_exports = fbBuilder
           .writeList(_exports.map((b) => b.finish(fbBuilder)).toList());
+    }
+    if (!(_extensions == null || _extensions.isEmpty)) {
+      offset_extensions = fbBuilder
+          .writeList(_extensions.map((b) => b.finish(fbBuilder)).toList());
     }
     if (!(_imports == null || _imports.isEmpty)) {
       offset_imports = fbBuilder
@@ -26742,6 +27941,9 @@ class UnlinkedUnitBuilder extends Object
     }
     if (offset_exports != null) {
       fbBuilder.addOffset(13, offset_exports);
+    }
+    if (offset_extensions != null) {
+      fbBuilder.addOffset(22, offset_extensions);
     }
     if (offset_imports != null) {
       fbBuilder.addOffset(5, offset_imports);
@@ -26819,6 +28021,7 @@ class _UnlinkedUnitImpl extends Object
   List<idl.UnlinkedEnum> _enums;
   List<idl.UnlinkedExecutable> _executables;
   List<idl.UnlinkedExportNonPublic> _exports;
+  List<idl.UnlinkedExtension> _extensions;
   List<idl.UnlinkedImport> _imports;
   bool _isNNBD;
   bool _isPartOf;
@@ -26878,6 +28081,14 @@ class _UnlinkedUnitImpl extends Object
             const _UnlinkedExportNonPublicReader())
         .vTableGet(_bc, _bcOffset, 13, const <idl.UnlinkedExportNonPublic>[]);
     return _exports;
+  }
+
+  @override
+  List<idl.UnlinkedExtension> get extensions {
+    _extensions ??= const fb.ListReader<idl.UnlinkedExtension>(
+            const _UnlinkedExtensionReader())
+        .vTableGet(_bc, _bcOffset, 22, const <idl.UnlinkedExtension>[]);
+    return _extensions;
   }
 
   @override
@@ -27009,6 +28220,9 @@ abstract class _UnlinkedUnitMixin implements idl.UnlinkedUnit {
           executables.map((_value) => _value.toJson()).toList();
     if (exports.isNotEmpty)
       _result["exports"] = exports.map((_value) => _value.toJson()).toList();
+    if (extensions.isNotEmpty)
+      _result["extensions"] =
+          extensions.map((_value) => _value.toJson()).toList();
     if (imports.isNotEmpty)
       _result["imports"] = imports.map((_value) => _value.toJson()).toList();
     if (isNNBD != false) _result["isNNBD"] = isNNBD;
@@ -27050,6 +28264,7 @@ abstract class _UnlinkedUnitMixin implements idl.UnlinkedUnit {
         "enums": enums,
         "executables": executables,
         "exports": exports,
+        "extensions": extensions,
         "imports": imports,
         "isNNBD": isNNBD,
         "isPartOf": isPartOf,

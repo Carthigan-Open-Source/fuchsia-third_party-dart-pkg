@@ -104,9 +104,9 @@ class OverriddenFields extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addFieldDeclaration(this, visitor);
   }
 }
@@ -147,14 +147,18 @@ class _Visitor extends SimpleAstVisitor<void> {
 
     bool containsOverriddenMember(InterfaceType i) =>
         i.accessors.any(isOverriddenMember);
-    ClassElement classElement = member.enclosingElement;
+    final enclosingElement = member.enclosingElement;
+    if (enclosingElement is! ClassElement) {
+      return null;
+    }
+    final classElement = enclosingElement as ClassElement;
 
     Iterable<InterfaceType> interfaces;
     if (classElement.isMixin) {
       interfaces = _findAllSupertypesInMixin(classElement);
     } else {
       interfaces =
-          _findAllSupertypesAndMixins(classElement.type, <InterfaceType>[]);
+          _findAllSupertypesAndMixins(classElement.thisType, <InterfaceType>[]);
     }
     InterfaceType interface =
         interfaces.firstWhere(containsOverriddenMember, orElse: () => null);

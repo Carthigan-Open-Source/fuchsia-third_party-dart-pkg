@@ -3,502 +3,204 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/standard_ast_factory.dart';
-import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/dart/element/type_system.dart';
-import 'package:analyzer/src/dart/resolver/flow_analysis.dart';
+import 'package:analyzer/src/dart/element/type.dart';
+import 'package:analyzer/src/generated/variable_type_provider.dart';
+import 'package:front_end/src/fasta/flow_analysis/flow_analysis.dart';
+import 'package:meta/meta.dart';
 
-/// Perform flow analysis for the given [unit].
-FlowAnalysisResult performFlowAnalysis(
-  TypeSystem typeSystem,
-  CompilationUnit unit,
-) {
-  var assignedVariables = AssignedVariables<Statement, VariableElement>();
-  unit.accept(_AssignedVariablesVisitor(assignedVariables));
+class AnalyzerFunctionBodyAccess
+    implements FunctionBodyAccess<PromotableElement> {
+  final FunctionBody node;
 
-  var readBeforeWritten = <LocalVariableElement>[];
-  var nullableNodes = <SimpleIdentifier>[];
-  var nonNullableNodes = <SimpleIdentifier>[];
-  var unreachableNodes = <AstNode>[];
-  var functionBodiesThatDontComplete = <FunctionBody>[];
-  var promotedTypes = <SimpleIdentifier, DartType>{};
-
-  unit.accept(_FlowAnalysisVisitor(
-    typeSystem,
-    assignedVariables,
-    promotedTypes,
-    readBeforeWritten,
-    nullableNodes,
-    nonNullableNodes,
-    unreachableNodes,
-    functionBodiesThatDontComplete,
-  ));
-
-  return FlowAnalysisResult(
-    readBeforeWritten,
-    nullableNodes,
-    nonNullableNodes,
-    unreachableNodes,
-    functionBodiesThatDontComplete,
-    promotedTypes,
-  );
-}
-
-/// The result of performing flow analysis on a unit.
-class FlowAnalysisResult {
-  final List<LocalVariableElement> readBeforeWritten;
-
-  /// The list of identifiers, resolved to a local variable or a parameter,
-  /// where the variable is known to be nullable.
-  final List<SimpleIdentifier> nullableNodes;
-
-  /// The list of identifiers, resolved to a local variable or a parameter,
-  /// where the variable is known to be non-nullable.
-  final List<SimpleIdentifier> nonNullableNodes;
-
-  /// The list of nodes, [Expression]s or [Statement]s, that cannot be reached,
-  /// for example because a previous statement always exits.
-  final List<AstNode> unreachableNodes;
-
-  /// The list of [FunctionBody]s that don't complete, for example because
-  /// there is a `return` statement at the end of the function body block.
-  final List<FunctionBody> functionBodiesThatDontComplete;
-
-  /// For each local variable or parameter, which type is promoted to a type
-  /// specific than its declaration type, this map included references where
-  /// the variable where it is read, and the type it has.
-  final Map<SimpleIdentifier, DartType> promotedTypes;
-
-  FlowAnalysisResult(
-    this.readBeforeWritten,
-    this.nullableNodes,
-    this.nonNullableNodes,
-    this.unreachableNodes,
-    this.functionBodiesThatDontComplete,
-    this.promotedTypes,
-  );
-}
-
-/// The visitor that gathers local variables that are potentially assigned
-/// in corresponding statements, such as loops, `switch` and `try`.
-class _AssignedVariablesVisitor extends RecursiveAstVisitor<void> {
-  final AssignedVariables assignedVariables;
-
-  _AssignedVariablesVisitor(this.assignedVariables);
+  AnalyzerFunctionBodyAccess(this.node);
 
   @override
-  void visitAssignmentExpression(AssignmentExpression node) {
-    var left = node.leftHandSide;
+  bool isPotentiallyMutatedInClosure(PromotableElement variable) {
+    return node.isPotentiallyMutatedInClosure(variable);
+  }
 
-    super.visitAssignmentExpression(node);
+  @override
+  bool isPotentiallyMutatedInScope(PromotableElement variable) {
+    return node.isPotentiallyMutatedInScope(variable);
+  }
+}
+
+class AnalyzerNodeOperations implements NodeOperations<Expression> {
+  const AnalyzerNodeOperations();
+
+  @override
+  Expression unwrapParenthesized(Expression node) {
+    return node.unParenthesized;
+  }
+}
+
+/// The helper for performing flow analysis during resolution.
+///
+/// It contains related precomputed data, result, and non-trivial pieces of
+/// code that are independent from visiting AST during resolution, so can
+/// be extracted.
+class FlowAnalysisHelper {
+  /// The reused instance for creating new [FlowAnalysis] instances.
+  final NodeOperations<Expression> _nodeOperations;
+
+  /// The reused instance for creating new [FlowAnalysis] instances.
+  final TypeSystemTypeOperations _typeOperations;
+
+  /// Precomputed sets of potentially assigned variables.
+  final AssignedVariables<AstNode, PromotableElement> assignedVariables;
+
+  /// The result for post-resolution stages of analysis.
+  final FlowAnalysisResult result;
+
+  /// The current flow, when resolving a function body, or `null` otherwise.
+  FlowAnalysis<Statement, Expression, PromotableElement, DartType> flow;
+
+  int _blockFunctionBodyLevel = 0;
+
+  factory FlowAnalysisHelper(
+      TypeSystem typeSystem, AstNode node, bool retainDataForTesting) {
+    return FlowAnalysisHelper._(
+        const AnalyzerNodeOperations(),
+        TypeSystemTypeOperations(typeSystem),
+        computeAssignedVariables(node),
+        retainDataForTesting ? FlowAnalysisResult() : null);
+  }
+
+  FlowAnalysisHelper._(this._nodeOperations, this._typeOperations,
+      this.assignedVariables, this.result);
+
+  LocalVariableTypeProvider get localVariableTypeProvider {
+    return _LocalVariableTypeProvider(this);
+  }
+
+  VariableElement assignmentExpression(AssignmentExpression node) {
+    if (flow == null) return null;
+
+    var left = node.leftHandSide;
 
     if (left is SimpleIdentifier) {
       var element = left.staticElement;
       if (element is VariableElement) {
-        assignedVariables.write(element);
-      }
-    }
-  }
-
-  @override
-  void visitDoStatement(DoStatement node) {
-    assignedVariables.beginStatement();
-    super.visitDoStatement(node);
-    assignedVariables.endStatement(node);
-  }
-
-  @override
-  void visitForStatement(ForStatement node) {
-    var forLoopParts = node.forLoopParts;
-    if (forLoopParts is ForParts) {
-      if (forLoopParts is ForPartsWithExpression) {
-        forLoopParts.initialization?.accept(this);
-      } else if (forLoopParts is ForPartsWithDeclarations) {
-        forLoopParts.variables?.accept(this);
-      } else {
-        throw new StateError('Unrecognized for loop parts');
-      }
-
-      assignedVariables.beginStatement();
-      forLoopParts.condition?.accept(this);
-      node.body.accept(this);
-      forLoopParts.updaters?.accept(this);
-      assignedVariables.endStatement(node);
-    } else if (forLoopParts is ForEachParts) {
-      var iterable = forLoopParts.iterable;
-      var body = node.body;
-
-      iterable.accept(this);
-
-      assignedVariables.beginStatement();
-      body.accept(this);
-      assignedVariables.endStatement(node);
-    } else {
-      throw new StateError('Unrecognized for loop parts');
-    }
-  }
-
-  @override
-  void visitSwitchStatement(SwitchStatement node) {
-    var expression = node.expression;
-    var members = node.members;
-
-    expression.accept(this);
-
-    assignedVariables.beginStatement();
-    members.accept(this);
-    assignedVariables.endStatement(node);
-  }
-
-  @override
-  void visitTryStatement(TryStatement node) {
-    assignedVariables.beginStatement();
-    node.body.accept(this);
-    assignedVariables.endStatement(node.body);
-
-    node.catchClauses.accept(this);
-
-    var finallyBlock = node.finallyBlock;
-    if (finallyBlock != null) {
-      assignedVariables.beginStatement();
-      finallyBlock.accept(this);
-      assignedVariables.endStatement(finallyBlock);
-    }
-  }
-
-  @override
-  void visitWhileStatement(WhileStatement node) {
-    assignedVariables.beginStatement();
-    super.visitWhileStatement(node);
-    assignedVariables.endStatement(node);
-  }
-}
-
-/// [AstVisitor] that drives the [FlowAnalysis].
-class _FlowAnalysisVisitor extends GeneralizingAstVisitor<void> {
-  static final trueLiteral = astFactory.booleanLiteral(null, true);
-
-  final NodeOperations<Expression> nodeOperations;
-  final TypeOperations<VariableElement, DartType> typeOperations;
-  final AssignedVariables assignedVariables;
-
-  final Map<SimpleIdentifier, DartType> promotedTypes;
-  final List<LocalVariableElement> readBeforeWritten;
-  final List<SimpleIdentifier> nullableNodes;
-  final List<SimpleIdentifier> nonNullableNodes;
-  final List<AstNode> unreachableNodes;
-  final List<FunctionBody> functionBodiesThatDontComplete;
-
-  FlowAnalysis<Statement, Expression, VariableElement, DartType> flow;
-
-  _FlowAnalysisVisitor(
-      TypeSystem typeSystem,
-      this.assignedVariables,
-      this.promotedTypes,
-      this.readBeforeWritten,
-      this.nullableNodes,
-      this.nonNullableNodes,
-      this.unreachableNodes,
-      this.functionBodiesThatDontComplete)
-      : nodeOperations = _NodeOperations(),
-        typeOperations = _TypeSystemTypeOperations(typeSystem);
-
-  @override
-  void visitAssignmentExpression(AssignmentExpression node) {
-    if (flow == null) {
-      return super.visitAssignmentExpression(node);
-    }
-
-    var left = node.leftHandSide;
-    var right = node.rightHandSide;
-
-    VariableElement localElement;
-    if (left is SimpleIdentifier) {
-      var element = left.staticElement;
-      if (element is VariableElement) {
-        localElement = element;
+        return element;
       }
     }
 
-    if (localElement != null) {
-      var isCompound = node.operator.type != TokenType.EQ;
-      if (isCompound) {
-        flow.read(localElement);
-      }
-      right.accept(this);
-      flow.write(
-        localElement,
-        isNull: _isNull(right),
-        isNonNull: _isNonNull(right),
-      );
-    } else {
-      left.accept(this);
-      right.accept(this);
-    }
+    return null;
   }
 
-  @override
-  void visitBinaryExpression(BinaryExpression node) {
-    if (flow == null) {
-      return super.visitBinaryExpression(node);
-    }
+  void assignmentExpression_afterRight(
+      VariableElement localElement, Expression right) {
+    if (localElement == null) return;
 
-    var left = node.leftOperand;
-    var right = node.rightOperand;
+    flow.write(localElement);
+  }
 
-    var operator = node.operator.type;
+  void binaryExpression_equal(
+      BinaryExpression node, Expression left, Expression right,
+      {@required bool notEqual}) {
+    if (flow == null) return;
 
-    if (operator == TokenType.AMPERSAND_AMPERSAND) {
-      left.accept(this);
-
-      flow.logicalAnd_rightBegin(node, node.leftOperand);
-      _checkUnreachableNode(node.rightOperand);
-      right.accept(this);
-
-      flow.logicalAnd_end(node, node.rightOperand);
-    } else if (operator == TokenType.BAR_BAR) {
-      left.accept(this);
-
-      flow.logicalOr_rightBegin(node, node.leftOperand);
-      _checkUnreachableNode(node.rightOperand);
-      right.accept(this);
-
-      flow.logicalOr_end(node, node.rightOperand);
-    } else if (operator == TokenType.BANG_EQ) {
-      left.accept(this);
-      right.accept(this);
-      if (right is NullLiteral) {
-        if (left is SimpleIdentifier) {
-          var element = left.staticElement;
-          if (element is VariableElement) {
-            flow.conditionNotEqNull(node, element);
-          }
-        }
-      } else if (left is NullLiteral) {
-        if (right is SimpleIdentifier) {
-          var element = right.staticElement;
-          if (element is VariableElement) {
-            flow.conditionNotEqNull(node, element);
-          }
+    if (right is NullLiteral) {
+      if (left is SimpleIdentifier) {
+        var element = left.staticElement;
+        if (element is VariableElement) {
+          flow.conditionEqNull(node, element, notEqual: notEqual);
         }
       }
-    } else if (operator == TokenType.EQ_EQ) {
-      left.accept(this);
-      right.accept(this);
-      if (right is NullLiteral) {
-        if (left is SimpleIdentifier) {
-          var element = left.staticElement;
-          if (element is VariableElement) {
-            flow.conditionEqNull(node, element);
-          }
-        }
-      } else if (left is NullLiteral) {
-        if (right is SimpleIdentifier) {
-          var element = right.staticElement;
-          if (element is VariableElement) {
-            flow.conditionEqNull(node, element);
-          }
+    } else if (left is NullLiteral) {
+      if (right is SimpleIdentifier) {
+        var element = right.staticElement;
+        if (element is VariableElement) {
+          flow.conditionEqNull(node, element, notEqual: notEqual);
         }
       }
-    } else if (operator == TokenType.QUESTION_QUESTION) {
-      left.accept(this);
-
-      flow.ifNullExpression_rightBegin();
-      right.accept(this);
-
-      flow.ifNullExpression_end();
-    } else {
-      left.accept(this);
-      right.accept(this);
     }
   }
 
-  @override
-  void visitBlockFunctionBody(BlockFunctionBody node) {
-    if (flow != null) {
-      super.visitBlockFunctionBody(node);
-    } else {
-      flow = FlowAnalysis<Statement, Expression, VariableElement, DartType>(
-        nodeOperations,
-        typeOperations,
-        _FunctionBodyAccess(node),
-      );
-
-      var parameters = _enclosingExecutableParameters(node);
-      if (parameters != null) {
-        for (var parameter in parameters.parameters) {
-          flow.add(parameter.declaredElement, assigned: true);
-        }
-      }
-
-      super.visitBlockFunctionBody(node);
-
-      for (var variable in flow.readBeforeWritten) {
-        assert(variable is LocalVariableElement);
-        readBeforeWritten.add(variable);
-      }
-
-      if (!flow.isReachable) {
-        functionBodiesThatDontComplete.add(node);
-      }
-
-      flow.verifyStackEmpty();
-      flow = null;
-    }
-  }
-
-  @override
-  void visitBooleanLiteral(BooleanLiteral node) {
-    if (flow == null) {
-      return super.visitBooleanLiteral(node);
-    }
-
-    flow.booleanLiteral(node, node.value);
-  }
-
-  @override
-  void visitBreakStatement(BreakStatement node) {
-    super.visitBreakStatement(node);
-    var target = _getLabelTarget(node, node.label?.staticElement);
+  void breakStatement(BreakStatement node) {
+    var target = getLabelTarget(node, node.label?.staticElement);
     flow.handleBreak(target);
   }
 
-  @override
-  void visitConditionalExpression(ConditionalExpression node) {
-    if (flow == null) {
-      return super.visitConditionalExpression(node);
+  /// Mark the [node] as unreachable if it is not covered by another node that
+  /// is already known to be unreachable.
+  void checkUnreachableNode(AstNode node) {
+    if (flow == null) return;
+    if (flow.isReachable) return;
+
+    if (result != null) {
+      // Ignore the [node] if it is fully covered by the last unreachable.
+      if (result.unreachableNodes.isNotEmpty) {
+        var last = result.unreachableNodes.last;
+        if (node.offset >= last.offset && node.end <= last.end) return;
+      }
+
+      result.unreachableNodes.add(node);
     }
-
-    var condition = node.condition;
-    var thenExpression = node.thenExpression;
-    var elseExpression = node.elseExpression;
-
-    condition.accept(this);
-
-    flow.conditional_thenBegin(node, node.condition);
-    _checkUnreachableNode(node.thenExpression);
-    thenExpression.accept(this);
-    var isBool = thenExpression.staticType.isDartCoreBool;
-
-    flow.conditional_elseBegin(node, node.thenExpression, isBool);
-    _checkUnreachableNode(node.elseExpression);
-    elseExpression.accept(this);
-
-    flow.conditional_end(node, node.elseExpression, isBool);
   }
 
-  @override
-  void visitContinueStatement(ContinueStatement node) {
-    super.visitContinueStatement(node);
-    var target = _getLabelTarget(node, node.label?.staticElement);
+  void continueStatement(ContinueStatement node) {
+    var target = getLabelTarget(node, node.label?.staticElement);
     flow.handleContinue(target);
   }
 
-  @override
-  void visitDoStatement(DoStatement node) {
-    _checkUnreachableNode(node);
-
-    var body = node.body;
-    var condition = node.condition;
-
-    flow.doStatement_bodyBegin(node, assignedVariables[node]);
-    body.accept(this);
-
-    flow.doStatement_conditionBegin();
-    condition.accept(this);
-
-    flow.doStatement_end(node, node.condition);
+  void for_bodyBegin(AstNode node, Expression condition) {
+    flow.for_bodyBegin(node is Statement ? node : null, condition);
   }
 
-  @override
-  void visitForStatement(ForStatement node) {
-    _checkUnreachableNode(node);
+  void for_conditionBegin(AstNode node, Expression condition) {
+    var assigned = assignedVariables.writtenInNode(node);
+    flow.for_conditionBegin(assigned);
+  }
 
-    ForLoopParts parts = node.forLoopParts;
-    if (parts is ForEachParts) {
-      parts.iterable?.accept(this);
+  void functionBody_enter(FunctionBody node) {
+    _blockFunctionBodyLevel++;
 
-      flow.forEachStatement_bodyBegin(assignedVariables[node]);
+    if (_blockFunctionBodyLevel > 1) {
+      assert(flow != null);
+    } else {
+      flow = FlowAnalysis<Statement, Expression, PromotableElement, DartType>(
+        _nodeOperations,
+        _typeOperations,
+        AnalyzerFunctionBodyAccess(node),
+      );
+    }
 
-      node.body.accept(this);
+    var parameters = _enclosingExecutableParameters(node);
+    if (parameters != null) {
+      for (var parameter in parameters.parameters) {
+        flow.write(parameter.declaredElement);
+      }
+    }
+  }
 
-      flow.forEachStatement_end();
+  void functionBody_exit(FunctionBody node) {
+    _blockFunctionBodyLevel--;
+
+    if (_blockFunctionBodyLevel > 0) {
       return;
     }
-    VariableDeclarationList variables;
-    Expression initialization;
-    Expression condition;
-    NodeList<Expression> updaters;
-    if (parts is ForPartsWithDeclarations) {
-      variables = parts.variables;
-      condition = parts.condition;
-      updaters = parts.updaters;
-    } else if (parts is ForPartsWithExpression) {
-      initialization = parts.initialization;
-      condition = parts.condition;
-      updaters = parts.updaters;
-    }
-    initialization?.accept(this);
-    variables?.accept(this);
 
-    flow.forStatement_conditionBegin(assignedVariables[node]);
-    if (condition != null) {
-      condition.accept(this);
-    } else {
-      flow.booleanLiteral(trueLiteral, true);
+    // Set this.flow to null before doing any clean-up so that if an exception
+    // is raised, the state is already updated correctly, and we don't have
+    // cascading failures.
+    var flow = this.flow;
+    this.flow = null;
+
+    if (!flow.isReachable) {
+      result?.functionBodiesThatDontComplete?.add(node);
     }
 
-    flow.forStatement_bodyBegin(node, condition ?? trueLiteral);
-    node.body.accept(this);
-
-    flow.forStatement_updaterBegin();
-    updaters?.accept(this);
-
-    flow.forStatement_end();
+    flow.finish();
   }
 
-  @override
-  void visitFunctionExpression(FunctionExpression node) {
-    if (flow == null) {
-      return super.visitFunctionExpression(node);
-    }
+  void isExpression(IsExpression node) {
+    if (flow == null) return;
 
-    flow.functionExpression_begin();
-    super.visitFunctionExpression(node);
-    flow.functionExpression_end();
-  }
-
-  @override
-  void visitIfStatement(IfStatement node) {
-    _checkUnreachableNode(node);
-
-    var condition = node.condition;
-    var thenStatement = node.thenStatement;
-    var elseStatement = node.elseStatement;
-
-    condition.accept(this);
-
-    flow.ifStatement_thenBegin(node, node.condition);
-    thenStatement.accept(this);
-
-    if (elseStatement != null) {
-      flow.ifStatement_elseBegin();
-      elseStatement.accept(this);
-    }
-
-    flow.ifStatement_end(elseStatement != null);
-  }
-
-  @override
-  void visitIsExpression(IsExpression node) {
-    if (flow == null) {
-      return super.visitIsExpression(node);
-    }
-
-    super.visitIsExpression(node);
     var expression = node.expression;
     var typeAnnotation = node.type;
 
@@ -515,188 +217,43 @@ class _FlowAnalysisVisitor extends GeneralizingAstVisitor<void> {
     }
   }
 
-  @override
-  void visitPrefixExpression(PrefixExpression node) {
-    if (flow == null) {
-      return super.visitPrefixExpression(node);
-    }
+  bool isPotentiallyNonNullableLocalReadBeforeWrite(SimpleIdentifier node) {
+    if (flow == null) return false;
 
-    var operand = node.operand;
-
-    var operator = node.operator.type;
-    if (operator == TokenType.BANG) {
-      operand.accept(this);
-      flow.logicalNot_end(node, node.operand);
-    } else {
-      operand.accept(this);
-    }
-  }
-
-  @override
-  void visitRethrowExpression(RethrowExpression node) {
-    if (flow == null) {
-      return super.visitRethrowExpression(node);
-    }
-
-    super.visitRethrowExpression(node);
-    flow.handleExit();
-  }
-
-  @override
-  void visitReturnStatement(ReturnStatement node) {
-    super.visitReturnStatement(node);
-    flow.handleExit();
-  }
-
-  @override
-  void visitSimpleIdentifier(SimpleIdentifier node) {
-    if (flow == null) {
-      return super.visitSimpleIdentifier(node);
-    }
+    if (node.inDeclarationContext()) return false;
+    if (!node.inGetterContext()) return false;
 
     var element = node.staticElement;
-    var isLocalVariable = element is LocalVariableElement;
-    if (isLocalVariable || element is ParameterElement) {
-      if (node.inGetterContext() && !node.inDeclarationContext()) {
-        if (isLocalVariable) {
-          flow.read(element);
+    if (element is LocalVariableElement) {
+      var typeSystem = _typeOperations.typeSystem;
+      if (typeSystem.isPotentiallyNonNullable(element.type)) {
+        var isUnassigned = !flow.isAssigned(element);
+        if (isUnassigned) {
+          result?.unassignedNodes?.add(node);
         }
-
-        if (flow.isNullable(element)) {
-          nullableNodes?.add(node);
-        }
-
-        if (flow.isNonNullable(element)) {
-          nonNullableNodes?.add(node);
-        }
-
-        var promotedType = flow.promotedType(element);
-        if (promotedType != null) {
-          promotedTypes[node] = promotedType;
-        }
-      }
-    }
-  }
-
-  @override
-  void visitStatement(Statement node) {
-    _checkUnreachableNode(node);
-    super.visitStatement(node);
-  }
-
-  @override
-  void visitSwitchStatement(SwitchStatement node) {
-    _checkUnreachableNode(node);
-
-    node.expression.accept(this);
-    flow.switchStatement_expressionEnd(node);
-
-    var assignedInCases = assignedVariables[node];
-
-    var members = node.members;
-    var membersLength = members.length;
-    var hasDefault = false;
-    for (var i = 0; i < membersLength; i++) {
-      var member = members[i];
-
-      flow.switchStatement_beginCase(
-        member.labels.isNotEmpty ? assignedInCases : assignedVariables.emptySet,
-      );
-      member.accept(this);
-
-      // Implicit `break` at the end of `default`.
-      if (member is SwitchDefault) {
-        hasDefault = true;
-        flow.handleBreak(node);
+        // Note: in principle we could make this slightly more performant by
+        // checking element.isLate earlier, but we would lose the ability to
+        // test the flow analysis mechanism using late variables.  And it seems
+        // unlikely that the `late` modifier will be used often enough for it to
+        // make a significant difference.
+        if (element.isLate) return false;
+        return isUnassigned;
       }
     }
 
-    flow.switchStatement_end(node, hasDefault);
+    return false;
   }
 
-  @override
-  void visitThrowExpression(ThrowExpression node) {
-    if (flow == null) {
-      return super.visitThrowExpression(node);
+  void variableDeclarationList(VariableDeclarationList node) {
+    if (flow != null) {
+      var variables = node.variables;
+      for (var i = 0; i < variables.length; ++i) {
+        var variable = variables[i];
+        if (variable.initializer != null) {
+          flow.write(variable.declaredElement);
+        }
+      }
     }
-
-    super.visitThrowExpression(node);
-    flow.handleExit();
-  }
-
-  @override
-  void visitTryStatement(TryStatement node) {
-    _checkUnreachableNode(node);
-
-    var body = node.body;
-    var catchClauses = node.catchClauses;
-    var finallyBlock = node.finallyBlock;
-
-    if (finallyBlock != null) {
-      flow.tryFinallyStatement_bodyBegin();
-    }
-
-    flow.tryCatchStatement_bodyBegin();
-    body.accept(this);
-    flow.tryCatchStatement_bodyEnd(assignedVariables[body]);
-
-    var catchLength = catchClauses.length;
-    for (var i = 0; i < catchLength; ++i) {
-      var catchClause = catchClauses[i];
-      flow.tryCatchStatement_catchBegin();
-      catchClause.accept(this);
-      flow.tryCatchStatement_catchEnd();
-    }
-
-    flow.tryCatchStatement_end();
-
-    if (finallyBlock != null) {
-      flow.tryFinallyStatement_finallyBegin(assignedVariables[body]);
-      finallyBlock.accept(this);
-      flow.tryFinallyStatement_end(assignedVariables[finallyBlock]);
-    }
-  }
-
-  @override
-  void visitVariableDeclarationStatement(VariableDeclarationStatement node) {
-    var variables = node.variables.variables;
-    for (var i = 0; i < variables.length; ++i) {
-      var variable = variables[i];
-      flow.add(variable.declaredElement,
-          assigned: variable.initializer != null);
-    }
-
-    super.visitVariableDeclarationStatement(node);
-  }
-
-  @override
-  void visitWhileStatement(WhileStatement node) {
-    _checkUnreachableNode(node);
-
-    var condition = node.condition;
-    var body = node.body;
-
-    flow.whileStatement_conditionBegin(assignedVariables[node]);
-    condition.accept(this);
-
-    flow.whileStatement_bodyBegin(node, node.condition);
-    body.accept(this);
-
-    flow.whileStatement_end();
-  }
-
-  /// Mark the [node] as unreachable if it is not covered by another node that
-  /// is already known to be unreachable.
-  void _checkUnreachableNode(AstNode node) {
-    if (flow.isReachable) return;
-
-    // Ignore the [node] if it is fully covered by the last unreachable.
-    if (unreachableNodes.isNotEmpty) {
-      var last = unreachableNodes.last;
-      if (node.offset >= last.offset && node.end <= last.end) return;
-    }
-
-    unreachableNodes.add(node);
   }
 
   FormalParameterList _enclosingExecutableParameters(FunctionBody node) {
@@ -713,10 +270,18 @@ class _FlowAnalysisVisitor extends GeneralizingAstVisitor<void> {
     return null;
   }
 
+  /// Computes the [AssignedVariables] map for the given [node].
+  static AssignedVariables<AstNode, PromotableElement> computeAssignedVariables(
+      AstNode node) {
+    var assignedVariables = AssignedVariables<AstNode, PromotableElement>();
+    node.accept(_AssignedVariablesVisitor(assignedVariables));
+    return assignedVariables;
+  }
+
   /// Return the target of the `break` or `continue` statement with the
   /// [element] label. The [element] might be `null` (when the statement does
   /// not specify a label), so the default enclosing target is returned.
-  AstNode _getLabelTarget(AstNode node, LabelElement element) {
+  static Statement getLabelTarget(AstNode node, LabelElement element) {
     for (; node != null; node = node.parent) {
       if (node is DoStatement ||
           node is ForStatement ||
@@ -746,59 +311,203 @@ class _FlowAnalysisVisitor extends GeneralizingAstVisitor<void> {
     }
     return null;
   }
-
-  static bool _isNonNull(Expression node) {
-    if (node is NullLiteral) return false;
-
-    return node is Literal;
-  }
-
-  static bool _isNull(Expression node) {
-    return node is NullLiteral;
-  }
 }
 
-class _FunctionBodyAccess implements FunctionBodyAccess<VariableElement> {
-  final FunctionBody node;
+/// The result of performing flow analysis on a unit.
+class FlowAnalysisResult {
+  /// The list of nodes, [Expression]s or [Statement]s, that cannot be reached,
+  /// for example because a previous statement always exits.
+  final List<AstNode> unreachableNodes = [];
 
-  _FunctionBodyAccess(this.node);
+  /// The list of [FunctionBody]s that don't complete, for example because
+  /// there is a `return` statement at the end of the function body block.
+  final List<FunctionBody> functionBodiesThatDontComplete = [];
 
-  @override
-  bool isPotentiallyMutatedInClosure(VariableElement variable) {
-    return node.isPotentiallyMutatedInClosure(variable);
-  }
-
-  @override
-  bool isPotentiallyMutatedInScope(VariableElement variable) {
-    return node.isPotentiallyMutatedInScope(variable);
-  }
+  /// The list of [Expression]s representing variable accesses that occur before
+  /// the corresponding variable has been definitely assigned.
+  final List<AstNode> unassignedNodes = [];
 }
 
-class _NodeOperations implements NodeOperations<Expression> {
-  @override
-  Expression unwrapParenthesized(Expression node) {
-    return node.unParenthesized;
-  }
-}
-
-class _TypeSystemTypeOperations
-    implements TypeOperations<VariableElement, DartType> {
+class TypeSystemTypeOperations
+    implements TypeOperations<PromotableElement, DartType> {
   final TypeSystem typeSystem;
 
-  _TypeSystemTypeOperations(this.typeSystem);
+  TypeSystemTypeOperations(this.typeSystem);
 
   @override
-  DartType elementType(VariableElement element) {
-    return element.type;
-  }
-
-  @override
-  bool isLocalVariable(VariableElement element) {
-    return element is LocalVariableElement;
+  bool isSameType(covariant TypeImpl type1, covariant TypeImpl type2) {
+    return type1 == type2;
   }
 
   @override
   bool isSubtypeOf(DartType leftType, DartType rightType) {
     return typeSystem.isSubtypeOf(leftType, rightType);
+  }
+
+  @override
+  DartType promoteToNonNull(DartType type) {
+    return typeSystem.promoteToNonNull(type);
+  }
+
+  @override
+  DartType variableType(PromotableElement variable) {
+    return variable.type;
+  }
+}
+
+/// The visitor that gathers local variables that are potentially assigned
+/// in corresponding statements, such as loops, `switch` and `try`.
+class _AssignedVariablesVisitor extends RecursiveAstVisitor<void> {
+  final AssignedVariables assignedVariables;
+
+  _AssignedVariablesVisitor(this.assignedVariables);
+
+  @override
+  void visitAssignmentExpression(AssignmentExpression node) {
+    var left = node.leftHandSide;
+
+    super.visitAssignmentExpression(node);
+
+    if (left is SimpleIdentifier) {
+      var element = left.staticElement;
+      if (element is VariableElement) {
+        assignedVariables.write(element);
+      }
+    }
+  }
+
+  @override
+  void visitConstructorDeclaration(ConstructorDeclaration node) {
+    assignedVariables.beginNode();
+    super.visitConstructorDeclaration(node);
+    assignedVariables.endNode(node);
+  }
+
+  @override
+  void visitDoStatement(DoStatement node) {
+    assignedVariables.beginNode();
+    super.visitDoStatement(node);
+    assignedVariables.endNode(node);
+  }
+
+  @override
+  void visitForElement(ForElement node) {
+    _handleFor(node, node.forLoopParts, node.body);
+  }
+
+  @override
+  void visitForStatement(ForStatement node) {
+    _handleFor(node, node.forLoopParts, node.body);
+  }
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    bool isClosure = node.parent is! CompilationUnit;
+    assignedVariables.beginNode(isClosure: isClosure);
+    // Note: we bypass this.visitFunctionExpression so that the function
+    // expression isn't mistaken for a closure.
+    super.visitFunctionExpression(node.functionExpression);
+    assignedVariables.endNode(node, isClosure: isClosure);
+  }
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    assignedVariables.beginNode(isClosure: true);
+    super.visitFunctionExpression(node);
+    assignedVariables.endNode(node, isClosure: true);
+  }
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    assignedVariables.beginNode();
+    super.visitMethodDeclaration(node);
+    assignedVariables.endNode(node);
+  }
+
+  @override
+  void visitSwitchStatement(SwitchStatement node) {
+    var expression = node.expression;
+    var members = node.members;
+
+    expression.accept(this);
+
+    assignedVariables.beginNode();
+    members.accept(this);
+    assignedVariables.endNode(node);
+  }
+
+  @override
+  void visitTryStatement(TryStatement node) {
+    assignedVariables.beginNode();
+    node.body.accept(this);
+    assignedVariables.endNode(node.body);
+
+    node.catchClauses.accept(this);
+
+    var finallyBlock = node.finallyBlock;
+    if (finallyBlock != null) {
+      assignedVariables.beginNode();
+      finallyBlock.accept(this);
+      assignedVariables.endNode(finallyBlock);
+    }
+  }
+
+  @override
+  void visitWhileStatement(WhileStatement node) {
+    assignedVariables.beginNode();
+    super.visitWhileStatement(node);
+    assignedVariables.endNode(node);
+  }
+
+  void _handleFor(AstNode node, ForLoopParts forLoopParts, AstNode body) {
+    if (forLoopParts is ForParts) {
+      if (forLoopParts is ForPartsWithExpression) {
+        forLoopParts.initialization?.accept(this);
+      } else if (forLoopParts is ForPartsWithDeclarations) {
+        forLoopParts.variables?.accept(this);
+      } else {
+        throw new StateError('Unrecognized for loop parts');
+      }
+
+      assignedVariables.beginNode();
+      forLoopParts.condition?.accept(this);
+      body.accept(this);
+      forLoopParts.updaters?.accept(this);
+      assignedVariables.endNode(node);
+    } else if (forLoopParts is ForEachParts) {
+      var iterable = forLoopParts.iterable;
+
+      iterable.accept(this);
+
+      assignedVariables.beginNode();
+      if (forLoopParts is ForEachPartsWithIdentifier) {
+        var element = forLoopParts.identifier.staticElement;
+        if (element is VariableElement) {
+          assignedVariables.write(element);
+        }
+      } else if (forLoopParts is ForEachPartsWithDeclaration) {
+        assignedVariables.write(forLoopParts.loopVariable.declaredElement);
+      } else {
+        throw new StateError('Unrecognized for loop parts');
+      }
+      body.accept(this);
+      assignedVariables.endNode(node);
+    } else {
+      throw new StateError('Unrecognized for loop parts');
+    }
+  }
+}
+
+/// The flow analysis based implementation of [LocalVariableTypeProvider].
+class _LocalVariableTypeProvider implements LocalVariableTypeProvider {
+  final FlowAnalysisHelper _manager;
+
+  _LocalVariableTypeProvider(this._manager);
+
+  @override
+  DartType getType(SimpleIdentifier node) {
+    var variable = node.staticElement as VariableElement;
+    var promotedType = _manager.flow?.promotedType(variable);
+    return promotedType ?? variable.type;
   }
 }

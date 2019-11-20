@@ -241,6 +241,18 @@ class LinterVisitor extends RecursiveAstVisitor<void> {
   }
 
   @override
+  void visitExtensionDeclaration(ExtensionDeclaration node) {
+    _runSubscriptions(node, registry._forExtensionDeclaration);
+    super.visitExtensionDeclaration(node);
+  }
+
+  @override
+  void visitExtensionOverride(ExtensionOverride node) {
+    _runSubscriptions(node, registry._forExtensionOverride);
+    super.visitExtensionOverride(node);
+  }
+
+  @override
   void visitFieldDeclaration(FieldDeclaration node) {
     _runSubscriptions(node, registry._forFieldDeclaration);
     super.visitFieldDeclaration(node);
@@ -765,6 +777,8 @@ class NodeLintRegistry {
       [];
   final List<_Subscription<ExpressionStatement>> _forExpressionStatement = [];
   final List<_Subscription<ExtendsClause>> _forExtendsClause = [];
+  final List<_Subscription<ExtendsClause>> _forExtensionDeclaration = [];
+  final List<_Subscription<ExtendsClause>> _forExtensionOverride = [];
   final List<_Subscription<FieldDeclaration>> _forFieldDeclaration = [];
   final List<_Subscription<FieldFormalParameter>> _forFieldFormalParameter = [];
   final List<_Subscription<ForEachPartsWithDeclaration>>
@@ -1039,6 +1053,16 @@ class NodeLintRegistry {
         .add(new _Subscription(linter, visitor, _getTimer(linter)));
   }
 
+  void addExtensionDeclaration(LintRule linter, AstVisitor visitor) {
+    _forExtensionDeclaration
+        .add(new _Subscription(linter, visitor, _getTimer(linter)));
+  }
+
+  void addExtensionOverride(LintRule linter, AstVisitor visitor) {
+    _forExtensionOverride
+        .add(new _Subscription(linter, visitor, _getTimer(linter)));
+  }
+
   void addFieldDeclaration(LintRule linter, AstVisitor visitor) {
     _forFieldDeclaration
         .add(new _Subscription(linter, visitor, _getTimer(linter)));
@@ -1080,11 +1104,6 @@ class NodeLintRegistry {
 
   void addForStatement(LintRule linter, AstVisitor visitor) {
     _forForStatement.add(new _Subscription(linter, visitor, _getTimer(linter)));
-  }
-
-  @Deprecated('Replaced by addForStatement')
-  void addForStatement2(LintRule linter, AstVisitor visitor) {
-    addForStatement(linter, visitor);
   }
 
   void addFunctionDeclaration(LintRule linter, AstVisitor visitor) {

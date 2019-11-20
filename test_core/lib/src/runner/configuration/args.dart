@@ -3,6 +3,7 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'dart:io';
+import 'dart:math';
 
 import 'package:args/args.dart';
 import 'package:boolean_selector/boolean_selector.dart';
@@ -74,6 +75,10 @@ final ArgParser _parser = (() {
       help: 'The number of concurrent test suites run.',
       defaultsTo: defaultConcurrency.toString(),
       valueHelp: 'threads');
+  parser.addOption("total-shards",
+      help: 'The total number of invocations of the test runner being run.');
+  parser.addOption("shard-index",
+      help: 'The index of this test runner invocation (of --total-shards).');
   parser.addOption("pub-serve",
       help: 'The port of a pub serve instance serving "test/".',
       valueHelp: 'port');
@@ -82,9 +87,15 @@ final ArgParser _parser = (() {
       defaultsTo: '30s');
   parser.addFlag("pause-after-load",
       help: 'Pauses for debugging before any tests execute.\n'
-          'Implies --concurrency=1 and --timeout=none.\n'
+          'Implies --concurrency=1, --debug, and --timeout=none.\n'
           'Currently only supported for browser tests.',
       negatable: false);
+  parser.addFlag("debug",
+      help: 'Runs the VM and Chrome tests in debug mode.', negatable: false);
+  parser.addOption("coverage",
+      help: 'Gathers coverage and outputs it to the specified directory.\n'
+          'Implies --debug.',
+      valueHelp: 'directory');
   parser.addFlag("chain-stack-traces",
       help: 'Chained stack traces to provide greater exception details\n'
           'especially for asynchronous code. It may be useful to disable\n'
@@ -95,6 +106,11 @@ final ArgParser _parser = (() {
       help: "Don't re-run tests that have retry set.",
       defaultsTo: false,
       negatable: false);
+  parser.addOption("test-randomize-ordering-seed",
+      help: 'If positive, use this as a seed to randomize the execution\n'
+          'of test cases (must be a 32bit unsigned integer).\n'
+          'If "random", pick a random seed to use.\n'
+          'If 0 or not set, do not randomize test case execution order.\n');
 
   var reporterDescriptions = <String, String>{};
   for (var reporter in allReporters.keys) {
@@ -126,12 +142,6 @@ final ArgParser _parser = (() {
       help: 'The path to the dart2js executable.', hide: true);
   parser.addMultiOption("dart2js-args",
       help: 'Extra arguments to pass to dart2js.', hide: true);
-  parser.addOption("total-shards",
-      help: 'The total number of invocations of the test runner being run.',
-      hide: true);
-  parser.addOption("shard-index",
-      help: 'The index of this test runner invocation (of --total-shards).',
-      hide: true);
 
   // If we're running test/dir/my_test.dart, we'll look for
   // test/dir/my_test.dart.html in the precompiled directory.
@@ -200,6 +210,17 @@ class _Parser {
       }
     }
 
+    var testRandomizeOrderingSeed =
+        _parseOption('test-randomize-ordering-seed', (value) {
+      var seed = value == 'random'
+          ? Random().nextInt(4294967295)
+          : int.parse(value).toUnsigned(32);
+      if (seed != null && seed > 0) {
+        print('Shuffling test order with --test-randomize-ordering-seed=$seed');
+      }
+      return seed;
+    });
+
     return Configuration(
         help: _ifParsed('help'),
         version: _ifParsed('version'),
@@ -207,12 +228,14 @@ class _Parser {
         chainStackTraces: _ifParsed('chain-stack-traces'),
         jsTrace: _ifParsed('js-trace'),
         pauseAfterLoad: _ifParsed('pause-after-load'),
+        debug: _ifParsed('debug'),
         color: _ifParsed('color'),
         configurationPath: _ifParsed('configuration'),
         dart2jsPath: _ifParsed('dart2js-path'),
         dart2jsArgs: _ifParsed('dart2js-args'),
         precompiledPath: _ifParsed('precompiled'),
         reporter: _ifParsed('reporter'),
+        coverage: _ifParsed('coverage'),
         pubServePort: _parseOption('pub-serve', int.parse),
         concurrency: _parseOption('concurrency', int.parse),
         shardIndex: shardIndex,
@@ -227,7 +250,8 @@ class _Parser {
         paths: _options.rest.isEmpty ? null : _options.rest,
         includeTags: includeTags,
         excludeTags: excludeTags,
-        noRetry: _ifParsed('no-retry'));
+        noRetry: _ifParsed('no-retry'),
+        testRandomizeOrderingSeed: testRandomizeOrderingSeed);
   }
 
   /// Returns the parsed option for [name], or `null` if none was parsed.

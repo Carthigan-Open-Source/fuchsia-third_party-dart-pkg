@@ -12,7 +12,6 @@ import 'package:kernel/ast.dart'
         FunctionNode,
         InterfaceType,
         InvalidType,
-        Library,
         Member,
         Name,
         Procedure,
@@ -27,6 +26,7 @@ import 'package:kernel/class_hierarchy.dart' show ClassHierarchy;
 import 'package:kernel/core_types.dart' show CoreTypes;
 
 import 'package:kernel/type_algebra.dart' show Substitution;
+import 'package:kernel/type_environment.dart';
 
 import '../dill/dill_member_builder.dart' show DillMemberBuilder;
 
@@ -58,6 +58,8 @@ import '../problems.dart' show unhandled;
 
 import '../scope.dart' show Scope;
 
+import '../source/source_library_builder.dart' show SourceLibraryBuilder;
+
 import '../source/source_loader.dart' show SourceLoader;
 
 import '../type_inference/standard_bounds.dart' show StandardBounds;
@@ -75,18 +77,16 @@ import 'forwarding_node.dart' show ForwardingNode;
 
 import 'kernel_builder.dart'
     show
-        Declaration,
+        Builder,
         FormalParameterBuilder,
         ImplicitFieldType,
-        KernelClassBuilder,
-        KernelFieldBuilder,
-        KernelLibraryBuilder,
-        KernelNamedTypeBuilder,
-        KernelProcedureBuilder,
-        KernelTypeBuilder,
-        KernelTypeVariableBuilder,
+        ClassBuilder,
+        FieldBuilder,
+        NamedTypeBuilder,
+        ProcedureBuilder,
         LibraryBuilder,
         MemberBuilder,
+        NullabilityBuilder,
         TypeBuilder,
         TypeVariableBuilder;
 
@@ -100,17 +100,31 @@ class DebugLogger {
   void log(Object message) => print(message);
 }
 
-int compareDeclarations(Declaration a, Declaration b) {
-  return ClassHierarchy.compareMembers(a.target, b.target);
+int compareDeclarations(ClassMember a, ClassMember b) {
+  return ClassHierarchy.compareMembers(a.member, b.member);
 }
 
 ProcedureKind memberKind(Member member) {
   return member is Procedure ? member.kind : null;
 }
 
-bool isNameVisibleIn(
-    Name name, LibraryBuilder<KernelTypeBuilder, Library> library) {
-  return !name.isPrivate || name.library == library.target;
+bool isNameVisibleIn(Name name, LibraryBuilder libraryBuilder) {
+  return !name.isPrivate || name.library == libraryBuilder.library;
+}
+
+abstract class ClassMember {
+  bool get isStatic;
+  bool get isField;
+  bool get isSetter;
+  bool get isGetter;
+  bool get isFinal;
+  bool get isConst;
+  Member get member;
+  bool get isDuplicate;
+  String get fullNameForErrors;
+  ClassBuilder get classBuilder;
+  Uri get fileUri;
+  int get charOffset;
 }
 
 /// Returns true if [a] is a class member conflict with [b].  [a] is assumed to
@@ -119,9 +133,9 @@ bool isNameVisibleIn(
 /// See the section named "Class Member Conflicts" in [Dart Programming
 /// Language Specification](
 /// ../../../../../../docs/language/dartLangSpec.tex#classMemberConflicts).
-bool isInheritanceConflict(Declaration a, Declaration b) {
+bool isInheritanceConflict(ClassMember a, ClassMember b) {
   if (a.isStatic) return true;
-  if (memberKind(a.target) == memberKind(b.target)) return false;
+  if (memberKind(a.member) == memberKind(b.member)) return false;
   if (a.isField) return !(b.isField || b.isGetter || b.isSetter);
   if (b.isField) return !(a.isField || a.isGetter || a.isSetter);
   if (a.isSetter) return !(b.isGetter || b.isSetter);
@@ -130,7 +144,7 @@ bool isInheritanceConflict(Declaration a, Declaration b) {
   return true;
 }
 
-bool impliesSetter(Declaration declaration) {
+bool impliesSetter(ClassMember declaration) {
   return declaration.isField && !(declaration.isFinal || declaration.isConst);
 }
 
@@ -199,45 +213,45 @@ bool hasSameSignature(FunctionNode a, FunctionNode b) {
 class ClassHierarchyBuilder {
   final Map<Class, ClassHierarchyNode> nodes = <Class, ClassHierarchyNode>{};
 
-  final KernelClassBuilder objectClass;
+  final ClassBuilder objectClassBuilder;
 
-  final Loader<Library> loader;
+  final Loader loader;
 
-  final Class objectKernelClass;
+  final Class objectClass;
 
-  final Class futureKernelClass;
+  final Class futureClass;
 
-  final Class futureOrKernelClass;
+  final Class futureOrClass;
 
-  final Class functionKernelClass;
+  final Class functionClass;
 
-  final Class nullKernelClass;
+  final Class nullClass;
 
   final List<DelayedOverrideCheck> overrideChecks = <DelayedOverrideCheck>[];
 
   final List<DelayedMember> delayedMemberChecks = <DelayedMember>[];
 
-  // TODO(ahe): Remove this.
+  // TODO(dmitryas): Consider removing this.
   final CoreTypes coreTypes;
 
   Types types;
 
-  ClassHierarchyBuilder(this.objectClass, this.loader, this.coreTypes)
-      : objectKernelClass = objectClass.target,
-        futureKernelClass = coreTypes.futureClass,
-        futureOrKernelClass = coreTypes.futureOrClass,
-        functionKernelClass = coreTypes.functionClass,
-        nullKernelClass = coreTypes.nullClass {
+  ClassHierarchyBuilder(this.objectClassBuilder, this.loader, this.coreTypes)
+      : objectClass = objectClassBuilder.cls,
+        futureClass = coreTypes.futureClass,
+        futureOrClass = coreTypes.futureOrClass,
+        functionClass = coreTypes.functionClass,
+        nullClass = coreTypes.nullClass {
     types = new Types(this);
   }
 
-  ClassHierarchyNode getNodeFromClass(KernelClassBuilder cls) {
-    return nodes[cls.target] ??=
-        new ClassHierarchyNodeBuilder(this, cls).build();
+  ClassHierarchyNode getNodeFromClass(ClassBuilder classBuilder) {
+    return nodes[classBuilder.cls] ??=
+        new ClassHierarchyNodeBuilder(this, classBuilder).build();
   }
 
-  ClassHierarchyNode getNodeFromType(KernelTypeBuilder type) {
-    KernelClassBuilder cls = getClass(type);
+  ClassHierarchyNode getNodeFromType(TypeBuilder type) {
+    ClassBuilder cls = getClass(type);
     return cls == null ? null : getNodeFromClass(cls);
   }
 
@@ -246,24 +260,26 @@ class ClassHierarchyBuilder {
         getNodeFromClass(loader.computeClassBuilderFromTargetClass(cls));
   }
 
-  KernelTypeBuilder asSupertypeOf(Class cls, Class supertype) {
+  TypeBuilder asSupertypeOf(Class cls, Class supertype) {
     ClassHierarchyNode clsNode = getNodeFromKernelClass(cls);
     if (cls == supertype) {
-      return new KernelNamedTypeBuilder(clsNode.cls.name, null)
-        ..bind(clsNode.cls);
+      return new NamedTypeBuilder(
+          clsNode.classBuilder.name, const NullabilityBuilder.omitted(), null)
+        ..bind(clsNode.classBuilder);
     }
     ClassHierarchyNode supertypeNode = getNodeFromKernelClass(supertype);
-    List<KernelTypeBuilder> supertypes = clsNode.superclasses;
+    List<TypeBuilder> supertypes = clsNode.superclasses;
     int depth = supertypeNode.depth;
-    Declaration supertypeDeclaration = supertypeNode.cls;
+    Builder supertypeDeclaration = supertypeNode.classBuilder;
     if (depth < supertypes.length) {
-      KernelTypeBuilder asSupertypeOf = supertypes[depth];
-      if (asSupertypeOf.declaration == supertypeDeclaration)
+      TypeBuilder asSupertypeOf = supertypes[depth];
+      if (asSupertypeOf.declaration == supertypeDeclaration) {
         return asSupertypeOf;
+      }
     }
     supertypes = clsNode.interfaces;
     for (int i = 0; i < supertypes.length; i++) {
-      KernelTypeBuilder type = supertypes[i];
+      TypeBuilder type = supertypes[i];
       if (type.declaration == supertypeDeclaration) return type;
     }
     return null;
@@ -273,22 +289,22 @@ class ClassHierarchyBuilder {
       InterfaceType type, Class superclass) {
     Class kernelClass = type.classNode;
     if (kernelClass == superclass) return type;
-    if (kernelClass == nullKernelClass) {
+    if (kernelClass == nullClass) {
       if (superclass.typeParameters.isEmpty) {
-        return superclass.rawType;
+        return coreTypes.legacyRawType(superclass);
       } else {
         // This is a safe fall-back for dealing with `Null`. It will likely be
         // faster to check for `Null` before calling this method.
         return new InterfaceType(
             superclass,
             new List<DartType>.filled(
-                superclass.typeParameters.length, nullKernelClass.rawType));
+                superclass.typeParameters.length, coreTypes.nullType));
       }
     }
-    KernelNamedTypeBuilder supertype = asSupertypeOf(kernelClass, superclass);
+    NamedTypeBuilder supertype = asSupertypeOf(kernelClass, superclass);
     if (supertype == null) return null;
     if (supertype.arguments == null && superclass.typeParameters.isEmpty) {
-      return superclass.rawType;
+      return coreTypes.legacyRawType(superclass);
     }
     return Substitution.fromInterfaceType(type)
         .substituteType(supertype.build(null));
@@ -307,48 +323,50 @@ class ClassHierarchyBuilder {
       ClassHierarchyNode node = nodes2[i];
       if (node == null) continue;
       if (nodes1.contains(node)) {
-        DartType candidate1 = getKernelTypeAsInstanceOf(type1, node.cls.target);
-        DartType candidate2 = getKernelTypeAsInstanceOf(type2, node.cls.target);
+        DartType candidate1 =
+            getKernelTypeAsInstanceOf(type1, node.classBuilder.cls);
+        DartType candidate2 =
+            getKernelTypeAsInstanceOf(type2, node.classBuilder.cls);
         if (candidate1 == candidate2) {
           common.add(node);
         }
       }
     }
 
-    if (common.length == 1) return objectKernelClass.rawType;
+    if (common.length == 1) return coreTypes.objectLegacyRawType;
     common.sort(ClassHierarchyNode.compareMaxInheritancePath);
 
     for (int i = 0; i < common.length - 1; i++) {
       ClassHierarchyNode node = common[i];
       if (node.maxInheritancePath != common[i + 1].maxInheritancePath) {
-        return getKernelTypeAsInstanceOf(type1, node.cls.target);
+        return getKernelTypeAsInstanceOf(type1, node.classBuilder.cls);
       } else {
         do {
           i++;
         } while (node.maxInheritancePath == common[i + 1].maxInheritancePath);
       }
     }
-    return objectKernelClass.rawType;
+    return coreTypes.objectLegacyRawType;
   }
 
   Member getInterfaceMemberKernel(Class cls, Name name, bool isSetter) {
     return getNodeFromKernelClass(cls)
         .getInterfaceMember(name, isSetter)
-        ?.target;
+        ?.member;
   }
 
   Member getDispatchTargetKernel(Class cls, Name name, bool isSetter) {
     return getNodeFromKernelClass(cls)
         .getDispatchTarget(name, isSetter)
-        ?.target;
+        ?.member;
   }
 
   Member getCombinedMemberSignatureKernel(Class cls, Name name, bool isSetter,
-      int charOffset, KernelLibraryBuilder library) {
-    Declaration declaration =
+      int charOffset, SourceLibraryBuilder library) {
+    ClassMember declaration =
         getNodeFromKernelClass(cls).getInterfaceMember(name, isSetter);
     if (declaration?.isStatic ?? true) return null;
-    if (declaration.next != null) {
+    if (declaration.isDuplicate) {
       library?.addProblem(
           templateDuplicatedDeclarationUse.withArguments(name.name),
           charOffset,
@@ -359,22 +377,19 @@ class ClassHierarchyBuilder {
     if (declaration is DelayedMember) {
       return declaration.check(this);
     } else {
-      return declaration.target;
+      return declaration.member;
     }
   }
 
-  static ClassHierarchyBuilder build(
-      KernelClassBuilder objectClass,
-      List<KernelClassBuilder> classes,
-      SourceLoader loader,
-      CoreTypes coreTypes) {
+  static ClassHierarchyBuilder build(ClassBuilder objectClass,
+      List<ClassBuilder> classes, SourceLoader loader, CoreTypes coreTypes) {
     ClassHierarchyBuilder hierarchy =
         new ClassHierarchyBuilder(objectClass, loader, coreTypes);
     for (int i = 0; i < classes.length; i++) {
-      KernelClassBuilder cls = classes[i];
-      if (!cls.isPatch) {
-        hierarchy.nodes[cls.target] =
-            new ClassHierarchyNodeBuilder(hierarchy, cls).build();
+      ClassBuilder classBuilder = classes[i];
+      if (!classBuilder.isPatch) {
+        hierarchy.nodes[classBuilder.cls] =
+            new ClassHierarchyNodeBuilder(hierarchy, classBuilder).build();
       } else {
         // TODO(ahe): Merge the injected members of patch into the hierarchy
         // node of `cls.origin`.
@@ -387,15 +402,15 @@ class ClassHierarchyBuilder {
 class ClassHierarchyNodeBuilder {
   final ClassHierarchyBuilder hierarchy;
 
-  final KernelClassBuilder cls;
+  final ClassBuilder classBuilder;
 
   bool hasNoSuchMethod = false;
 
-  List<Declaration> abstractMembers = null;
+  List<ClassMember> abstractMembers = null;
 
-  ClassHierarchyNodeBuilder(this.hierarchy, this.cls);
+  ClassHierarchyNodeBuilder(this.hierarchy, this.classBuilder);
 
-  KernelClassBuilder get objectClass => hierarchy.objectClass;
+  ClassBuilder get objectClass => hierarchy.objectClassBuilder;
 
   final Map<Class, Substitution> substitutions = <Class, Substitution>{};
 
@@ -409,19 +424,19 @@ class ClassHierarchyNodeBuilder {
   ///
   /// If [mergeKind] is `MergeKind.supertypes`, [a] should implement [b], and
   /// [b] is implicitly abstract.
-  Declaration handleMergeConflict(
-      Declaration a, Declaration b, MergeKind mergeKind) {
+  ClassMember handleMergeConflict(
+      ClassMember a, ClassMember b, MergeKind mergeKind) {
     debug?.log(
         "handleMergeConflict: ${fullName(a)} ${fullName(b)} ${mergeKind}");
     // TODO(ahe): Enable this optimization, but be careful about abstract
     // methods overriding concrete methods.
     // if (cls is DillClassBuilder) return a;
     if (a == b) return a;
-    if (a.next != null || b.next != null) {
+    if (a.isDuplicate || b.isDuplicate) {
       // Don't check overrides involving duplicated members.
       return a;
     }
-    Declaration result = checkInheritanceConflict(a, b);
+    ClassMember result = checkInheritanceConflict(a, b);
     if (result != null) return result;
     result = a;
     switch (mergeKind) {
@@ -429,8 +444,9 @@ class ClassHierarchyNodeBuilder {
       case MergeKind.superclassSetters:
         // [a] is a method declared in [cls]. This means it defines the
         // interface of this class regardless if its abstract.
-        debug?.log(
-            "superclass: checkValidOverride(${cls.fullNameForErrors}, ${fullName(a)}, ${fullName(b)})");
+        debug?.log("superclass: checkValidOverride("
+            "${classBuilder.fullNameForErrors}, "
+            "${fullName(a)}, ${fullName(b)})");
         checkValidOverride(
             a, AbstractMemberOverridingImplementation.selectAbstract(b));
 
@@ -438,33 +454,34 @@ class ClassHierarchyNodeBuilder {
           if (isAbstract(b)) {
             recordAbstractMember(a);
           } else {
-            if (!cls.isAbstract) {
+            if (!classBuilder.isAbstract) {
               // The interface of this class is [a]. But the implementation is
               // [b]. So [b] must implement [a], unless [cls] is abstract.
               checkValidOverride(b, a);
             }
             result = new AbstractMemberOverridingImplementation(
-                cls,
+                classBuilder,
                 a,
                 AbstractMemberOverridingImplementation.selectConcrete(b),
                 mergeKind == MergeKind.superclassSetters,
-                cls.library.loader == hierarchy.loader);
+                classBuilder.library.loader == hierarchy.loader);
             hierarchy.delayedMemberChecks.add(result);
           }
-        } else if (cls.isMixinApplication && a.parent != cls) {
+        } else if (classBuilder.isMixinApplication &&
+            a.classBuilder != classBuilder) {
           result = InheritedImplementationInterfaceConflict.combined(
-              cls,
+              classBuilder,
               a,
               b,
               mergeKind == MergeKind.superclassSetters,
-              cls.library.loader == hierarchy.loader,
+              classBuilder.library.loader == hierarchy.loader,
               isInheritableConflict: false);
           if (result is DelayedMember) {
             hierarchy.delayedMemberChecks.add(result);
           }
         }
 
-        Member target = result.target;
+        Member target = result.member;
         if (target.enclosingClass != objectClass.cls &&
             target.name == noSuchMethodName) {
           hasNoSuchMethod = true;
@@ -473,32 +490,34 @@ class ClassHierarchyNodeBuilder {
 
       case MergeKind.membersWithSetters:
       case MergeKind.settersWithMembers:
-        if (a.parent == cls && b.parent != cls) {
-          if (a is KernelFieldBuilder) {
+        if (a.classBuilder == classBuilder && b.classBuilder != classBuilder) {
+          if (a is FieldBuilder) {
             if (a.isFinal && b.isSetter) {
-              hierarchy.overrideChecks.add(new DelayedOverrideCheck(cls, a, b));
+              hierarchy.overrideChecks
+                  .add(new DelayedOverrideCheck(classBuilder, a, b));
             } else {
               if (!inferFieldTypes(a, b)) {
                 hierarchy.overrideChecks
-                    .add(new DelayedOverrideCheck(cls, a, b));
+                    .add(new DelayedOverrideCheck(classBuilder, a, b));
               }
             }
-          } else if (a is KernelProcedureBuilder) {
+          } else if (a is ProcedureBuilder) {
             if (!inferMethodTypes(a, b)) {
-              hierarchy.overrideChecks.add(new DelayedOverrideCheck(cls, a, b));
+              hierarchy.overrideChecks
+                  .add(new DelayedOverrideCheck(classBuilder, a, b));
             }
           }
         }
         break;
 
       case MergeKind.interfacesMembers:
-        result = InterfaceConflict.combined(
-            cls, a, b, false, cls.library.loader == hierarchy.loader);
+        result = InterfaceConflict.combined(classBuilder, a, b, false,
+            classBuilder.library.loader == hierarchy.loader);
         break;
 
       case MergeKind.interfacesSetters:
-        result = InterfaceConflict.combined(
-            cls, a, b, true, cls.library.loader == hierarchy.loader);
+        result = InterfaceConflict.combined(classBuilder, a, b, true,
+            classBuilder.library.loader == hierarchy.loader);
         break;
 
       case MergeKind.supertypesMembers:
@@ -509,9 +528,10 @@ class ClassHierarchyNodeBuilder {
         b = AbstractMemberOverridingImplementation.selectAbstract(b);
 
         // If [a] is declared in this class, it defines the interface.
-        if (a.parent == cls) {
-          debug?.log(
-              "supertypes: checkValidOverride(${cls.fullNameForErrors}, ${fullName(a)}, ${fullName(b)})");
+        if (a.classBuilder == classBuilder) {
+          debug?.log("supertypes: checkValidOverride("
+              "${classBuilder.fullNameForErrors}, "
+              "${fullName(a)}, ${fullName(b)})");
           checkValidOverride(a, b);
           if (a is DelayedMember && !a.isInheritableConflict) {
             if (b is DelayedMember) {
@@ -523,18 +543,18 @@ class ClassHierarchyNodeBuilder {
         } else {
           if (isAbstract(a)) {
             result = InterfaceConflict.combined(
-                cls,
+                classBuilder,
                 a,
                 b,
                 mergeKind == MergeKind.supertypesSetters,
-                cls.library.loader == hierarchy.loader);
+                classBuilder.library.loader == hierarchy.loader);
           } else {
             result = InheritedImplementationInterfaceConflict.combined(
-                cls,
+                classBuilder,
                 a,
                 b,
                 mergeKind == MergeKind.supertypesSetters,
-                cls.library.loader == hierarchy.loader);
+                classBuilder.library.loader == hierarchy.loader);
           }
           debug?.log("supertypes: ${result}");
           if (result is DelayedMember) {
@@ -547,19 +567,19 @@ class ClassHierarchyNodeBuilder {
     return result;
   }
 
-  Declaration checkInheritanceConflict(Declaration a, Declaration b) {
+  ClassMember checkInheritanceConflict(ClassMember a, ClassMember b) {
     if (a is DelayedMember) {
-      Declaration result;
+      ClassMember result;
       for (int i = 0; i < a.declarations.length; i++) {
-        Declaration d = checkInheritanceConflict(a.declarations[i], b);
+        ClassMember d = checkInheritanceConflict(a.declarations[i], b);
         result ??= d;
       }
       return result;
     }
     if (b is DelayedMember) {
-      Declaration result;
+      ClassMember result;
       for (int i = 0; i < b.declarations.length; i++) {
-        Declaration d = checkInheritanceConflict(a, b.declarations[i]);
+        ClassMember d = checkInheritanceConflict(a, b.declarations[i]);
         result ??= d;
       }
       return result;
@@ -571,12 +591,12 @@ class ClassHierarchyNodeBuilder {
     return null;
   }
 
-  bool inferMethodTypes(KernelProcedureBuilder a, Declaration b) {
+  bool inferMethodTypes(ProcedureBuilder a, ClassMember b) {
     debug?.log(
         "Trying to infer types for ${fullName(a)} based on ${fullName(b)}");
     if (b is DelayedMember) {
       bool hasSameSignature = true;
-      List<Declaration> declarations = b.declarations;
+      List<ClassMember> declarations = b.declarations;
       for (int i = 0; i < declarations.length; i++) {
         if (!inferMethodTypes(a, declarations[i])) {
           hasSameSignature = false;
@@ -590,30 +610,34 @@ class ClassHierarchyNodeBuilder {
       return inferSetterType(a, b);
     }
     bool hadTypesInferred = a.hadTypesInferred;
-    KernelClassBuilder aCls = a.parent;
+    ClassBuilder aClassBuilder = a.parent;
     Substitution aSubstitution;
-    if (cls != aCls) {
-      assert(substitutions.containsKey(aCls.target),
-          "${cls.fullNameForErrors} ${aCls.fullNameForErrors}");
-      aSubstitution = substitutions[aCls.target];
-      debug?.log(
-          "${cls.fullNameForErrors} -> ${aCls.fullNameForErrors} $aSubstitution");
+    if (classBuilder != aClassBuilder) {
+      assert(
+          substitutions.containsKey(aClassBuilder.cls),
+          "${classBuilder.fullNameForErrors} "
+          "${aClassBuilder.fullNameForErrors}");
+      aSubstitution = substitutions[aClassBuilder.cls];
+      debug?.log("${classBuilder.fullNameForErrors} -> "
+          "${aClassBuilder.fullNameForErrors} $aSubstitution");
     }
-    KernelClassBuilder bCls = b.parent;
+    ClassBuilder bClassBuilder = b.classBuilder;
     Substitution bSubstitution;
-    if (cls != bCls) {
-      assert(substitutions.containsKey(bCls.target),
-          "${cls.fullNameForErrors} ${bCls.fullNameForErrors}");
-      bSubstitution = substitutions[bCls.target];
-      debug?.log(
-          "${cls.fullNameForErrors} -> ${bCls.fullNameForErrors} $bSubstitution");
+    if (classBuilder != bClassBuilder) {
+      assert(
+          substitutions.containsKey(bClassBuilder.cls),
+          "${classBuilder.fullNameForErrors} "
+          "${bClassBuilder.fullNameForErrors}");
+      bSubstitution = substitutions[bClassBuilder.cls];
+      debug?.log("${classBuilder.fullNameForErrors} -> "
+          "${bClassBuilder.fullNameForErrors} $bSubstitution");
     }
-    Procedure aProcedure = a.target;
-    if (b.target is! Procedure) {
+    Procedure aProcedure = a.procedure;
+    if (b.member is! Procedure) {
       debug?.log("Giving up 1");
       return false;
     }
-    Procedure bProcedure = b.target;
+    Procedure bProcedure = b.member;
     FunctionNode aFunction = aProcedure.function;
     FunctionNode bFunction = bProcedure.function;
 
@@ -669,9 +693,9 @@ class ClassHierarchyNodeBuilder {
     }
 
     if (aReturnType != bReturnType) {
-      if (a.parent == cls && a.returnType == null) {
-        result =
-            inferReturnType(cls, a, bReturnType, hadTypesInferred, hierarchy);
+      if (a.parent == classBuilder && a.returnType == null) {
+        result = inferReturnType(
+            classBuilder, a, bReturnType, hadTypesInferred, hierarchy);
       } else {
         debug?.log("Giving up 6");
         result = false;
@@ -694,9 +718,9 @@ class ClassHierarchyNodeBuilder {
         bType = substitution.substituteType(bType);
       }
       if (aType != bType) {
-        if (a.parent == cls && a.formals[i].type == null) {
-          result = inferParameterType(
-              cls, a, a.formals[i], bType, hadTypesInferred, hierarchy);
+        if (a.parent == classBuilder && a.formals[i].type == null) {
+          result = inferParameterType(classBuilder, a, a.formals[i], bType,
+              hadTypesInferred, hierarchy);
         } else {
           debug?.log("Giving up 8");
           result = false;
@@ -748,16 +772,16 @@ class ClassHierarchyNodeBuilder {
           bType = substitution.substituteType(bType);
         }
         if (aType != bType) {
-          FormalParameterBuilder<KernelTypeBuilder> parameter;
+          FormalParameterBuilder parameter;
           for (int i = aPositional.length; i < a.formals.length; ++i) {
             if (a.formals[i].name == name) {
               parameter = a.formals[i];
               break;
             }
           }
-          if (a.parent == cls && parameter.type == null) {
+          if (a.parent == classBuilder && parameter.type == null) {
             result = inferParameterType(
-                cls, a, parameter, bType, hadTypesInferred, hierarchy);
+                classBuilder, a, parameter, bType, hadTypesInferred, hierarchy);
           } else {
             debug?.log("Giving up 12");
             result = false;
@@ -770,10 +794,10 @@ class ClassHierarchyNodeBuilder {
     return result;
   }
 
-  bool inferGetterType(KernelProcedureBuilder a, Declaration b) {
+  bool inferGetterType(ProcedureBuilder a, ClassMember b) {
     debug?.log(
         "Inferring getter types for ${fullName(a)} based on ${fullName(b)}");
-    Member bTarget = b.target;
+    Member bTarget = b.member;
     DartType bType;
     if (bTarget is Field) {
       bType = bTarget.type;
@@ -800,14 +824,14 @@ class ClassHierarchyNodeBuilder {
       debug?.log("Giving up (not field/procedure: ${bTarget.runtimeType})");
       return false;
     }
-    return a.target.function.returnType == bType;
+    return a.procedure.function.returnType == bType;
   }
 
-  bool inferSetterType(KernelProcedureBuilder a, Declaration b) {
+  bool inferSetterType(ProcedureBuilder a, ClassMember b) {
     debug?.log(
         "Inferring setter types for ${fullName(a)} based on ${fullName(b)}");
-    Member bTarget = b.target;
-    Procedure aProcedure = a.target;
+    Member bTarget = b.member;
+    Procedure aProcedure = a.procedure;
     VariableDeclaration aParameter =
         aProcedure.function.positionalParameters.single;
     DartType bType;
@@ -843,16 +867,16 @@ class ClassHierarchyNodeBuilder {
     return aParameter.type == bType;
   }
 
-  void checkValidOverride(Declaration a, Declaration b) {
+  void checkValidOverride(ClassMember a, ClassMember b) {
     debug?.log(
         "checkValidOverride(${fullName(a)}, ${fullName(b)}) ${a.runtimeType}");
-    if (a is KernelProcedureBuilder) {
+    if (a is ProcedureBuilder) {
       if (inferMethodTypes(a, b)) return;
     } else if (a.isField) {
       if (inferFieldTypes(a, b)) return;
     }
-    Member aTarget = a.target;
-    Member bTarget = b.target;
+    Member aTarget = a.member;
+    Member bTarget = b.member;
     if (aTarget is Procedure && !aTarget.isAccessor && bTarget is Procedure) {
       if (hasSameSignature(aTarget.function, bTarget.function)) return;
     }
@@ -860,19 +884,20 @@ class ClassHierarchyNodeBuilder {
     if (b is DelayedMember) {
       for (int i = 0; i < b.declarations.length; i++) {
         hierarchy.overrideChecks
-            .add(new DelayedOverrideCheck(cls, a, b.declarations[i]));
+            .add(new DelayedOverrideCheck(classBuilder, a, b.declarations[i]));
       }
     } else {
-      hierarchy.overrideChecks.add(new DelayedOverrideCheck(cls, a, b));
+      hierarchy.overrideChecks
+          .add(new DelayedOverrideCheck(classBuilder, a, b));
     }
   }
 
-  bool inferFieldTypes(MemberBuilder a, Declaration b) {
-    debug?.log(
-        "Trying to infer field types for ${fullName(a)} based on ${fullName(b)}");
+  bool inferFieldTypes(MemberBuilder a, ClassMember b) {
+    debug?.log("Trying to infer field types for ${fullName(a)} "
+        "based on ${fullName(b)}");
     if (b is DelayedMember) {
       bool hasSameSignature = true;
-      List<Declaration> declarations = b.declarations;
+      List<ClassMember> declarations = b.declarations;
       for (int i = 0; i < declarations.length; i++) {
         if (!inferFieldTypes(a, declarations[i])) {
           hasSameSignature = false;
@@ -880,14 +905,14 @@ class ClassHierarchyNodeBuilder {
       }
       return hasSameSignature;
     }
-    Member bTarget = b.target;
+    Member bTarget = b.member;
     DartType inheritedType;
     if (bTarget is Procedure) {
       if (bTarget.isSetter) {
         VariableDeclaration parameter =
             bTarget.function.positionalParameters.single;
         // inheritedType = parameter.type;
-        copyFieldCovarianceFromParameter(a.parent, a.target, parameter);
+        copyFieldCovarianceFromParameter(a.parent, a.member, parameter);
         if (!hasExplicitlyTypedFormalParameter(b, 0)) {
           debug?.log("Giving up (type may be inferred)");
           return false;
@@ -897,64 +922,69 @@ class ClassHierarchyNodeBuilder {
         inheritedType = bTarget.function.returnType;
       }
     } else if (bTarget is Field) {
-      copyFieldCovariance(a.parent, a.target, bTarget);
+      copyFieldCovariance(a.parent, a.member, bTarget);
       inheritedType = bTarget.type;
     }
     if (inheritedType == null) {
       debug?.log("Giving up (inheritedType == null)\n${StackTrace.current}");
       return false;
     }
-    KernelClassBuilder aCls = a.parent;
+    ClassBuilder aClassBuilder = a.parent;
     Substitution aSubstitution;
-    if (cls != aCls) {
-      assert(substitutions.containsKey(aCls.target),
-          "${cls.fullNameForErrors} ${aCls.fullNameForErrors}");
-      aSubstitution = substitutions[aCls.target];
-      debug?.log(
-          "${cls.fullNameForErrors} -> ${aCls.fullNameForErrors} $aSubstitution");
+    if (classBuilder != aClassBuilder) {
+      assert(
+          substitutions.containsKey(aClassBuilder.cls),
+          "${classBuilder.fullNameForErrors} "
+          "${aClassBuilder.fullNameForErrors}");
+      aSubstitution = substitutions[aClassBuilder.cls];
+      debug?.log("${classBuilder.fullNameForErrors} -> "
+          "${aClassBuilder.fullNameForErrors} $aSubstitution");
     }
-    KernelClassBuilder bCls = b.parent;
+    ClassBuilder bClassBuilder = b.classBuilder;
     Substitution bSubstitution;
-    if (cls != bCls) {
-      assert(substitutions.containsKey(bCls.target),
-          "${cls.fullNameForErrors} ${bCls.fullNameForErrors}");
-      bSubstitution = substitutions[bCls.target];
-      debug?.log(
-          "${cls.fullNameForErrors} -> ${bCls.fullNameForErrors} $bSubstitution");
+    if (classBuilder != bClassBuilder) {
+      assert(
+          substitutions.containsKey(bClassBuilder.cls),
+          "${classBuilder.fullNameForErrors} "
+          "${bClassBuilder.fullNameForErrors}");
+      bSubstitution = substitutions[bClassBuilder.cls];
+      debug?.log("${classBuilder.fullNameForErrors} -> "
+          "${bClassBuilder.fullNameForErrors} $bSubstitution");
     }
     if (bSubstitution != null && inheritedType is! ImplicitFieldType) {
       inheritedType = bSubstitution.substituteType(inheritedType);
     }
 
-    DartType declaredType = a.target.type;
+    Field aField = a.member;
+    DartType declaredType = aField.type;
     if (aSubstitution != null) {
       declaredType = aSubstitution.substituteType(declaredType);
     }
     if (declaredType == inheritedType) return true;
 
     bool result = false;
-    if (a is KernelFieldBuilder) {
-      if (a.parent == cls && a.type == null) {
+    if (a is FieldBuilder) {
+      if (a.parent == classBuilder && a.type == null) {
         if (a.hadTypesInferred) {
-          reportCantInferFieldType(cls, a);
+          reportCantInferFieldType(classBuilder, a);
           inheritedType = const InvalidType();
         } else {
           result = true;
           a.hadTypesInferred = true;
         }
         if (inheritedType is ImplicitFieldType) {
-          KernelLibraryBuilder library = cls.library;
-          (library.implicitlyTypedFields ??= <KernelFieldBuilder>[]).add(a);
+          SourceLibraryBuilder library = classBuilder.library;
+          (library.implicitlyTypedFields ??= <FieldBuilder>[]).add(a);
         }
-        a.target.type = inheritedType;
+        a.field.type = inheritedType;
       }
     }
     return result;
   }
 
-  void copyParameterCovariance(Declaration parent,
-      VariableDeclaration aParameter, VariableDeclaration bParameter) {
-    if (parent == cls) {
+  void copyParameterCovariance(Builder parent, VariableDeclaration aParameter,
+      VariableDeclaration bParameter) {
+    if (parent == classBuilder) {
       if (bParameter.isCovariant) {
         aParameter.isCovariant = true;
       }
@@ -965,8 +995,8 @@ class ClassHierarchyNodeBuilder {
   }
 
   void copyParameterCovarianceFromField(
-      Declaration parent, VariableDeclaration aParameter, Field bField) {
-    if (parent == cls) {
+      Builder parent, VariableDeclaration aParameter, Field bField) {
+    if (parent == classBuilder) {
       if (bField.isCovariant) {
         aParameter.isCovariant = true;
       }
@@ -976,8 +1006,8 @@ class ClassHierarchyNodeBuilder {
     }
   }
 
-  void copyFieldCovariance(Declaration parent, Field aField, Field bField) {
-    if (parent == cls) {
+  void copyFieldCovariance(Builder parent, Field aField, Field bField) {
+    if (parent == classBuilder) {
       if (bField.isCovariant) {
         aField.isCovariant = true;
       }
@@ -988,8 +1018,8 @@ class ClassHierarchyNodeBuilder {
   }
 
   void copyFieldCovarianceFromParameter(
-      Declaration parent, Field aField, VariableDeclaration bParameter) {
-    if (parent == cls) {
+      Builder parent, Field aField, VariableDeclaration bParameter) {
+    if (parent == classBuilder) {
       if (bParameter.isCovariant) {
         aField.isCovariant = true;
       }
@@ -1000,32 +1030,34 @@ class ClassHierarchyNodeBuilder {
   }
 
   void copyTypeParameterCovariance(
-      Declaration parent, TypeParameter aParameter, TypeParameter bParameter) {
-    if (parent == cls) {
+      Builder parent, TypeParameter aParameter, TypeParameter bParameter) {
+    if (parent == classBuilder) {
       if (bParameter.isGenericCovariantImpl) {
         aParameter.isGenericCovariantImpl = true;
       }
     }
   }
 
-  void reportInheritanceConflict(Declaration a, Declaration b) {
+  void reportInheritanceConflict(ClassMember a, ClassMember b) {
     String name = a.fullNameForErrors;
-    if (a.parent != b.parent) {
-      if (a.parent == cls) {
-        cls.addProblem(messageDeclaredMemberConflictsWithInheritedMember,
-            a.charOffset, name.length,
+    if (a.classBuilder != b.classBuilder) {
+      if (a.classBuilder == classBuilder) {
+        classBuilder.addProblem(
+            messageDeclaredMemberConflictsWithInheritedMember,
+            a.charOffset,
+            name.length,
             context: <LocatedMessage>[
               messageDeclaredMemberConflictsWithInheritedMemberCause
                   .withLocation(b.fileUri, b.charOffset, name.length)
             ]);
       } else {
-        cls.addProblem(messageInheritedMembersConflict, cls.charOffset,
-            cls.fullNameForErrors.length,
+        classBuilder.addProblem(messageInheritedMembersConflict,
+            classBuilder.charOffset, classBuilder.fullNameForErrors.length,
             context: inheritedConflictContext(a, b));
       }
     } else if (a.isStatic != b.isStatic) {
-      Declaration staticMember;
-      Declaration instanceMember;
+      ClassMember staticMember;
+      ClassMember instanceMember;
       if (a.isStatic) {
         staticMember = a;
         instanceMember = b;
@@ -1033,7 +1065,7 @@ class ClassHierarchyNodeBuilder {
         staticMember = b;
         instanceMember = a;
       }
-      cls.library.addProblem(messageStaticAndInstanceConflict,
+      classBuilder.library.addProblem(messageStaticAndInstanceConflict,
           staticMember.charOffset, name.length, staticMember.fileUri,
           context: <LocatedMessage>[
             messageStaticAndInstanceConflictCause.withLocation(
@@ -1045,8 +1077,8 @@ class ClassHierarchyNodeBuilder {
       // we always report the one with higher charOffset as the duplicate,
       // the message duplication logic ensures that we only report this
       // problem once.
-      Declaration existing;
-      Declaration duplicate;
+      ClassMember existing;
+      ClassMember duplicate;
       assert(a.fileUri == b.fileUri);
       if (a.charOffset < b.charOffset) {
         existing = a;
@@ -1055,8 +1087,11 @@ class ClassHierarchyNodeBuilder {
         existing = b;
         duplicate = a;
       }
-      cls.library.addProblem(templateDuplicatedDeclaration.withArguments(name),
-          duplicate.charOffset, name.length, duplicate.fileUri,
+      classBuilder.library.addProblem(
+          templateDuplicatedDeclaration.withArguments(name),
+          duplicate.charOffset,
+          name.length,
+          duplicate.fileUri,
           context: <LocatedMessage>[
             templateDuplicatedDeclarationCause.withArguments(name).withLocation(
                 existing.fileUri, existing.charOffset, name.length)
@@ -1073,14 +1108,15 @@ class ClassHierarchyNodeBuilder {
   ///
   /// If [mergeKind] is `MergeKind.supertypes`, [member] isn't
   /// implementing/overriding anything.
-  void handleOnlyA(Declaration member, MergeKind mergeKind) {
+  void handleOnlyA(ClassMember member, MergeKind mergeKind) {
     if (mergeKind == MergeKind.interfacesMembers ||
         mergeKind == MergeKind.interfacesSetters) {
       return;
     }
     // TODO(ahe): Enable this optimization:
     // if (cls is DillClassBuilder) return;
-    // assert(mergeKind == MergeKind.interfaces || member is! InterfaceConflict);
+    // assert(mergeKind == MergeKind.interfaces ||
+    //    member is! InterfaceConflict);
     if ((mergeKind == MergeKind.superclassMembers ||
             mergeKind == MergeKind.superclassSetters) &&
         isAbstract(member)) {
@@ -1097,20 +1133,20 @@ class ClassHierarchyNodeBuilder {
   ///
   /// If [mergeKind] is `MergeKind.supertypes`, [member] is implicitly
   /// abstract, and not implemented.
-  Declaration handleOnlyB(Declaration member, MergeKind mergeKind) {
+  ClassMember handleOnlyB(ClassMember member, MergeKind mergeKind) {
     if (mergeKind == MergeKind.interfacesMembers ||
         mergeKind == MergeKind.interfacesSetters) {
       return member;
     }
     // TODO(ahe): Enable this optimization:
     // if (cls is DillClassBuilder) return member;
-    Member target = member.target;
+    Member target = member.member;
     if ((mergeKind == MergeKind.supertypesMembers ||
             mergeKind == MergeKind.supertypesSetters) ||
         ((mergeKind == MergeKind.superclassMembers ||
                 mergeKind == MergeKind.superclassSetters) &&
             target.isAbstract)) {
-      if (isNameVisibleIn(target.name, cls.library)) {
+      if (isNameVisibleIn(target.name, classBuilder.library)) {
         recordAbstractMember(member);
       }
     }
@@ -1123,13 +1159,13 @@ class ClassHierarchyNodeBuilder {
         mergeKind != MergeKind.settersWithMembers &&
         member is DelayedMember &&
         member.isInheritableConflict) {
-      hierarchy.delayedMemberChecks.add(member.withParent(cls));
+      hierarchy.delayedMemberChecks.add(member.withParent(classBuilder));
     }
     return member;
   }
 
-  void recordAbstractMember(Declaration member) {
-    abstractMembers ??= <Declaration>[];
+  void recordAbstractMember(ClassMember member) {
+    abstractMembers ??= <ClassMember>[];
     if (member is DelayedMember) {
       abstractMembers.addAll(member.declarations);
     } else {
@@ -1138,39 +1174,39 @@ class ClassHierarchyNodeBuilder {
   }
 
   ClassHierarchyNode build() {
-    assert(!cls.isPatch);
+    assert(!classBuilder.isPatch);
     ClassHierarchyNode supernode;
-    if (objectClass != cls.origin) {
-      supernode = hierarchy.getNodeFromType(cls.supertype);
+    if (objectClass != classBuilder.origin) {
+      supernode = hierarchy.getNodeFromType(classBuilder.supertype);
       if (supernode == null) {
         supernode = hierarchy.getNodeFromClass(objectClass);
       }
       assert(supernode != null);
     }
 
-    Scope scope = cls.scope;
-    if (cls.isMixinApplication) {
-      Declaration mixin = cls.mixedInType.declaration;
+    Scope scope = classBuilder.scope;
+    if (classBuilder.isMixinApplication) {
+      Builder mixin = classBuilder.mixedInType.declaration;
       inferMixinApplication();
       // recordSupertype(cls.mixedInType);
       while (mixin.isNamedMixinApplication) {
-        KernelClassBuilder named = mixin;
+        ClassBuilder named = mixin;
         // recordSupertype(named.mixedInType);
         mixin = named.mixedInType.declaration;
       }
-      if (mixin is KernelClassBuilder) {
+      if (mixin is ClassBuilder) {
         scope = mixin.scope.computeMixinScope();
       }
     }
 
     /// Members (excluding setters) declared in [cls].
-    List<Declaration> localMembers =
-        new List<Declaration>.from(scope.local.values)
+    List<ClassMember> localMembers =
+        new List<ClassMember>.from(scope.local.values)
           ..sort(compareDeclarations);
 
     /// Setters declared in [cls].
-    List<Declaration> localSetters =
-        new List<Declaration>.from(scope.setters.values)
+    List<ClassMember> localSetters =
+        new List<ClassMember>.from(scope.setters.values)
           ..sort(compareDeclarations);
 
     // Add implied setters from fields in [localMembers].
@@ -1178,25 +1214,25 @@ class ClassHierarchyNodeBuilder {
 
     /// Members (excluding setters) declared in [cls] or its superclasses. This
     /// includes static methods of [cls], but not its superclasses.
-    List<Declaration> classMembers;
+    List<ClassMember> classMembers;
 
     /// Setters declared in [cls] or its superclasses. This includes static
     /// setters of [cls], but not its superclasses.
-    List<Declaration> classSetters;
+    List<ClassMember> classSetters;
 
-    /// Members (excluding setters) inherited from interfaces. This contains no static
-    /// members. Is null if no interfaces are implemented by this class or its
-    /// superclasses.
-    List<Declaration> interfaceMembers;
+    /// Members (excluding setters) inherited from interfaces. This contains no
+    /// static members. Is null if no interfaces are implemented by this class
+    /// or its superclasses.
+    List<ClassMember> interfaceMembers;
 
     /// Setters inherited from interfaces. This contains no static setters. Is
     /// null if no interfaces are implemented by this class or its
     /// superclasses.
-    List<Declaration> interfaceSetters;
+    List<ClassMember> interfaceSetters;
 
-    List<KernelTypeBuilder> superclasses;
+    List<TypeBuilder> superclasses;
 
-    List<KernelTypeBuilder> interfaces;
+    List<TypeBuilder> interfaces;
 
     int maxInheritancePath;
 
@@ -1204,23 +1240,24 @@ class ClassHierarchyNodeBuilder {
       // This should be Object.
       classMembers = localMembers;
       classSetters = localSetters;
-      superclasses = new List<KernelTypeBuilder>(0);
-      interfaces = new List<KernelTypeBuilder>(0);
+      superclasses = new List<TypeBuilder>(0);
+      interfaces = new List<TypeBuilder>(0);
       maxInheritancePath = 0;
     } else {
       maxInheritancePath = supernode.maxInheritancePath + 1;
-      superclasses =
-          new List<KernelTypeBuilder>(supernode.superclasses.length + 1);
+      superclasses = new List<TypeBuilder>(supernode.superclasses.length + 1);
       superclasses.setRange(0, superclasses.length - 1,
-          substSupertypes(cls.supertype, supernode.superclasses));
-      superclasses[superclasses.length - 1] = recordSupertype(cls.supertype);
+          substSupertypes(classBuilder.supertype, supernode.superclasses));
+      superclasses[superclasses.length - 1] =
+          recordSupertype(classBuilder.supertype);
 
-      List<KernelTypeBuilder> directInterfaces = ignoreFunction(cls.interfaces);
-      if (cls.isMixinApplication) {
+      List<TypeBuilder> directInterfaces =
+          ignoreFunction(classBuilder.interfaces);
+      if (classBuilder.isMixinApplication) {
         if (directInterfaces == null) {
-          directInterfaces = <KernelTypeBuilder>[cls.mixedInType];
+          directInterfaces = <TypeBuilder>[classBuilder.mixedInType];
         } else {
-          directInterfaces = <KernelTypeBuilder>[cls.mixedInType]
+          directInterfaces = <TypeBuilder>[classBuilder.mixedInType]
             ..addAll(directInterfaces);
         }
       }
@@ -1229,10 +1266,10 @@ class ClassHierarchyNodeBuilder {
           recordSupertype(directInterfaces[i]);
         }
       }
-      List<KernelTypeBuilder> superclassInterfaces = supernode.interfaces;
+      List<TypeBuilder> superclassInterfaces = supernode.interfaces;
       if (superclassInterfaces != null) {
         superclassInterfaces =
-            substSupertypes(cls.supertype, superclassInterfaces);
+            substSupertypes(classBuilder.supertype, superclassInterfaces);
       }
 
       classMembers = merge(
@@ -1244,14 +1281,14 @@ class ClassHierarchyNodeBuilder {
         MergeResult result = mergeInterfaces(supernode, directInterfaces);
         interfaceMembers = result.mergedMembers;
         interfaceSetters = result.mergedSetters;
-        interfaces = <KernelTypeBuilder>[];
+        interfaces = <TypeBuilder>[];
         if (superclassInterfaces != null) {
           for (int i = 0; i < superclassInterfaces.length; i++) {
             addInterface(interfaces, superclasses, superclassInterfaces[i]);
           }
         }
         for (int i = 0; i < directInterfaces.length; i++) {
-          KernelTypeBuilder directInterface = directInterfaces[i];
+          TypeBuilder directInterface = directInterfaces[i];
           addInterface(interfaces, superclasses, directInterface);
           ClassHierarchyNode interfaceNode =
               hierarchy.getNodeFromType(directInterface);
@@ -1259,14 +1296,14 @@ class ClassHierarchyNodeBuilder {
             if (maxInheritancePath < interfaceNode.maxInheritancePath + 1) {
               maxInheritancePath = interfaceNode.maxInheritancePath + 1;
             }
-            List<KernelTypeBuilder> types =
+            List<TypeBuilder> types =
                 substSupertypes(directInterface, interfaceNode.superclasses);
             for (int i = 0; i < types.length; i++) {
               addInterface(interfaces, superclasses, types[i]);
             }
 
             if (interfaceNode.interfaces != null) {
-              List<KernelTypeBuilder> types =
+              List<TypeBuilder> types =
                   substSupertypes(directInterface, interfaceNode.interfaces);
               for (int i = 0; i < types.length; i++) {
                 addInterface(interfaces, superclasses, types[i]);
@@ -1307,7 +1344,7 @@ class ClassHierarchyNodeBuilder {
         merge(classMembers, interfaceSetters, MergeKind.membersWithSetters);
       }
     }
-    if (abstractMembers != null && !cls.isAbstract) {
+    if (abstractMembers != null && !classBuilder.isAbstract) {
       if (!hasNoSuchMethod) {
         reportMissingMembers();
       } else {
@@ -1315,7 +1352,7 @@ class ClassHierarchyNodeBuilder {
       }
     }
     return new ClassHierarchyNode(
-      cls,
+      classBuilder,
       classMembers,
       classSetters,
       interfaceMembers,
@@ -1327,97 +1364,98 @@ class ClassHierarchyNodeBuilder {
     );
   }
 
-  KernelTypeBuilder recordSupertype(KernelTypeBuilder supertype) {
-    if (supertype is KernelNamedTypeBuilder) {
-      debug?.log(
-          "In ${this.cls.fullNameForErrors} recordSupertype(${supertype.fullNameForErrors})");
-      Declaration declaration = supertype.declaration;
-      if (declaration is! KernelClassBuilder) return supertype;
-      KernelClassBuilder cls = declaration;
-      if (cls.isMixinApplication) {
-        recordSupertype(cls.mixedInType);
+  TypeBuilder recordSupertype(TypeBuilder supertype) {
+    if (supertype is NamedTypeBuilder) {
+      debug?.log("In ${this.classBuilder.fullNameForErrors} "
+          "recordSupertype(${supertype.fullNameForErrors})");
+      Builder declaration = supertype.declaration;
+      if (declaration is! ClassBuilder) return supertype;
+      ClassBuilder classBuilder = declaration;
+      if (classBuilder.isMixinApplication) {
+        recordSupertype(classBuilder.mixedInType);
       }
-      List<TypeVariableBuilder<TypeBuilder, Object>> typeVariables =
-          cls.typeVariables;
-      if (typeVariables == null) {
-        substitutions[cls.target] = Substitution.empty;
-        assert(cls.target.typeParameters.isEmpty);
+      List<TypeVariableBuilder> typeVariableBuilders =
+          classBuilder.typeVariables;
+      if (typeVariableBuilders == null) {
+        substitutions[classBuilder.cls] = Substitution.empty;
+        assert(classBuilder.cls.typeParameters.isEmpty);
       } else {
-        List<KernelTypeBuilder> arguments =
+        List<TypeBuilder> arguments =
             supertype.arguments ?? computeDefaultTypeArguments(supertype);
-        if (arguments.length != typeVariables.length) {
+        if (arguments.length != typeVariableBuilders.length) {
           arguments = computeDefaultTypeArguments(supertype);
         }
-        List<DartType> kernelArguments = new List<DartType>(arguments.length);
-        List<TypeParameter> kernelParameters =
+        List<DartType> typeArguments = new List<DartType>(arguments.length);
+        List<TypeParameter> typeParameters =
             new List<TypeParameter>(arguments.length);
         for (int i = 0; i < arguments.length; i++) {
-          kernelParameters[i] = typeVariables[i].target;
-          kernelArguments[i] = arguments[i].build(this.cls.parent);
+          typeParameters[i] = typeVariableBuilders[i].parameter;
+          typeArguments[i] = arguments[i].build(this.classBuilder.parent);
         }
-        substitutions[cls.target] =
-            Substitution.fromPairs(kernelParameters, kernelArguments);
+        substitutions[classBuilder.cls] =
+            Substitution.fromPairs(typeParameters, typeArguments);
       }
     }
     return supertype;
   }
 
-  List<KernelTypeBuilder> substSupertypes(
-      KernelNamedTypeBuilder supertype, List<KernelTypeBuilder> supertypes) {
-    Declaration declaration = supertype.declaration;
-    if (declaration is! KernelClassBuilder) return supertypes;
-    KernelClassBuilder cls = declaration;
-    List<TypeVariableBuilder<TypeBuilder, Object>> typeVariables =
-        cls.typeVariables;
+  List<TypeBuilder> substSupertypes(
+      NamedTypeBuilder supertype, List<TypeBuilder> supertypes) {
+    Builder declaration = supertype.declaration;
+    if (declaration is! ClassBuilder) return supertypes;
+    ClassBuilder cls = declaration;
+    List<TypeVariableBuilder> typeVariables = cls.typeVariables;
     if (typeVariables == null) {
-      debug?.log("In ${this.cls.fullNameForErrors} $supertypes aren't substed");
+      debug?.log("In ${this.classBuilder.fullNameForErrors} "
+          "$supertypes aren't substed");
       for (int i = 0; i < supertypes.length; i++) {
         recordSupertype(supertypes[i]);
       }
       return supertypes;
     }
-    Map<TypeVariableBuilder<TypeBuilder, Object>, TypeBuilder> substitution =
-        <TypeVariableBuilder<TypeBuilder, Object>, TypeBuilder>{};
-    List<KernelTypeBuilder> arguments =
+    Map<TypeVariableBuilder, TypeBuilder> substitution =
+        <TypeVariableBuilder, TypeBuilder>{};
+    List<TypeBuilder> arguments =
         supertype.arguments ?? computeDefaultTypeArguments(supertype);
     for (int i = 0; i < typeVariables.length; i++) {
       substitution[typeVariables[i]] = arguments[i];
     }
-    List<KernelTypeBuilder> result;
+    List<TypeBuilder> result;
     for (int i = 0; i < supertypes.length; i++) {
-      KernelTypeBuilder supertype = supertypes[i];
-      KernelTypeBuilder substed =
-          recordSupertype(supertype.subst(substitution));
+      TypeBuilder supertype = supertypes[i];
+      TypeBuilder substed = recordSupertype(supertype.subst(substitution));
       if (supertype != substed) {
-        debug?.log("In ${this.cls.fullNameForErrors} $supertype -> $substed");
+        debug?.log(
+            "In ${this.classBuilder.fullNameForErrors} $supertype -> $substed");
         result ??= supertypes.toList();
         result[i] = substed;
       } else {
-        debug?.log("In ${this.cls.fullNameForErrors} $supertype isn't substed");
+        debug?.log("In ${this.classBuilder.fullNameForErrors} "
+            "$supertype isn't substed");
       }
     }
     return result ?? supertypes;
   }
 
-  List<KernelTypeBuilder> computeDefaultTypeArguments(KernelTypeBuilder type) {
-    KernelClassBuilder cls = type.declaration;
-    List<KernelTypeBuilder> result =
-        new List<KernelTypeBuilder>(cls.typeVariables.length);
+  List<TypeBuilder> computeDefaultTypeArguments(TypeBuilder type) {
+    ClassBuilder cls = type.declaration;
+    List<TypeBuilder> result = new List<TypeBuilder>(cls.typeVariables.length);
     for (int i = 0; i < result.length; ++i) {
-      KernelTypeVariableBuilder tv = cls.typeVariables[i];
+      TypeVariableBuilder tv = cls.typeVariables[i];
       result[i] = tv.defaultType ??
-          cls.library.loader.computeTypeBuilder(tv.target.defaultType);
+          cls.library.loader.computeTypeBuilder(tv.parameter.defaultType);
     }
     return result;
   }
 
-  KernelTypeBuilder addInterface(List<KernelTypeBuilder> interfaces,
-      List<KernelTypeBuilder> superclasses, KernelTypeBuilder type) {
+  TypeBuilder addInterface(List<TypeBuilder> interfaces,
+      List<TypeBuilder> superclasses, TypeBuilder type) {
     ClassHierarchyNode node = hierarchy.getNodeFromType(type);
     if (node == null) return null;
     int depth = node.depth;
     int myDepth = superclasses.length;
-    if (depth < myDepth && superclasses[depth].declaration == node.cls) {
+    if (depth < myDepth &&
+        superclasses[depth].declaration == node.classBuilder) {
       // This is a potential conflict.
       return superclasses[depth];
     } else {
@@ -1435,13 +1473,13 @@ class ClassHierarchyNodeBuilder {
   }
 
   MergeResult mergeInterfaces(
-      ClassHierarchyNode supernode, List<KernelTypeBuilder> interfaces) {
-    debug?.log(
-        "mergeInterfaces($cls (${this.cls}) ${supernode.interfaces} ${interfaces}");
-    List<List<Declaration>> memberLists =
-        new List<List<Declaration>>(interfaces.length + 1);
-    List<List<Declaration>> setterLists =
-        new List<List<Declaration>>(interfaces.length + 1);
+      ClassHierarchyNode supernode, List<TypeBuilder> interfaces) {
+    debug?.log("mergeInterfaces($classBuilder (${this.classBuilder}) "
+        "${supernode.interfaces} ${interfaces}");
+    List<List<ClassMember>> memberLists =
+        new List<List<ClassMember>>(interfaces.length + 1);
+    List<List<ClassMember>> setterLists =
+        new List<List<ClassMember>>(interfaces.length + 1);
     memberLists[0] = supernode.interfaceMembers;
     setterLists[0] = supernode.interfaceSetters;
     for (int i = 0; i < interfaces.length; i++) {
@@ -1461,16 +1499,16 @@ class ClassHierarchyNodeBuilder {
         mergeLists(setterLists, MergeKind.interfacesSetters));
   }
 
-  List<Declaration> mergeLists(
-      List<List<Declaration>> input, MergeKind mergeKind) {
+  List<ClassMember> mergeLists(
+      List<List<ClassMember>> input, MergeKind mergeKind) {
     // This is a k-way merge sort (where k is `input.length + 1`). We merge the
     // lists pairwise, which reduces the number of lists to merge by half on
     // each iteration. Consequently, we perform O(log k) merges.
     while (input.length > 1) {
-      List<List<Declaration>> output = <List<Declaration>>[];
+      List<List<ClassMember>> output = <List<ClassMember>>[];
       for (int i = 0; i < input.length - 1; i += 2) {
-        List<Declaration> first = input[i];
-        List<Declaration> second = input[i + 1];
+        List<ClassMember> first = input[i];
+        List<ClassMember> second = input[i + 1];
         if (first == null) {
           output.add(second);
         } else if (second == null) {
@@ -1490,17 +1528,17 @@ class ClassHierarchyNodeBuilder {
   /// Merge [and check] accessors. This entails copying mutable fields to
   /// setters to simulate implied setters, and checking that setters don't
   /// override regular methods.
-  List<Declaration> mergeAccessors(
-      List<Declaration> members, List<Declaration> setters) {
-    final List<Declaration> mergedSetters = new List<Declaration>.filled(
+  List<ClassMember> mergeAccessors(
+      List<ClassMember> members, List<ClassMember> setters) {
+    final List<ClassMember> mergedSetters = new List<ClassMember>.filled(
         members.length + setters.length, null,
         growable: true);
     int storeIndex = 0;
     int i = 0;
     int j = 0;
     while (i < members.length && j < setters.length) {
-      final Declaration member = members[i];
-      final Declaration setter = setters[j];
+      final ClassMember member = members[i];
+      final ClassMember setter = setters[j];
       final int compare = compareDeclarations(member, setter);
       if (compare == 0) {
         mergedSetters[storeIndex++] = setter;
@@ -1517,7 +1555,7 @@ class ClassHierarchyNodeBuilder {
       }
     }
     while (i < members.length) {
-      final Declaration member = members[i];
+      final ClassMember member = members[i];
       if (impliesSetter(member)) {
         mergedSetters[storeIndex++] = member;
       }
@@ -1538,13 +1576,13 @@ class ClassHierarchyNodeBuilder {
   void reportMissingMembers() {
     Map<String, LocatedMessage> contextMap = <String, LocatedMessage>{};
     for (int i = 0; i < abstractMembers.length; i++) {
-      Declaration declaration = abstractMembers[i];
-      Member target = declaration.target;
-      if (isNameVisibleIn(target.name, cls.library)) {
+      ClassMember declaration = abstractMembers[i];
+      Member target = declaration.member;
+      if (isNameVisibleIn(target.name, classBuilder.library)) {
         String name = declaration.fullNameForErrors;
-        String parentName = declaration.parent.fullNameForErrors;
+        String className = declaration.classBuilder?.fullNameForErrors;
         String displayName =
-            declaration.isSetter ? "$parentName.$name=" : "$parentName.$name";
+            declaration.isSetter ? "$className.$name=" : "$className.$name";
         contextMap[displayName] = templateMissingImplementationCause
             .withArguments(displayName)
             .withLocation(
@@ -1557,29 +1595,29 @@ class ClassHierarchyNodeBuilder {
     for (int i = 0; i < names.length; i++) {
       context.add(contextMap[names[i]]);
     }
-    cls.addProblem(
+    classBuilder.addProblem(
         templateMissingImplementationNotAbstract.withArguments(
-            cls.fullNameForErrors, names),
-        cls.charOffset,
-        cls.fullNameForErrors.length,
+            classBuilder.fullNameForErrors, names),
+        classBuilder.charOffset,
+        classBuilder.fullNameForErrors.length,
         context: context);
   }
 
   void installNsmHandlers() {
-    // TOOD(ahe): Implement this.
+    // TODO(ahe): Implement this.
   }
 
-  List<Declaration> merge(
-      List<Declaration> aList, List<Declaration> bList, MergeKind mergeKind) {
-    final List<Declaration> result = new List<Declaration>.filled(
+  List<ClassMember> merge(
+      List<ClassMember> aList, List<ClassMember> bList, MergeKind mergeKind) {
+    final List<ClassMember> result = new List<ClassMember>.filled(
         aList.length + bList.length, null,
         growable: true);
     int storeIndex = 0;
     int i = 0;
     int j = 0;
     while (i < aList.length && j < bList.length) {
-      final Declaration a = aList[i];
-      final Declaration b = bList[j];
+      final ClassMember a = aList[i];
+      final ClassMember b = bList[j];
       if ((mergeKind == MergeKind.interfacesMembers ||
               mergeKind == MergeKind.interfacesSetters) &&
           a.isStatic) {
@@ -1605,7 +1643,7 @@ class ClassHierarchyNodeBuilder {
       }
     }
     while (i < aList.length) {
-      final Declaration a = aList[i];
+      final ClassMember a = aList[i];
       if (!(mergeKind == MergeKind.interfacesMembers ||
               mergeKind == MergeKind.interfacesSetters) ||
           !a.isStatic) {
@@ -1615,7 +1653,7 @@ class ClassHierarchyNodeBuilder {
       i++;
     }
     while (j < bList.length) {
-      final Declaration b = bList[j];
+      final ClassMember b = bList[j];
       if (!b.isStatic) {
         result[storeIndex++] = handleOnlyB(b, mergeKind);
       }
@@ -1627,34 +1665,34 @@ class ClassHierarchyNodeBuilder {
   }
 
   void inferMixinApplication() {
-    Class kernelClass = cls.target;
-    Supertype kernelMixedInType = kernelClass.mixedInType;
-    if (kernelMixedInType == null) return;
-    List<DartType> typeArguments = kernelMixedInType.typeArguments;
+    Class cls = classBuilder.cls;
+    Supertype mixedInType = cls.mixedInType;
+    if (mixedInType == null) return;
+    List<DartType> typeArguments = mixedInType.typeArguments;
     if (typeArguments.isEmpty || typeArguments.first is! UnknownType) return;
     new BuilderMixinInferrer(
-            cls,
+            classBuilder,
             hierarchy.coreTypes,
             new TypeBuilderConstraintGatherer(
-                hierarchy, kernelMixedInType.classNode.typeParameters))
-        .infer(kernelClass);
-    List<KernelTypeBuilder> inferredArguments =
-        new List<KernelTypeBuilder>(typeArguments.length);
+                hierarchy, mixedInType.classNode.typeParameters))
+        .infer(cls);
+    List<TypeBuilder> inferredArguments =
+        new List<TypeBuilder>(typeArguments.length);
     for (int i = 0; i < typeArguments.length; i++) {
       inferredArguments[i] =
           hierarchy.loader.computeTypeBuilder(typeArguments[i]);
     }
-    KernelNamedTypeBuilder mixedInType = cls.mixedInType;
-    mixedInType.arguments = inferredArguments;
+    NamedTypeBuilder mixedInTypeBuilder = classBuilder.mixedInType;
+    mixedInTypeBuilder.arguments = inferredArguments;
   }
 
   /// The class Function from dart:core is supposed to be ignored when used as
   /// an interface.
-  List<KernelTypeBuilder> ignoreFunction(List<KernelTypeBuilder> interfaces) {
+  List<TypeBuilder> ignoreFunction(List<TypeBuilder> interfaces) {
     if (interfaces == null) return null;
     for (int i = 0; i < interfaces.length; i++) {
-      KernelClassBuilder cls = getClass(interfaces[i]);
-      if (cls != null && cls.target == hierarchy.functionKernelClass) {
+      ClassBuilder classBuilder = getClass(interfaces[i]);
+      if (classBuilder != null && classBuilder.cls == hierarchy.functionClass) {
         if (interfaces.length == 1) {
           return null;
         } else {
@@ -1670,14 +1708,14 @@ class ClassHierarchyNodeBuilder {
 
 class ClassHierarchyNode {
   /// The class corresponding to this hierarchy node.
-  final KernelClassBuilder cls;
+  final ClassBuilder classBuilder;
 
   /// All the members of this class including [classMembers] of its
   /// superclasses. The members are sorted by [compareDeclarations].
-  final List<Declaration> classMembers;
+  final List<ClassMember> classMembers;
 
   /// Similar to [classMembers] but for setters.
-  final List<Declaration> classSetters;
+  final List<ClassMember> classSetters;
 
   /// All the interface members of this class including [interfaceMembers] of
   /// its supertypes. The members are sorted by [compareDeclarations].
@@ -1686,22 +1724,22 @@ class ClassHierarchyNode {
   /// from interfaces.
   ///
   /// This may be null, in which case [classMembers] is the interface members.
-  final List<Declaration> interfaceMembers;
+  final List<ClassMember> interfaceMembers;
 
   /// Similar to [interfaceMembers] but for setters.
   ///
   /// This may be null, in which case [classSetters] is the interface setters.
-  final List<Declaration> interfaceSetters;
+  final List<ClassMember> interfaceSetters;
 
-  /// All superclasses of [cls] excluding itself. The classes are sorted by
-  /// depth from the root (Object) in ascending order.
-  final List<KernelTypeBuilder> superclasses;
+  /// All superclasses of [classBuilder] excluding itself. The classes are
+  /// sorted by depth from the root (Object) in ascending order.
+  final List<TypeBuilder> superclasses;
 
-  /// The list of all classes implemented by [cls] and its supertypes excluding
-  /// any classes from [superclasses].
-  final List<KernelTypeBuilder> interfaces;
+  /// The list of all classes implemented by [classBuilder] and its supertypes
+  /// excluding any classes from [superclasses].
+  final List<TypeBuilder> interfaces;
 
-  /// The longest inheritance path from [cls] to `Object`.
+  /// The longest inheritance path from [classBuilder] to `Object`.
   final int maxInheritancePath;
 
   int get depth => superclasses.length;
@@ -1709,7 +1747,7 @@ class ClassHierarchyNode {
   final bool hasNoSuchMethod;
 
   ClassHierarchyNode(
-      this.cls,
+      this.classBuilder,
       this.classMembers,
       this.classSetters,
       this.interfaceMembers,
@@ -1719,20 +1757,20 @@ class ClassHierarchyNode {
       this.maxInheritancePath,
       this.hasNoSuchMethod);
 
-  /// Returns a list of all supertypes of [cls], including this node.
+  /// Returns a list of all supertypes of [classBuilder], including this node.
   List<ClassHierarchyNode> computeAllSuperNodes(
       ClassHierarchyBuilder hierarchy) {
     List<ClassHierarchyNode> result = new List<ClassHierarchyNode>(
         1 + superclasses.length + interfaces.length);
     for (int i = 0; i < superclasses.length; i++) {
-      Declaration declaration = superclasses[i].declaration;
-      if (declaration is KernelClassBuilder) {
+      Builder declaration = superclasses[i].declaration;
+      if (declaration is ClassBuilder) {
         result[i] = hierarchy.getNodeFromClass(declaration);
       }
     }
     for (int i = 0; i < interfaces.length; i++) {
-      Declaration declaration = interfaces[i].declaration;
-      if (declaration is KernelClassBuilder) {
+      Builder declaration = interfaces[i].declaration;
+      if (declaration is ClassBuilder) {
         result[i + superclasses.length] =
             hierarchy.getNodeFromClass(declaration);
       }
@@ -1743,7 +1781,7 @@ class ClassHierarchyNode {
   String toString([StringBuffer sb]) {
     sb ??= new StringBuffer();
     sb
-      ..write(cls.fullNameForErrors)
+      ..write(classBuilder.fullNameForErrors)
       ..writeln(":");
     if (maxInheritancePath != this.depth) {
       sb
@@ -1752,7 +1790,7 @@ class ClassHierarchyNode {
     }
     sb..writeln("  superclasses:");
     int depth = 0;
-    for (KernelTypeBuilder superclass in superclasses) {
+    for (TypeBuilder superclass in superclasses) {
       sb.write("  " * (depth + 2));
       if (depth != 0) sb.write("-> ");
       superclass.printOn(sb);
@@ -1762,7 +1800,7 @@ class ClassHierarchyNode {
     if (interfaces != null) {
       sb.write("  interfaces:");
       bool first = true;
-      for (KernelTypeBuilder i in interfaces) {
+      for (TypeBuilder i in interfaces) {
         if (!first) sb.write(",");
         sb.write(" ");
         i.printOn(sb);
@@ -1782,21 +1820,21 @@ class ClassHierarchyNode {
   }
 
   void printMembers(
-      List<Declaration> members, StringBuffer sb, String heading) {
+      List<ClassMember> members, StringBuffer sb, String heading) {
     sb.write("  ");
     sb.write(heading);
     sb.writeln(":");
-    for (Declaration member in members) {
+    for (ClassMember member in members) {
       sb
         ..write("    ")
-        ..write(member.parent.fullNameForErrors)
+        ..write(member.classBuilder.fullNameForErrors)
         ..write(".")
         ..write(member.fullNameForErrors)
         ..writeln();
     }
   }
 
-  Declaration getInterfaceMember(Name name, bool isSetter) {
+  ClassMember getInterfaceMember(Name name, bool isSetter) {
     return findMember(
         name,
         isSetter
@@ -1804,7 +1842,7 @@ class ClassHierarchyNode {
             : interfaceMembers ?? classMembers);
   }
 
-  Declaration findMember(Name name, List<Declaration> declarations) {
+  ClassMember findMember(Name name, List<ClassMember> declarations) {
     // TODO(ahe): Consider creating a map or scope. The obvious choice would be
     // to use scopes, but they don't handle private names correctly.
 
@@ -1812,8 +1850,8 @@ class ClassHierarchyNode {
     int low = 0, high = declarations.length - 1;
     while (low <= high) {
       int mid = low + ((high - low) >> 1);
-      Declaration pivot = declarations[mid];
-      int comparison = ClassHierarchy.compareNames(name, pivot.target.name);
+      ClassMember pivot = declarations[mid];
+      int comparison = ClassHierarchy.compareNames(name, pivot.member.name);
       if (comparison < 0) {
         high = mid - 1;
       } else if (comparison > 0) {
@@ -1828,7 +1866,7 @@ class ClassHierarchyNode {
     return null;
   }
 
-  Declaration getDispatchTarget(Name name, bool isSetter) {
+  ClassMember getDispatchTarget(Name name, bool isSetter) {
     return findMember(name, isSetter ? classSetters : classMembers);
   }
 
@@ -1839,9 +1877,9 @@ class ClassHierarchyNode {
 }
 
 class MergeResult {
-  final List<Declaration> mergedMembers;
+  final List<ClassMember> mergedMembers;
 
-  final List<Declaration> mergedSetters;
+  final List<ClassMember> mergedSetters;
 
   MergeResult(this.mergedMembers, this.mergedSetters);
 }
@@ -1872,9 +1910,9 @@ enum MergeKind {
   settersWithMembers,
 }
 
-List<LocatedMessage> inheritedConflictContext(Declaration a, Declaration b) {
+List<LocatedMessage> inheritedConflictContext(ClassMember a, ClassMember b) {
   return inheritedConflictContextKernel(
-      a.target, b.target, a.fullNameForErrors.length);
+      a.member, b.member, a.fullNameForErrors.length);
 }
 
 List<LocatedMessage> inheritedConflictContextKernel(
@@ -1902,7 +1940,7 @@ List<LocatedMessage> inheritedConflictContextKernel(
 }
 
 class BuilderMixinInferrer extends MixinInferrer {
-  final KernelClassBuilder cls;
+  final ClassBuilder cls;
 
   BuilderMixinInferrer(
       this.cls, CoreTypes coreTypes, TypeBuilderConstraintGatherer gatherer)
@@ -1930,25 +1968,30 @@ class TypeBuilderConstraintGatherer extends TypeConstraintGatherer
       : super.subclassing(typeParameters);
 
   @override
-  Class get objectClass => hierarchy.objectKernelClass;
+  Class get objectClass => hierarchy.objectClass;
 
   @override
-  Class get functionClass => hierarchy.functionKernelClass;
+  Class get functionClass => hierarchy.functionClass;
 
   @override
-  Class get futureOrClass => hierarchy.futureOrKernelClass;
+  Class get futureClass => hierarchy.futureClass;
 
   @override
-  Class get nullClass => hierarchy.nullKernelClass;
+  Class get futureOrClass => hierarchy.futureOrClass;
 
   @override
-  InterfaceType get nullType => nullClass.rawType;
+  Class get nullClass => hierarchy.nullClass;
 
   @override
-  InterfaceType get objectType => objectClass.rawType;
+  InterfaceType get nullType => hierarchy.coreTypes.nullType;
 
   @override
-  InterfaceType get rawFunctionType => functionClass.rawType;
+  InterfaceType get objectLegacyRawType =>
+      hierarchy.coreTypes.objectLegacyRawType;
+
+  @override
+  InterfaceType get functionLegacyRawType =>
+      hierarchy.coreTypes.functionLegacyRawType;
 
   @override
   void addLowerBound(TypeConstraint constraint, DartType lower) {
@@ -1972,12 +2015,13 @@ class TypeBuilderConstraintGatherer extends TypeConstraintGatherer
 
   @override
   InterfaceType futureType(DartType type) {
-    return new InterfaceType(hierarchy.futureKernelClass, <DartType>[type]);
+    return new InterfaceType(hierarchy.futureClass, <DartType>[type]);
   }
 
   @override
-  bool isSubtypeOf(DartType subtype, DartType supertype) {
-    return hierarchy.types.isSubtypeOfKernel(subtype, supertype);
+  bool isSubtypeOf(
+      DartType subtype, DartType supertype, SubtypeCheckMode mode) {
+    return hierarchy.types.isSubtypeOfKernel(subtype, supertype, mode);
   }
 
   @override
@@ -1988,126 +2032,136 @@ class TypeBuilderConstraintGatherer extends TypeConstraintGatherer
 }
 
 class DelayedOverrideCheck {
-  final KernelClassBuilder cls;
-  final Declaration a;
-  final Declaration b;
+  final ClassBuilder classBuilder;
+  final ClassMember a;
+  final ClassMember b;
 
-  const DelayedOverrideCheck(this.cls, this.a, this.b);
+  const DelayedOverrideCheck(this.classBuilder, this.a, this.b);
 
   void check(ClassHierarchyBuilder hierarchy) {
     void callback(
         Member declaredMember, Member interfaceMember, bool isSetter) {
-      cls.checkOverride(
+      classBuilder.checkOverride(
           hierarchy.types, declaredMember, interfaceMember, isSetter, callback,
-          isInterfaceCheck: !cls.isMixinApplication);
+          isInterfaceCheck: !classBuilder.isMixinApplication);
     }
 
-    Declaration a = this.a;
-    debug?.log(
-        "Delayed override check of ${fullName(a)} ${fullName(b)} wrt. ${cls.fullNameForErrors}");
-    if (cls == a.parent) {
-      if (a is KernelProcedureBuilder) {
+    ClassMember a = this.a;
+    debug?.log("Delayed override check of ${fullName(a)} "
+        "${fullName(b)} wrt. ${classBuilder.fullNameForErrors}");
+    if (classBuilder == a.classBuilder) {
+      if (a is ProcedureBuilder) {
         if (a.isGetter && !hasExplicitReturnType(a)) {
           DartType type;
           if (b.isGetter) {
-            Procedure bTarget = b.target;
+            Procedure bTarget = b.member;
             type = bTarget.function.returnType;
           } else if (b.isSetter) {
-            Procedure bTarget = b.target;
+            Procedure bTarget = b.member;
             type = bTarget.function.positionalParameters.single.type;
           } else if (b.isField) {
-            Field bTarget = b.target;
+            Field bTarget = b.member;
             type = bTarget.type;
           }
           if (type != null) {
             type = Substitution.fromInterfaceType(
                     hierarchy.getKernelTypeAsInstanceOf(
-                        cls.cls.thisType, b.target.enclosingClass))
+                        classBuilder.cls.thisType, b.member.enclosingClass))
                 .substituteType(type);
             if (!a.hadTypesInferred || !b.isSetter) {
-              inferReturnType(cls, a, type, a.hadTypesInferred, hierarchy);
+              inferReturnType(
+                  classBuilder, a, type, a.hadTypesInferred, hierarchy);
             }
           }
         } else if (a.isSetter && !hasExplicitlyTypedFormalParameter(a, 0)) {
           DartType type;
           if (b.isGetter) {
-            Procedure bTarget = b.target;
+            Procedure bTarget = b.member;
             type = bTarget.function.returnType;
           } else if (b.isSetter) {
-            Procedure bTarget = b.target;
+            Procedure bTarget = b.member;
             type = bTarget.function.positionalParameters.single.type;
           } else if (b.isField) {
-            Field bTarget = b.target;
+            Field bTarget = b.member;
             type = bTarget.type;
           }
           if (type != null) {
             type = Substitution.fromInterfaceType(
                     hierarchy.getKernelTypeAsInstanceOf(
-                        cls.cls.thisType, b.target.enclosingClass))
+                        classBuilder.cls.thisType, b.member.enclosingClass))
                 .substituteType(type);
             if (!a.hadTypesInferred || !b.isGetter) {
-              inferParameterType(cls, a, a.formals.single, type,
+              inferParameterType(classBuilder, a, a.formals.single, type,
                   a.hadTypesInferred, hierarchy);
             }
           }
         }
         a.hadTypesInferred = true;
-      } else if (a is KernelFieldBuilder && a.type == null) {
+      } else if (a is FieldBuilder && a.type == null) {
         DartType type;
         if (b.isGetter) {
-          Procedure bTarget = b.target;
+          Procedure bTarget = b.member;
           type = bTarget.function.returnType;
         } else if (b.isSetter) {
-          Procedure bTarget = b.target;
+          Procedure bTarget = b.member;
           type = bTarget.function.positionalParameters.single.type;
         } else if (b.isField) {
-          Field bTarget = b.target;
+          Field bTarget = b.member;
           type = bTarget.type;
         }
         if (type != null) {
           type = Substitution.fromInterfaceType(
                   hierarchy.getKernelTypeAsInstanceOf(
-                      cls.cls.thisType, b.target.enclosingClass))
+                      classBuilder.cls.thisType, b.member.enclosingClass))
               .substituteType(type);
-          if (type != a.target.type) {
+          if (type != a.field.type) {
             if (a.hadTypesInferred) {
               if (b.isSetter &&
                   (!impliesSetter(a) ||
-                      hierarchy.types.isSubtypeOfKernel(type, a.target.type))) {
-                type = a.target.type;
+                      hierarchy.types.isSubtypeOfKernel(type, a.field.type,
+                          SubtypeCheckMode.ignoringNullabilities))) {
+                type = a.field.type;
               } else {
-                reportCantInferFieldType(cls, a);
+                reportCantInferFieldType(classBuilder, a);
                 type = const InvalidType();
               }
             }
             debug?.log("Inferred type ${type} for ${fullName(a)}");
-            a.target.type = type;
+            a.field.type = type;
           }
         }
         a.hadTypesInferred = true;
       }
     }
 
-    callback(a.target, b.target, a.isSetter);
+    callback(a.member, b.member, a.isSetter);
   }
 }
 
-abstract class DelayedMember extends Declaration {
+abstract class DelayedMember implements ClassMember {
   /// The class which has inherited [declarations].
   @override
-  final KernelClassBuilder parent;
+  final ClassBuilder classBuilder;
 
   /// Conflicting declarations.
-  final List<Declaration> declarations;
+  final List<ClassMember> declarations;
 
-  final isSetter;
+  final bool isSetter;
 
   final bool modifyKernel;
 
   DelayedMember(
-      this.parent, this.declarations, this.isSetter, this.modifyKernel);
+      this.classBuilder, this.declarations, this.isSetter, this.modifyKernel);
 
-  void addAllDeclarationsTo(List<Declaration> declarations) {
+  bool get isStatic => false;
+  bool get isField => false;
+
+  bool get isGetter => false;
+  bool get isFinal => false;
+  bool get isConst => false;
+  bool get isDuplicate => false;
+
+  void addAllDeclarationsTo(List<ClassMember> declarations) {
     for (int i = 0; i < this.declarations.length; i++) {
       addDeclarationIfDifferent(this.declarations[i], declarations);
     }
@@ -2116,13 +2170,13 @@ abstract class DelayedMember extends Declaration {
 
   Member check(ClassHierarchyBuilder hierarchy);
 
-  DelayedMember withParent(KernelClassBuilder parent);
+  DelayedMember withParent(ClassBuilder parent);
 
   @override
-  Uri get fileUri => parent.fileUri;
+  Uri get fileUri => classBuilder.fileUri;
 
   @override
-  int get charOffset => parent.charOffset;
+  int get charOffset => classBuilder.charOffset;
 
   @override
   String get fullNameForErrors => declarations.map(fullName).join("%");
@@ -2130,7 +2184,7 @@ abstract class DelayedMember extends Declaration {
   bool get isInheritableConflict => true;
 
   @override
-  Member get target => declarations.first.target;
+  Member get member => declarations.first.member;
 }
 
 /// This represents a concrete implementation inherited from a superclass that
@@ -2142,15 +2196,15 @@ class InheritedImplementationInterfaceConflict extends DelayedMember {
   @override
   final bool isInheritableConflict;
 
-  InheritedImplementationInterfaceConflict(KernelClassBuilder parent,
-      List<Declaration> declarations, bool isSetter, bool modifyKernel,
+  InheritedImplementationInterfaceConflict(ClassBuilder parent,
+      List<ClassMember> declarations, bool isSetter, bool modifyKernel,
       {this.isInheritableConflict = true})
       : super(parent, declarations, isSetter, modifyKernel);
 
   @override
   String toString() {
     return "InheritedImplementationInterfaceConflict("
-        "${parent.fullNameForErrors}, "
+        "${classBuilder.fullNameForErrors}, "
         "[${declarations.map(fullName).join(', ')}])";
   }
 
@@ -2159,35 +2213,35 @@ class InheritedImplementationInterfaceConflict extends DelayedMember {
     if (combinedMemberSignatureResult != null) {
       return combinedMemberSignatureResult;
     }
-    if (!parent.isAbstract) {
-      Declaration concreteImplementation = declarations.first;
+    if (!classBuilder.isAbstract) {
+      ClassMember concreteImplementation = declarations.first;
       for (int i = 1; i < declarations.length; i++) {
         new DelayedOverrideCheck(
-                parent, concreteImplementation, declarations[i])
+                classBuilder, concreteImplementation, declarations[i])
             .check(hierarchy);
       }
     }
-    return combinedMemberSignatureResult =
-        new InterfaceConflict(parent, declarations, isSetter, modifyKernel)
-            .check(hierarchy);
+    return combinedMemberSignatureResult = new InterfaceConflict(
+            classBuilder, declarations, isSetter, modifyKernel)
+        .check(hierarchy);
   }
 
   @override
-  DelayedMember withParent(KernelClassBuilder parent) {
-    return parent == this.parent
+  DelayedMember withParent(ClassBuilder parent) {
+    return parent == this.classBuilder
         ? this
         : new InheritedImplementationInterfaceConflict(
             parent, declarations, isSetter, modifyKernel);
   }
 
-  static Declaration combined(
-      KernelClassBuilder parent,
-      Declaration concreteImplementation,
-      Declaration other,
+  static ClassMember combined(
+      ClassBuilder parent,
+      ClassMember concreteImplementation,
+      ClassMember other,
       bool isSetter,
       bool createForwarders,
       {bool isInheritableConflict = true}) {
-    List<Declaration> declarations = <Declaration>[];
+    List<ClassMember> declarations = <ClassMember>[];
     if (concreteImplementation is DelayedMember) {
       concreteImplementation.addAllDeclarationsTo(declarations);
     } else {
@@ -2209,7 +2263,7 @@ class InheritedImplementationInterfaceConflict extends DelayedMember {
 }
 
 class InterfaceConflict extends DelayedMember {
-  InterfaceConflict(KernelClassBuilder parent, List<Declaration> declarations,
+  InterfaceConflict(ClassBuilder parent, List<ClassMember> declarations,
       bool isSetter, bool modifyKernel)
       : super(parent, declarations, isSetter, modifyKernel);
 
@@ -2217,7 +2271,7 @@ class InterfaceConflict extends DelayedMember {
 
   @override
   String toString() {
-    return "InterfaceConflict(${parent.fullNameForErrors}, "
+    return "InterfaceConflict(${classBuilder.fullNameForErrors}, "
         "[${declarations.map(fullName).join(', ')}])";
   }
 
@@ -2235,8 +2289,8 @@ class InterfaceConflict extends DelayedMember {
     } else if (member is Field) {
       type = member.type;
     } else {
-      unhandled("${member.runtimeType}", "$member", parent.charOffset,
-          parent.fileUri);
+      unhandled("${member.runtimeType}", "$member", classBuilder.charOffset,
+          classBuilder.fileUri);
     }
     return Substitution.fromInterfaceType(hierarchy.getKernelTypeAsInstanceOf(
             thisType, member.enclosingClass))
@@ -2245,9 +2299,11 @@ class InterfaceConflict extends DelayedMember {
 
   bool isMoreSpecific(ClassHierarchyBuilder hierarchy, DartType a, DartType b) {
     if (isSetter) {
-      return hierarchy.types.isSubtypeOfKernel(b, a);
+      return hierarchy.types
+          .isSubtypeOfKernel(b, a, SubtypeCheckMode.ignoringNullabilities);
     } else {
-      return hierarchy.types.isSubtypeOfKernel(a, b);
+      return hierarchy.types
+          .isSubtypeOfKernel(a, b, SubtypeCheckMode.ignoringNullabilities);
     }
   }
 
@@ -2256,46 +2312,46 @@ class InterfaceConflict extends DelayedMember {
     if (combinedMemberSignatureResult != null) {
       return combinedMemberSignatureResult;
     }
-    if (parent.library is! KernelLibraryBuilder) {
-      return combinedMemberSignatureResult = declarations.first.target;
+    if (classBuilder.library is! SourceLibraryBuilder) {
+      return combinedMemberSignatureResult = declarations.first.member;
     }
-    DartType thisType = parent.cls.thisType;
-    Declaration bestSoFar;
+    DartType thisType = classBuilder.cls.thisType;
+    ClassMember bestSoFar;
     DartType bestTypeSoFar;
     for (int i = declarations.length - 1; i >= 0; i--) {
-      Declaration candidate = declarations[i];
-      Member target = candidate.target;
+      ClassMember candidate = declarations[i];
+      Member target = candidate.member;
       DartType candidateType = computeMemberType(hierarchy, thisType, target);
       if (bestSoFar == null) {
         bestSoFar = candidate;
         bestTypeSoFar = candidateType;
       } else {
         if (isMoreSpecific(hierarchy, candidateType, bestTypeSoFar)) {
-          debug?.log(
-              "Combined Member Signature: ${fullName(candidate)} ${candidateType} <: ${fullName(bestSoFar)} ${bestTypeSoFar}");
+          debug?.log("Combined Member Signature: ${fullName(candidate)} "
+              "${candidateType} <: ${fullName(bestSoFar)} ${bestTypeSoFar}");
           bestSoFar = candidate;
           bestTypeSoFar = candidateType;
         } else {
-          debug?.log(
-              "Combined Member Signature: ${fullName(candidate)} !<: ${fullName(bestSoFar)}");
+          debug?.log("Combined Member Signature: "
+              "${fullName(candidate)} !<: ${fullName(bestSoFar)}");
         }
       }
     }
     if (bestSoFar != null) {
       debug?.log("Combined Member Signature bestSoFar: ${fullName(bestSoFar)}");
       for (int i = 0; i < declarations.length; i++) {
-        Declaration candidate = declarations[i];
-        Member target = candidate.target;
+        ClassMember candidate = declarations[i];
+        Member target = candidate.member;
         DartType candidateType = computeMemberType(hierarchy, thisType, target);
         if (!isMoreSpecific(hierarchy, bestTypeSoFar, candidateType)) {
-          debug?.log(
-              "Combined Member Signature: ${fullName(bestSoFar)} !<: ${fullName(candidate)}");
+          debug?.log("Combined Member Signature: "
+              "${fullName(bestSoFar)} !<: ${fullName(candidate)}");
 
-          String uri = '${parent.library.uri}';
+          String uri = '${classBuilder.library.uri}';
           if (uri == 'dart:js' &&
-                  parent.fileUri.pathSegments.last == 'js_dart2js.dart' ||
+                  classBuilder.fileUri.pathSegments.last == 'js_dart2js.dart' ||
               uri == 'dart:_interceptors' &&
-                  parent.fileUri.pathSegments.last == 'js_number.dart') {
+                  classBuilder.fileUri.pathSegments.last == 'js_number.dart') {
             // TODO(johnniwinther): Fix the dart2js libraries and remove the
             // above URIs.
           } else {
@@ -2307,48 +2363,50 @@ class InterfaceConflict extends DelayedMember {
       }
     }
     if (bestSoFar == null) {
-      String name = parent.fullNameForErrors;
-      int length = parent.isAnonymousMixinApplication ? 1 : name.length;
-      List<LocatedMessage> context = declarations.map((Declaration d) {
+      String name = classBuilder.fullNameForErrors;
+      int length = classBuilder.isAnonymousMixinApplication ? 1 : name.length;
+      List<LocatedMessage> context = declarations.map((ClassMember d) {
         return messageDeclaredMemberConflictsWithInheritedMemberCause
             .withLocation(d.fileUri, d.charOffset, d.fullNameForErrors.length);
       }).toList();
 
-      parent.addProblem(
+      classBuilder.addProblem(
           templateCombinedMemberSignatureFailed.withArguments(
-              parent.fullNameForErrors, declarations.first.fullNameForErrors),
-          parent.charOffset,
+              classBuilder.fullNameForErrors,
+              declarations.first.fullNameForErrors),
+          classBuilder.charOffset,
           length,
           context: context);
       return null;
     }
-    debug?.log(
-        "Combined Member Signature of ${fullNameForErrors}: ${fullName(bestSoFar)}");
+    debug?.log("Combined Member Signature of ${fullNameForErrors}: "
+        "${fullName(bestSoFar)}");
 
     ProcedureKind kind = ProcedureKind.Method;
+    Member bestMemberSoFar = bestSoFar.member;
     if (bestSoFar.isField || bestSoFar.isSetter || bestSoFar.isGetter) {
       kind = isSetter ? ProcedureKind.Setter : ProcedureKind.Getter;
-    } else if (bestSoFar.target is Procedure &&
-        bestSoFar.target.kind == ProcedureKind.Operator) {
+    } else if (bestMemberSoFar is Procedure &&
+        bestMemberSoFar.kind == ProcedureKind.Operator) {
       kind = ProcedureKind.Operator;
     }
 
     if (modifyKernel) {
-      debug?.log(
-          "Combined Member Signature of ${fullNameForErrors}: new ForwardingNode($parent, $bestSoFar, $declarations, $kind)");
-      Member stub =
-          new ForwardingNode(hierarchy, parent, bestSoFar, declarations, kind)
-              .finalize();
-      if (parent.cls == stub.enclosingClass) {
-        parent.cls.addMember(stub);
-        KernelLibraryBuilder library = parent.library;
-        if (bestSoFar.target is Procedure) {
-          library.forwardersOrigins..add(stub)..add(bestSoFar.target);
+      debug?.log("Combined Member Signature of ${fullNameForErrors}: new "
+          "ForwardingNode($classBuilder, $bestSoFar, $declarations, $kind)");
+      Member stub = new ForwardingNode(
+              hierarchy, classBuilder, bestSoFar, declarations, kind)
+          .finalize();
+      if (classBuilder.cls == stub.enclosingClass) {
+        classBuilder.cls.addMember(stub);
+        SourceLibraryBuilder library = classBuilder.library;
+        if (bestSoFar.member is Procedure) {
+          library.forwardersOrigins..add(stub)..add(bestSoFar.member);
         }
-        debug?.log(
-            "Combined Member Signature of ${fullNameForErrors}: added stub $stub");
-        if (parent.isMixinApplication) {
-          return combinedMemberSignatureResult = bestSoFar.target;
+        debug?.log("Combined Member Signature of ${fullNameForErrors}: "
+            "added stub $stub");
+        if (classBuilder.isMixinApplication) {
+          return combinedMemberSignatureResult = bestSoFar.member;
         } else {
           return combinedMemberSignatureResult = stub;
         }
@@ -2357,19 +2415,19 @@ class InterfaceConflict extends DelayedMember {
 
     debug?.log(
         "Combined Member Signature of ${fullNameForErrors}: picked bestSoFar");
-    return combinedMemberSignatureResult = bestSoFar.target;
+    return combinedMemberSignatureResult = bestSoFar.member;
   }
 
   @override
-  DelayedMember withParent(KernelClassBuilder parent) {
-    return parent == this.parent
+  DelayedMember withParent(ClassBuilder parent) {
+    return parent == this.classBuilder
         ? this
         : new InterfaceConflict(parent, declarations, isSetter, modifyKernel);
   }
 
-  static Declaration combined(KernelClassBuilder parent, Declaration a,
-      Declaration b, bool isSetter, bool createForwarders) {
-    List<Declaration> declarations = <Declaration>[];
+  static ClassMember combined(ClassBuilder parent, ClassMember a, ClassMember b,
+      bool isSetter, bool createForwarders) {
+    List<ClassMember> declarations = <ClassMember>[];
     if (a is DelayedMember) {
       a.addAllDeclarationsTo(declarations);
     } else {
@@ -2391,21 +2449,23 @@ class InterfaceConflict extends DelayedMember {
 
 class AbstractMemberOverridingImplementation extends DelayedMember {
   AbstractMemberOverridingImplementation(
-      KernelClassBuilder parent,
-      Declaration abstractMember,
-      Declaration concreteImplementation,
+      ClassBuilder parent,
+      ClassMember abstractMember,
+      ClassMember concreteImplementation,
       bool isSetter,
       bool modifyKernel)
-      : super(parent, <Declaration>[concreteImplementation, abstractMember],
+      : super(parent, <ClassMember>[concreteImplementation, abstractMember],
             isSetter, modifyKernel);
 
-  Declaration get concreteImplementation => declarations[0];
+  ClassMember get concreteImplementation => declarations[0];
 
-  Declaration get abstractMember => declarations[1];
+  ClassMember get abstractMember => declarations[1];
 
   Member check(ClassHierarchyBuilder hierarchy) {
-    if (!parent.isAbstract && !hierarchy.nodes[parent.cls].hasNoSuchMethod) {
-      new DelayedOverrideCheck(parent, concreteImplementation, abstractMember)
+    if (!classBuilder.isAbstract &&
+        !hierarchy.nodes[classBuilder.cls].hasNoSuchMethod) {
+      new DelayedOverrideCheck(
+              classBuilder, concreteImplementation, abstractMember)
           .check(hierarchy);
     }
 
@@ -2416,21 +2476,22 @@ class AbstractMemberOverridingImplementation extends DelayedMember {
     if (modifyKernel) {
       // This call will add a body to the abstract method if needed for
       // isGenericCovariantImpl checks.
-      new ForwardingNode(hierarchy, parent, abstractMember, declarations, kind)
+      new ForwardingNode(
+              hierarchy, classBuilder, abstractMember, declarations, kind)
           .finalize();
     }
-    return abstractMember.target;
+    return abstractMember.member;
   }
 
   @override
-  DelayedMember withParent(KernelClassBuilder parent) {
-    return parent == this.parent
+  DelayedMember withParent(ClassBuilder parent) {
+    return parent == this.classBuilder
         ? this
         : new AbstractMemberOverridingImplementation(parent, abstractMember,
             concreteImplementation, isSetter, modifyKernel);
   }
 
-  static Declaration selectAbstract(Declaration declaration) {
+  static ClassMember selectAbstract(ClassMember declaration) {
     if (declaration is AbstractMemberOverridingImplementation) {
       return declaration.abstractMember;
     } else {
@@ -2438,7 +2499,7 @@ class AbstractMemberOverridingImplementation extends DelayedMember {
     }
   }
 
-  static Declaration selectConcrete(Declaration declaration) {
+  static ClassMember selectConcrete(ClassMember declaration) {
     if (declaration is AbstractMemberOverridingImplementation) {
       return declaration.concreteImplementation;
     } else {
@@ -2448,12 +2509,12 @@ class AbstractMemberOverridingImplementation extends DelayedMember {
 }
 
 void addDeclarationIfDifferent(
-    Declaration declaration, List<Declaration> declarations) {
-  Member target = declaration.target;
+    ClassMember declaration, List<ClassMember> declarations) {
+  Member target = declaration.member;
   if (target is Procedure) {
     FunctionNode function = target.function;
     for (int i = 0; i < declarations.length; i++) {
-      Member other = declarations[i].target;
+      Member other = declarations[i].member;
       if (other is Procedure) {
         if (hasSameSignature(function, other.function)) return;
       }
@@ -2466,50 +2527,48 @@ void addDeclarationIfDifferent(
   declarations.add(declaration);
 }
 
-String fullName(Declaration declaration) {
+String fullName(ClassMember declaration) {
   String suffix = declaration.isSetter ? "=" : "";
   if (declaration is DelayedMember) {
     return "${declaration.fullNameForErrors}$suffix";
   }
-  Declaration parent = declaration.parent;
-  return parent == null
+  String className = declaration.classBuilder?.fullNameForErrors;
+  return className == null
       ? "${declaration.fullNameForErrors}$suffix"
-      : "${parent.fullNameForErrors}.${declaration.fullNameForErrors}$suffix";
+      : "${className}.${declaration.fullNameForErrors}$suffix";
 }
 
 int compareNamedParameters(VariableDeclaration a, VariableDeclaration b) {
   return a.name.compareTo(b.name);
 }
 
-bool isAbstract(Declaration declaration) {
-  return declaration.target.isAbstract || declaration is InterfaceConflict;
+bool isAbstract(ClassMember declaration) {
+  return declaration.member.isAbstract || declaration is InterfaceConflict;
 }
 
 bool inferParameterType(
-    KernelClassBuilder cls,
-    KernelProcedureBuilder member,
-    FormalParameterBuilder<KernelTypeBuilder> parameter,
+    ClassBuilder classBuilder,
+    ProcedureBuilder memberBuilder,
+    FormalParameterBuilder parameterBuilder,
     DartType type,
     bool hadTypesInferred,
     ClassHierarchyBuilder hierarchy) {
-  debug?.log("Inferred type ${type} for ${parameter}");
-  if (type == parameter.target.type) return true;
+  debug?.log("Inferred type ${type} for ${parameterBuilder}");
+  if (type == parameterBuilder.variable.type) return true;
   bool result = true;
   if (hadTypesInferred) {
-    reportCantInferParameterType(cls, member, parameter, hierarchy);
+    reportCantInferParameterType(
+        classBuilder, memberBuilder, parameterBuilder, hierarchy);
     type = const InvalidType();
     result = false;
   }
-  parameter.target.type = type;
-  member.hadTypesInferred = true;
+  parameterBuilder.variable.type = type;
+  memberBuilder.hadTypesInferred = true;
   return result;
 }
 
-void reportCantInferParameterType(
-    KernelClassBuilder cls,
-    MemberBuilder member,
-    FormalParameterBuilder<KernelTypeBuilder> parameter,
-    ClassHierarchyBuilder hierarchy) {
+void reportCantInferParameterType(ClassBuilder cls, MemberBuilder member,
+    FormalParameterBuilder parameter, ClassHierarchyBuilder hierarchy) {
   String name = parameter.name;
   cls.addProblem(
       templateCantInferTypeDueToInconsistentOverrides.withArguments(name),
@@ -2518,23 +2577,23 @@ void reportCantInferParameterType(
       wasHandled: true);
 }
 
-bool inferReturnType(KernelClassBuilder cls, KernelProcedureBuilder member,
+bool inferReturnType(ClassBuilder cls, ProcedureBuilder procedureBuilder,
     DartType type, bool hadTypesInferred, ClassHierarchyBuilder hierarchy) {
-  if (type == member.target.function.returnType) return true;
+  if (type == procedureBuilder.procedure.function.returnType) return true;
   bool result = true;
   if (hadTypesInferred) {
-    reportCantInferReturnType(cls, member, hierarchy);
+    reportCantInferReturnType(cls, procedureBuilder, hierarchy);
     type = const InvalidType();
     result = false;
   } else {
-    member.hadTypesInferred = true;
+    procedureBuilder.hadTypesInferred = true;
   }
-  member.target.function.returnType = type;
+  procedureBuilder.procedure.function.returnType = type;
   return result;
 }
 
-void reportCantInferReturnType(KernelClassBuilder cls, MemberBuilder member,
-    ClassHierarchyBuilder hierarchy) {
+void reportCantInferReturnType(
+    ClassBuilder cls, MemberBuilder member, ClassHierarchyBuilder hierarchy) {
   String name = member.fullNameForErrors;
   List<LocatedMessage> context;
   // // TODO(ahe): The following is for debugging, but could be cleaned up and
@@ -2562,7 +2621,7 @@ void reportCantInferReturnType(KernelClassBuilder cls, MemberBuilder member,
   //             superMember.fileUri, superMember.charOffset, name.length));
   //   }
   // }
-  // List<KernelTypeBuilder> directInterfaces = cls.interfaces;
+  // List<TypeBuilder> directInterfaces = cls.interfaces;
   // for (int i = 0; i < directInterfaces.length; i++) {
   //   ClassHierarchyNode supernode =
   //       hierarchy.getNodeFromType(directInterfaces[i]);
@@ -2592,8 +2651,7 @@ void reportCantInferReturnType(KernelClassBuilder cls, MemberBuilder member,
       context: context);
 }
 
-void reportCantInferFieldType(
-    KernelClassBuilder cls, KernelFieldBuilder member) {
+void reportCantInferFieldType(ClassBuilder cls, FieldBuilder member) {
   String name = member.fullNameForErrors;
   cls.addProblem(
       templateCantInferTypeDueToInconsistentOverrides.withArguments(name),
@@ -2602,25 +2660,23 @@ void reportCantInferFieldType(
       wasHandled: true);
 }
 
-KernelClassBuilder getClass(KernelTypeBuilder type) {
-  Declaration declaration = type.declaration;
-  return declaration is KernelClassBuilder ? declaration : null;
+ClassBuilder getClass(TypeBuilder type) {
+  Builder declaration = type.declaration;
+  return declaration is ClassBuilder ? declaration : null;
 }
 
-bool hasExplicitReturnType(Declaration declaration) {
-  assert(
-      declaration is KernelProcedureBuilder || declaration is DillMemberBuilder,
+bool hasExplicitReturnType(ClassMember declaration) {
+  assert(declaration is ProcedureBuilder || declaration is DillMemberBuilder,
       "${declaration.runtimeType}");
-  return declaration is KernelProcedureBuilder
+  return declaration is ProcedureBuilder
       ? declaration.returnType != null
       : true;
 }
 
-bool hasExplicitlyTypedFormalParameter(Declaration declaration, int index) {
-  assert(
-      declaration is KernelProcedureBuilder || declaration is DillMemberBuilder,
+bool hasExplicitlyTypedFormalParameter(ClassMember declaration, int index) {
+  assert(declaration is ProcedureBuilder || declaration is DillMemberBuilder,
       "${declaration.runtimeType}");
-  return declaration is KernelProcedureBuilder
+  return declaration is ProcedureBuilder
       ? declaration.formals[index].type != null
       : true;
 }

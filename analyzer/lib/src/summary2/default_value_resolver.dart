@@ -28,6 +28,10 @@ class DefaultValueResolver {
 
   void resolve() {
     for (CompilationUnitElementImpl unit in _libraryElement.units) {
+      for (var extensionElement in unit.extensions) {
+        _extension(extensionElement);
+      }
+
       for (var classElement in unit.mixins) {
         _class(classElement);
       }
@@ -67,6 +71,13 @@ class DefaultValueResolver {
     _parameters(element.parameters);
   }
 
+  void _extension(ExtensionElement extensionElement) {
+    for (var element in extensionElement.methods) {
+      _setScopeFromElement(element);
+      _method(element);
+    }
+  }
+
   void _function(FunctionElementImpl element) {
     _astResolver = null;
     _executableElement = element;
@@ -91,7 +102,9 @@ class DefaultValueResolver {
     }
     if (defaultValue == null) return;
 
-    defaultValue.accept(LocalElementBuilder(ElementHolder(), null));
+    var holder = ElementHolder();
+    defaultValue.accept(LocalElementBuilder(holder, null));
+    parameter.encloseElements(holder.localVariables);
 
     var contextType = TypeVariableEliminator(_linker.typeProvider)
         .substituteType(parameter.type);

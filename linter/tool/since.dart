@@ -37,12 +37,12 @@ Future<Map<String, SinceInfo>> get sinceMap async =>
     _sinceMap ??= await _getSinceInfo();
 
 Future<Map<String, SinceInfo>> _getSinceInfo() async {
-  var linterCache = await new File('tool/since/linter.yaml').readAsString();
-  YamlMap linterVersionCache = loadYamlNode(linterCache);
+  var linterCache = await File('tool/since/linter.yaml').readAsString();
+  YamlMap linterVersionCache = loadYamlNode(linterCache) as YamlMap;
 
   var sinceMap = <String, SinceInfo>{};
   for (var lint in registeredLints.map((l) => l.name)) {
-    var linterVersion = linterVersionCache[lint];
+    var linterVersion = linterVersionCache[lint] as String;
     if (linterVersion == null) {
       linterVersion = await findSinceLinter(lint);
       if (linterVersion != null) {
@@ -51,7 +51,7 @@ Future<Map<String, SinceInfo>> _getSinceInfo() async {
         print('(consider caching in tool/since/linter.yaml)');
       }
     }
-    sinceMap[lint] = new SinceInfo(
+    sinceMap[lint] = SinceInfo(
         sinceLinter: linterVersion ?? await findSinceLinter(lint),
         sinceDartSdk: await _sinceSdkForLinter(linterVersion));
   }
@@ -62,11 +62,9 @@ Map<String, String> _dartSdkMap;
 
 Future<Map<String, String>> get dartSdkMap async {
   if (_dartSdkMap == null) {
-    var dartSdkCache =
-        await new File('tool/since/dart_sdk.yaml').readAsString();
-    YamlMap yamlMap = loadYamlNode(dartSdkCache);
-    _dartSdkMap =
-        yamlMap.map((k, v) => new MapEntry(k.toString(), v.toString()));
+    var dartSdkCache = await File('tool/since/dart_sdk.yaml').readAsString();
+    YamlMap yamlMap = loadYamlNode(dartSdkCache) as YamlMap;
+    _dartSdkMap = yamlMap.map((k, v) => MapEntry(k.toString(), v.toString()));
 
     var sdks = await sdkTags;
     for (var sdk in sdks) {

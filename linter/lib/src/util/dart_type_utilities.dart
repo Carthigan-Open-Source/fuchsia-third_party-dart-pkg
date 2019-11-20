@@ -7,6 +7,7 @@ import 'dart:collection';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
+import 'package:analyzer/dart/element/type_system.dart';
 import 'package:analyzer/src/dart/element/member.dart'; // ignore: implementation_imports
 
 typedef bool AstNodePredicate(AstNode node);
@@ -155,10 +156,11 @@ class DartTypeUtilities {
     if (type is! InterfaceType) {
       return false;
     }
+    InterfaceType interfaceType = type as InterfaceType;
     bool predicate(InterfaceType i) =>
         definitions.any((d) => isInterface(i, d.name, d.library));
-    ClassElement element = type.element;
-    return predicate(type) ||
+    ClassElement element = interfaceType.element;
+    return predicate(interfaceType) ||
         !element.isSynthetic && element.allSupertypes.any(predicate);
   }
 
@@ -167,9 +169,10 @@ class DartTypeUtilities {
     if (type is! InterfaceType) {
       return false;
     }
+    InterfaceType interfaceType = type as InterfaceType;
     bool predicate(InterfaceType i) => isInterface(i, interface, library);
-    ClassElement element = type.element;
-    return predicate(type) ||
+    ClassElement element = interfaceType.element;
+    return predicate(interfaceType) ||
         !element.isSynthetic && element.allSupertypes.any(predicate);
   }
 
@@ -185,40 +188,67 @@ class DartTypeUtilities {
   static bool isNullLiteral(Expression expression) =>
       expression?.unParenthesized is NullLiteral;
 
-  static PropertyAccessorElement lookUpGetter(MethodDeclaration node) =>
-      (node.parent as ClassOrMixinDeclaration)
-          .declaredElement
-          .lookUpGetter(node.name.name, node.declaredElement.library);
+  static PropertyAccessorElement lookUpGetter(MethodDeclaration node) {
+    final parent = node.declaredElement.enclosingElement;
+    if (parent is ClassElement) {
+      return parent.lookUpGetter(node.name.name, node.declaredElement.library);
+    }
+    if (parent is ExtensionElement) {
+      return parent.getGetter(node.name.name);
+    }
+    return null;
+  }
 
   static PropertyAccessorElement lookUpInheritedConcreteGetter(
-          MethodDeclaration node) =>
-      (node.parent as ClassOrMixinDeclaration)
-          .declaredElement
-          .lookUpInheritedConcreteGetter(
-              node.name.name, node.declaredElement.library);
+      MethodDeclaration node) {
+    final parent = node.declaredElement.enclosingElement;
+    if (parent is ClassElement) {
+      return parent.lookUpInheritedConcreteGetter(
+          node.name.name, node.declaredElement.library);
+    }
+    // Extensions don't inherit.
+    return null;
+  }
 
-  static MethodElement lookUpInheritedConcreteMethod(MethodDeclaration node) =>
-      (node.parent as ClassOrMixinDeclaration)
-          .declaredElement
-          .lookUpInheritedConcreteMethod(
-              node.name.name, node.declaredElement.library);
+  static MethodElement lookUpInheritedConcreteMethod(MethodDeclaration node) {
+    final parent = node.declaredElement.enclosingElement;
+    if (parent is ClassElement) {
+      return parent.lookUpInheritedConcreteMethod(
+          node.name.name, node.declaredElement.library);
+    }
+    // Extensions don't inherit.
+    return null;
+  }
 
   static PropertyAccessorElement lookUpInheritedConcreteSetter(
-          MethodDeclaration node) =>
-      (node.parent as ClassOrMixinDeclaration)
-          .declaredElement
-          .lookUpInheritedConcreteSetter(
-              node.name.name, node.declaredElement.library);
+      MethodDeclaration node) {
+    final parent = node.declaredElement.enclosingElement;
+    if (parent is ClassElement) {
+      return parent.lookUpInheritedConcreteSetter(
+          node.name.name, node.declaredElement.library);
+    }
+    // Extensions don't inherit.
+    return null;
+  }
 
-  static MethodElement lookUpInheritedMethod(MethodDeclaration node) =>
-      (node.parent as ClassOrMixinDeclaration)
-          .declaredElement
-          .lookUpInheritedMethod(node.name.name, node.declaredElement.library);
+  static MethodElement lookUpInheritedMethod(MethodDeclaration node) {
+    final parent = node.declaredElement.enclosingElement;
+    return parent is ClassElement
+        ? parent.lookUpInheritedMethod(
+            node.name.name, node.declaredElement.library)
+        : null;
+  }
 
-  static PropertyAccessorElement lookUpSetter(MethodDeclaration node) =>
-      (node.parent as ClassOrMixinDeclaration)
-          .declaredElement
-          .lookUpSetter(node.name.name, node.declaredElement.library);
+  static PropertyAccessorElement lookUpSetter(MethodDeclaration node) {
+    final parent = node.declaredElement.enclosingElement;
+    if (parent is ClassElement) {
+      return parent.lookUpSetter(node.name.name, node.declaredElement.library);
+    }
+    if (parent is ExtensionElement) {
+      return parent.getSetter(node.name.name);
+    }
+    return null;
+  }
 
   static bool matchesArgumentsWithParameters(
       NodeList<Expression> arguments, NodeList<FormalParameter> parameters) {
@@ -271,8 +301,12 @@ class DartTypeUtilities {
   }
 
   static bool overridesMethod(MethodDeclaration node) {
+    final parent = node.parent;
+    if (parent is! ClassOrMixinDeclaration) {
+      return false;
+    }
     final name = node.declaredElement.name;
-    final ClassOrMixinDeclaration clazz = node.parent;
+    final ClassOrMixinDeclaration clazz = parent as ClassOrMixinDeclaration;
     final classElement = clazz.declaredElement;
     final library = classElement.library;
     return classElement.allSupertypes
@@ -289,7 +323,7 @@ class DartTypeUtilities {
   /// predicate returns true, if not provided, all is included.
   static Iterable<AstNode> traverseNodesInDFS(AstNode node,
       {AstNodePredicate excludeCriteria}) {
-    LinkedHashSet<AstNode> nodes = new LinkedHashSet();
+    LinkedHashSet<AstNode> nodes = LinkedHashSet();
     void recursiveCall(node) {
       if (node is AstNode &&
           (excludeCriteria == null || !excludeCriteria(node))) {
@@ -309,10 +343,9 @@ class DartTypeUtilities {
   /// * Two equal types are considered related, e.g. classes `int` and `int`,
   ///   classes `List<String>` and `List<String>`,
   ///   classes `List<T>` and `List<T>`, and type variables `A` and `A`.
-  /// * Two types such that one is more specific than the other, such as classes
+  /// * Two types such that one is a subtype of the other, such as classes
   ///   `List<dynamic>` and `Iterable<dynamic>`, and type variables `A` and `B`
-  ///   where `A extends B`. The rules of type specificity are documented
-  ///   [InterfaceType.isMoreSpecificThan](https://pub.dev/documentation/analyzer/latest/dart_element_type/InterfaceType/isMoreSpecificThan.html).
+  ///   where `A extends B`.
   /// * Two types, each representing a class:
   ///   * are related if they represent the same class, modulo type arguments,
   ///     and each of their pair-wise type arguments are related, e.g.
@@ -325,7 +358,8 @@ class DartTypeUtilities {
   ///   bounds are related.
   /// * Otherwise, the types are related.
   // TODO(srawlins): typedefs and functions in general.
-  static bool unrelatedTypes(DartType leftType, DartType rightType) {
+  static bool unrelatedTypes(
+      TypeSystem typeSystem, DartType leftType, DartType rightType) {
     // If we don't have enough information, or can't really compare the types,
     // return false as they _might_ be related.
     if (leftType == null ||
@@ -337,8 +371,8 @@ class DartTypeUtilities {
       return false;
     }
     if (leftType == rightType ||
-        leftType.isMoreSpecificThan(rightType) ||
-        rightType.isMoreSpecificThan(leftType)) {
+        typeSystem.isSubtypeOf(leftType, rightType) ||
+        typeSystem.isSubtypeOf(rightType, leftType)) {
       return false;
     }
     Element leftElement = leftType.element;
@@ -360,7 +394,8 @@ class DartTypeUtilities {
         for (int i = 0; i < leftTypeArguments.length; i++) {
           // If any of the pair-wise type arguments are unrelated, then
           // [leftType] and [rightType] are unrelated.
-          if (unrelatedTypes(leftTypeArguments[i], rightTypeArguments[i])) {
+          if (unrelatedTypes(
+              typeSystem, leftTypeArguments[i], rightTypeArguments[i])) {
             return true;
           }
         }
@@ -372,7 +407,7 @@ class DartTypeUtilities {
       }
     } else if (leftElement is TypeParameterElement &&
         rightElement is TypeParameterElement) {
-      return unrelatedTypes(leftElement.bound, rightElement.bound);
+      return unrelatedTypes(typeSystem, leftElement.bound, rightElement.bound);
     } else if (leftType is FunctionType) {
       if (_isFunctionTypeUnrelatedToType(leftType, rightType)) {
         return true;

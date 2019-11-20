@@ -50,25 +50,25 @@ class PreferContainsOverIndexOf extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this, context);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this, context);
     registry.addSimpleIdentifier(this, visitor);
   }
 
   void reportLintWithDescription(AstNode node, String description) {
     if (node != null) {
-      reporter.reportErrorForNode(new _LintCode(name, description), node, []);
+      reporter.reportErrorForNode(_LintCode(name, description), node, []);
     }
   }
 }
 
 /// TODO create common MultiMessageLintCode class
 class _LintCode extends LintCode {
-  static final registry = <String, LintCode>{};
+  static final registry = <String, _LintCode>{};
 
-  factory _LintCode(String name, String message) => registry.putIfAbsent(
-      name + message, () => new _LintCode._(name, message));
+  factory _LintCode(String name, String message) =>
+      registry.putIfAbsent(name + message, () => _LintCode._(name, message));
 
   _LintCode._(String name, String message) : super(name, message);
 }
@@ -94,18 +94,19 @@ class _Visitor extends SimpleAstVisitor<void> {
     final AstNode parent = node.parent;
     if (parent is MethodInvocation && node == parent.methodName) {
       indexOfAccess = parent;
-      if (parent.target?.staticType is! InterfaceType) {
+      var parentType = parent.target?.staticType;
+      if (parentType is! InterfaceType) {
         return;
       }
-      type = parent.target?.staticType;
+      type = parentType as InterfaceType;
     } else {
       return;
     }
 
     if (!DartTypeUtilities.implementsAnyInterface(
         type, <InterfaceTypeDefinition>[
-      new InterfaceTypeDefinition('Iterable', 'dart.core'),
-      new InterfaceTypeDefinition('String', 'dart.core'),
+      InterfaceTypeDefinition('Iterable', 'dart.core'),
+      InterfaceTypeDefinition('String', 'dart.core'),
     ])) {
       return;
     }
@@ -129,7 +130,7 @@ class _Visitor extends SimpleAstVisitor<void> {
       return;
     }
 
-    final BinaryExpression binaryExpression = search;
+    final BinaryExpression binaryExpression = search as BinaryExpression;
     final Token operator = binaryExpression.operator;
 
     final TypeProvider typeProvider = context.typeProvider;
@@ -139,10 +140,10 @@ class _Visitor extends SimpleAstVisitor<void> {
 
     // Comparing constants with result of indexOf.
 
-    final ConstantVisitor visitor = new ConstantVisitor(
-        new ConstantEvaluationEngine(typeProvider, declaredVariables,
+    final ConstantVisitor visitor = ConstantVisitor(
+        ConstantEvaluationEngine(typeProvider, declaredVariables,
             typeSystem: typeSystem),
-        new ErrorReporter(
+        ErrorReporter(
             AnalysisErrorListener.NULL_LISTENER, rule.reporter.source));
 
     final DartObjectImpl rightValue =

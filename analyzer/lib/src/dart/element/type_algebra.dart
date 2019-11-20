@@ -7,6 +7,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/src/dart/element/element.dart';
 import 'package:analyzer/src/dart/element/type.dart';
 import 'package:analyzer/src/dart/element/type_visitor.dart';
+import 'package:analyzer/src/generated/type_system.dart';
 import 'package:analyzer/src/summary2/function_type_builder.dart';
 import 'package:analyzer/src/summary2/named_type_builder.dart';
 
@@ -84,6 +85,13 @@ class FreshTypeParameters {
   DartType substitute(DartType type) => substitution.substituteType(type);
 }
 
+/// Substitution that is based on the [map].
+abstract class MapSubstitution extends Substitution {
+  const MapSubstitution();
+
+  Map<TypeParameterElement, DartType> get map;
+}
+
 abstract class Substitution {
   static const Substitution empty = _NullSubstitution.instance;
 
@@ -93,6 +101,20 @@ abstract class Substitution {
 
   DartType substituteType(DartType type, {bool contravariant: false}) {
     return new _TopSubstitutor(this, contravariant).visit(type);
+  }
+
+  /// Substitutes both variables from [first] and [second], favoring those from
+  /// [first] if they overlap.
+  ///
+  /// Neither substitution is applied to the results of the other, so this does
+  /// *not* correspond to a sequence of two substitutions. For example,
+  /// combining `{T -> List<G>}` with `{G -> String}` does not correspond to
+  /// `{T -> List<String>}` because the result from substituting `T` is not
+  /// searched for occurrences of `G`.
+  static Substitution combine(Substitution first, Substitution second) {
+    if (first == _NullSubstitution.instance) return second;
+    if (second == _NullSubstitution.instance) return first;
+    return new _CombinedSubstitution(first, second);
   }
 
   /// Substitutes the type parameters on the class of [type] with the
@@ -105,11 +127,11 @@ abstract class Substitution {
   }
 
   /// Substitutes each parameter to the type it maps to in [map].
-  static Substitution fromMap(Map<TypeParameterElement, DartType> map) {
+  static MapSubstitution fromMap(Map<TypeParameterElement, DartType> map) {
     if (map.isEmpty) {
       return _NullSubstitution.instance;
     }
-    return new _MapSubstitution(map, map);
+    return new _MapSubstitution(map);
   }
 
   /// Substitutes the Nth parameter in [parameters] with the Nth type in
@@ -147,7 +169,20 @@ abstract class Substitution {
     if (upper.isEmpty && lower.isEmpty) {
       return _NullSubstitution.instance;
     }
-    return new _MapSubstitution(upper, lower);
+    return new _UpperLowerBoundsSubstitution(upper, lower);
+  }
+}
+
+class _CombinedSubstitution extends Substitution {
+  final Substitution first;
+  final Substitution second;
+
+  _CombinedSubstitution(this.first, this.second);
+
+  @override
+  DartType getSubstitute(TypeParameterElement parameter, bool upperBound) {
+    return first.getSubstitute(parameter, upperBound) ??
+        second.getSubstitute(parameter, upperBound);
   }
 }
 
@@ -156,15 +191,32 @@ class _FreshTypeParametersSubstitutor extends _TypeSubstitutor {
 
   _FreshTypeParametersSubstitutor(_TypeSubstitutor outer) : super(outer);
 
-  TypeParameterElement freshTypeParameter(TypeParameterElement element) {
-    var freshElement = new TypeParameterElementImpl(element.name, -1);
-    var freshType = new TypeParameterTypeImpl(freshElement);
-    freshElement.type = freshType;
-    substitution[element] = freshType;
-    if (element.bound != null) {
-      freshElement.bound = visit(element.bound);
+  @override
+  List<TypeParameterElement> freshTypeParameters(
+      List<TypeParameterElement> elements) {
+    if (elements.isEmpty) {
+      return const <TypeParameterElement>[];
     }
-    return freshElement;
+
+    var freshElements = List<TypeParameterElement>(elements.length);
+    for (var i = 0; i < elements.length; i++) {
+      var element = elements[i];
+      var freshElement = TypeParameterElementImpl(element.name, -1);
+      freshElements[i] = freshElement;
+      var freshType = TypeParameterTypeImpl(freshElement);
+      freshElement.type = freshType;
+      substitution[element] = freshType;
+    }
+
+    for (var i = 0; i < freshElements.length; i++) {
+      var element = elements[i];
+      if (element.bound != null) {
+        TypeParameterElementImpl freshElement = freshElements[i];
+        freshElement.bound = visit(element.bound);
+      }
+    }
+
+    return freshElements;
   }
 
   DartType lookup(TypeParameterElement parameter, bool upperBound) {
@@ -172,21 +224,26 @@ class _FreshTypeParametersSubstitutor extends _TypeSubstitutor {
   }
 }
 
-class _MapSubstitution extends Substitution {
-  final Map<TypeParameterElement, DartType> upper;
-  final Map<TypeParameterElement, DartType> lower;
+class _MapSubstitution extends MapSubstitution {
+  final Map<TypeParameterElement, DartType> map;
 
-  _MapSubstitution(this.upper, this.lower);
+  _MapSubstitution(this.map);
 
   DartType getSubstitute(TypeParameterElement parameter, bool upperBound) {
-    return upperBound ? upper[parameter] : lower[parameter];
+    return map[parameter];
   }
+
+  @override
+  String toString() => '_MapSubstitution($map)';
 }
 
-class _NullSubstitution extends Substitution {
+class _NullSubstitution extends MapSubstitution {
   static const _NullSubstitution instance = const _NullSubstitution();
 
   const _NullSubstitution();
+
+  @override
+  Map<TypeParameterElement, DartType> get map => const {};
 
   DartType getSubstitute(TypeParameterElement parameter, bool upperBound) {
     return new TypeParameterTypeImpl(parameter);
@@ -194,6 +251,9 @@ class _NullSubstitution extends Substitution {
 
   @override
   DartType substituteType(DartType type, {bool contravariant: false}) => type;
+
+  @override
+  String toString() => "Substitution.empty";
 }
 
 class _TopSubstitutor extends _TypeSubstitutor {
@@ -205,8 +265,8 @@ class _TopSubstitutor extends _TypeSubstitutor {
     }
   }
 
-  @override
-  TypeParameterElement freshTypeParameter(TypeParameterElement element) {
+  List<TypeParameterElement> freshTypeParameters(
+      List<TypeParameterElement> parameters) {
     throw 'Create a fresh environment first';
   }
 
@@ -241,15 +301,8 @@ abstract class _TypeSubstitutor extends DartTypeVisitor<DartType> {
     target.useCounter++;
   }
 
-  TypeParameterElement freshTypeParameter(TypeParameterElement element);
-
   List<TypeParameterElement> freshTypeParameters(
-      List<TypeParameterElement> parameters) {
-    if (parameters.isEmpty) {
-      return const <TypeParameterElement>[];
-    }
-    return parameters.map(freshTypeParameter).toList();
-  }
+      List<TypeParameterElement> elements);
 
   DartType getSubstitute(TypeParameterElement parameter) {
     var environment = this;
@@ -297,22 +350,21 @@ abstract class _TypeSubstitutor extends DartTypeVisitor<DartType> {
     // any uses, but does not tell if the resulting function type is distinct.
     // Our own use counter will get incremented if something from our
     // environment has been used inside the function.
-    var inner = type.typeFormals.isEmpty ? this : newInnerEnvironment();
     int before = this.useCounter;
+
+    var inner = this;
+    var typeFormals = type.typeFormals;
+    if (typeFormals.isNotEmpty) {
+      inner = newInnerEnvironment();
+      typeFormals = inner.freshTypeParameters(typeFormals);
+    }
 
     // Invert the variance when translating parameters.
     inner.invertVariance();
 
-    var typeFormals = inner.freshTypeParameters(type.typeFormals);
-
     var parameters = type.parameters.map((parameter) {
       var type = inner.visit(parameter.type);
-      return ParameterElementImpl.synthetic(
-        parameter.name,
-        type,
-        // ignore: deprecated_member_use_from_same_package
-        parameter.parameterKind,
-      );
+      return _parameterElement(parameter, type);
     }).toList();
 
     inner.invertVariance();
@@ -339,22 +391,21 @@ abstract class _TypeSubstitutor extends DartTypeVisitor<DartType> {
     // any uses, but does not tell if the resulting function type is distinct.
     // Our own use counter will get incremented if something from our
     // environment has been used inside the function.
-    var inner = type.typeFormals.isEmpty ? this : newInnerEnvironment();
     int before = this.useCounter;
+
+    var inner = this;
+    var typeFormals = type.typeFormals;
+    if (typeFormals.isNotEmpty) {
+      inner = newInnerEnvironment();
+      typeFormals = inner.freshTypeParameters(typeFormals);
+    }
 
     // Invert the variance when translating parameters.
     inner.invertVariance();
 
-    var typeFormals = inner.freshTypeParameters(type.typeFormals);
-
     var parameters = type.parameters.map((parameter) {
       var type = inner.visit(parameter.type);
-      return ParameterElementImpl.synthetic(
-        parameter.name,
-        type,
-        // ignore: deprecated_member_use_from_same_package
-        parameter.parameterKind,
-      );
+      return _parameterElement(parameter, type);
     }).toList();
 
     inner.invertVariance();
@@ -383,11 +434,12 @@ abstract class _TypeSubstitutor extends DartTypeVisitor<DartType> {
       return type;
     }
 
-    return new InterfaceTypeImpl.explicit(type.element, typeArguments);
+    return new InterfaceTypeImpl.explicit(type.element, typeArguments,
+        nullabilitySuffix: (type as TypeImpl).nullabilitySuffix);
   }
 
   @override
-  DartType visitNamedType(NamedTypeBuilder type) {
+  DartType visitNamedTypeBuilder(NamedTypeBuilder type) {
     if (type.arguments.isEmpty) {
       return type;
     }
@@ -411,5 +463,36 @@ abstract class _TypeSubstitutor extends DartTypeVisitor<DartType> {
   }
 
   @override
+  DartType visitUnknownInferredType(UnknownInferredType type) => type;
+
+  @override
   DartType visitVoidType(VoidType type) => type;
+
+  static ParameterElementImpl _parameterElement(
+    ParameterElement parameter,
+    DartType type,
+  ) {
+    var result = ParameterElementImpl.synthetic(
+      parameter.name,
+      type,
+      // ignore: deprecated_member_use_from_same_package
+      parameter.parameterKind,
+    );
+    result.isExplicitlyCovariant = parameter.isCovariant;
+    return result;
+  }
+}
+
+class _UpperLowerBoundsSubstitution extends Substitution {
+  final Map<TypeParameterElement, DartType> upper;
+  final Map<TypeParameterElement, DartType> lower;
+
+  _UpperLowerBoundsSubstitution(this.upper, this.lower);
+
+  DartType getSubstitute(TypeParameterElement parameter, bool upperBound) {
+    return upperBound ? upper[parameter] : lower[parameter];
+  }
+
+  @override
+  String toString() => '_UpperLowerBoundsSubstitution($upper, $lower)';
 }

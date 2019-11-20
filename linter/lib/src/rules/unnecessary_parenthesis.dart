@@ -33,9 +33,9 @@ class UnnecessaryParenthesis extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addParenthesizedExpression(this, visitor);
   }
 }
@@ -109,6 +109,16 @@ class _Visitor extends SimpleAstVisitor<void> {
         if (parent.parent is PrefixExpression &&
             target == node &&
             _expressionStartsWithWhitespace(node.expression)) return;
+      }
+
+      // Something like `({1, 2, 3}).forEach(print);`.
+      // The parens cannot be removed because then the curly brackets are not
+      // interpreted as a set-or-map literal.
+      if (parent is PropertyAccess || parent is MethodInvocation) {
+        var target = (parent as dynamic).target;
+        if (target == node &&
+            node.expression is SetOrMapLiteral &&
+            parent.parent is ExpressionStatement) return;
       }
 
       if (parent.precedence < node.expression.precedence) {

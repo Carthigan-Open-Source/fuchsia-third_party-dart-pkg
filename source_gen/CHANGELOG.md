@@ -1,3 +1,12 @@
+## 0.9.4+6
+
+* Allow `package:analyzer` version `0.39.x`.
+
+## 0.9.4+5
+
+* Fix a bug for finding the element for a function with recent versions of
+  `analyzer`.
+
 ## 0.9.4+4
 
 * Allow `pkg:analyzer` version `0.38.x`.

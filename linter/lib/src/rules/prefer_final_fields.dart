@@ -93,9 +93,9 @@ class PreferFinalFields extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addCompilationUnit(this, visitor);
     registry.addFieldDeclaration(this, visitor);
   }
@@ -136,13 +136,13 @@ class _MutatedFieldsCollector extends RecursiveAstVisitor<void> {
 class _Visitor extends SimpleAstVisitor<void> {
   final LintRule rule;
 
-  final Set<FieldElement> _mutatedFields = new HashSet<FieldElement>();
+  final Set<FieldElement> _mutatedFields = HashSet<FieldElement>();
 
   _Visitor(this.rule);
 
   @override
   void visitCompilationUnit(CompilationUnit node) {
-    node.accept(new _MutatedFieldsCollector(_mutatedFields));
+    node.accept(_MutatedFieldsCollector(_mutatedFields));
   }
 
   @override
@@ -156,16 +156,17 @@ class _Visitor extends SimpleAstVisitor<void> {
       final element = variable.declaredElement;
 
       if (element.isPrivate && !_mutatedFields.contains(element)) {
-        bool fieldInConstructor(constructor) =>
-            constructor.initializers.any((initializer) =>
+        bool fieldInConstructor(ConstructorDeclaration constructor) =>
+            constructor.initializers.any((ConstructorInitializer initializer) =>
                 _containedInInitializer(element, initializer)) ||
-            constructor.parameters.parameters
-                .any((formal) => _containedInFormal(element, formal));
+            constructor.parameters.parameters.any((FormalParameter formal) =>
+                _containedInFormal(element, formal));
 
         final classDeclaration = node.parent;
-        final Iterable constructors = (classDeclaration is ClassDeclaration
-            ? classDeclaration.members.whereType<ConstructorDeclaration>()
-            : []);
+        final Iterable<ConstructorDeclaration> constructors =
+            classDeclaration is ClassDeclaration
+                ? classDeclaration.members.whereType<ConstructorDeclaration>()
+                : <ConstructorDeclaration>[];
         final isFieldInConstructors = constructors.any(fieldInConstructor);
         final isFieldInAllConstructors = constructors.every(fieldInConstructor);
 

@@ -45,6 +45,7 @@ class _Parser {
   String _contents;
 
   _Parser(this._path, this._contents, this._platformVariables) {
+    // ignore: deprecated_member_use
     var directives = parseDirectives(_contents, name: _path).directives;
     _annotations = directives.isEmpty ? [] : directives.first.metadata;
 
@@ -282,7 +283,7 @@ class _Parser {
 
   Map<String, Expression> _parseNamedArguments(
           NodeList<Expression> arguments) =>
-      Map.fromIterable(arguments.where((a) => a is NamedExpression),
+      Map.fromIterable(arguments.whereType<NamedExpression>(),
           key: (a) => (a as NamedExpression).name.label.name,
           value: (a) => (a as NamedExpression).expression);
 
@@ -443,8 +444,7 @@ class _Parser {
     }
 
     var map = <K, V>{};
-    // ignore: deprecated_member_use
-    for (var element in (expression as SetOrMapLiteral).elements2) {
+    for (var element in (expression as SetOrMapLiteral).elements) {
       if (element is MapLiteralEntry) {
         map[key(element.key)] = value(element.value);
       } else {
@@ -463,8 +463,7 @@ class _Parser {
 
     var list = expression as ListLiteral;
 
-    // ignore: deprecated_member_use
-    return list.elements2.map((e) {
+    return list.elements.map((e) {
       if (e is! Expression) {
         throw SourceSpanFormatException(
             'Expected only literal elements.', _spanFor(e));

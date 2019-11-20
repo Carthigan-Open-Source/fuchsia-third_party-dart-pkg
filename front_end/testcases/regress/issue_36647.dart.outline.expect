@@ -53,7 +53,7 @@ library;
 // class xxx xx XXX extends XXX {
 //              ^^^
 //
-// pkg/front_end/testcases/regress/issue_36647_lib2.dart:5:11: Warning: Type 'xx' not found.
+// pkg/front_end/testcases/regress/issue_36647_lib2.dart:5:11: Error: Type 'xx' not found.
 // class xxx xx XXX extends XXX {
 //           ^^
 //
@@ -61,7 +61,7 @@ import self as iss;
 import "dart:core" as core;
 
 class xxx extends core::Object {
-  synthetic constructor •() → iss::xxx
+  synthetic constructor •() → iss::xxx*
     ;
 }
 static field invalid-type XXX;

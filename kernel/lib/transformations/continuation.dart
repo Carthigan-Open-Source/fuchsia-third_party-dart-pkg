@@ -16,6 +16,7 @@ class ContinuationVariables {
   static const awaitJumpVar = ':await_jump_var';
   static const awaitContextVar = ':await_ctx_var';
   static const asyncStackTraceVar = ':async_stack_trace';
+  static const controllerStreamVar = ':controller_stream';
   static const exceptionParam = ':exception';
   static const stackTraceParam = ':stack_trace';
 
@@ -24,22 +25,25 @@ class ContinuationVariables {
   static String stackTraceVar(int depth) => ':stack_trace$depth';
 }
 
-void transformLibraries(CoreTypes coreTypes, List<Library> libraries) {
-  var helper = new HelperNodes.fromCoreTypes(coreTypes);
+void transformLibraries(CoreTypes coreTypes, List<Library> libraries,
+    {bool productMode}) {
+  var helper = new HelperNodes.fromCoreTypes(coreTypes, productMode);
   var rewriter = new RecursiveContinuationRewriter(helper);
   for (var library in libraries) {
     rewriter.rewriteLibrary(library);
   }
 }
 
-Component transformComponent(CoreTypes coreTypes, Component component) {
-  var helper = new HelperNodes.fromCoreTypes(coreTypes);
+Component transformComponent(CoreTypes coreTypes, Component component,
+    {bool productMode}) {
+  var helper = new HelperNodes.fromCoreTypes(coreTypes, productMode);
   var rewriter = new RecursiveContinuationRewriter(helper);
   return rewriter.rewriteComponent(component);
 }
 
-Procedure transformProcedure(CoreTypes coreTypes, Procedure procedure) {
-  var helper = new HelperNodes.fromCoreTypes(coreTypes);
+Procedure transformProcedure(CoreTypes coreTypes, Procedure procedure,
+    {bool productMode}) {
+  var helper = new HelperNodes.fromCoreTypes(coreTypes, productMode);
   var rewriter = new RecursiveContinuationRewriter(helper);
   return rewriter.visitProcedure(procedure);
 }
@@ -56,11 +60,11 @@ class RecursiveContinuationRewriter extends Transformer {
   RecursiveContinuationRewriter(this.helper);
 
   Component rewriteComponent(Component node) {
-    return node.accept(this);
+    return node.accept<TreeNode>(this);
   }
 
   Library rewriteLibrary(Library node) {
-    return node.accept(this);
+    return node.accept<TreeNode>(this);
   }
 
   visitProcedure(Procedure node) {
@@ -132,7 +136,7 @@ abstract class ContinuationRewriterBase extends RecursiveContinuationRewriter {
   TreeNode visitTryCatch(TryCatch node) {
     if (node.body != null) {
       ++currentTryDepth;
-      node.body = node.body.accept(this);
+      node.body = node.body.accept<TreeNode>(this);
       node.body?.parent = node;
       --currentTryDepth;
     }
@@ -146,13 +150,13 @@ abstract class ContinuationRewriterBase extends RecursiveContinuationRewriter {
   TreeNode visitTryFinally(TryFinally node) {
     if (node.body != null) {
       ++currentTryDepth;
-      node.body = node.body.accept(this);
+      node.body = node.body.accept<TreeNode>(this);
       node.body?.parent = node;
       --currentTryDepth;
     }
     if (node.finalizer != null) {
       ++currentCatchDepth;
-      node.finalizer = node.finalizer.accept(this);
+      node.finalizer = node.finalizer.accept<TreeNode>(this);
       node.finalizer?.parent = node;
       --currentCatchDepth;
     }
@@ -204,7 +208,7 @@ class SyncStarFunctionRewriter extends ContinuationRewriterBase {
         dartAsyncMarker: AsyncMarker.Sync)
       ..fileOffset = enclosingFunction.fileOffset
       ..fileEndOffset = enclosingFunction.fileEndOffset
-      ..returnType = helper.coreTypes.boolClass.rawType;
+      ..returnType = helper.coreTypes.boolLegacyRawType;
 
     final closureFunction =
         new FunctionDeclaration(nestedClosureVariable, function)
@@ -230,14 +234,14 @@ class SyncStarFunctionRewriter extends ContinuationRewriterBase {
     //    :iterator.isYieldEach=
     // and return `true` as long as it did something and `false` when it's done.
     return new Block(<Statement>[
-      enclosingFunction.body.accept(this),
+      enclosingFunction.body.accept<TreeNode>(this),
       new ReturnStatement(new BoolLiteral(false))
         ..fileOffset = enclosingFunction.fileEndOffset
     ]);
   }
 
   visitYieldStatement(YieldStatement node) {
-    Expression transformedExpression = node.expression.accept(this);
+    Expression transformedExpression = node.expression.accept<TreeNode>(this);
 
     var statements = <Statement>[];
     if (node.isYieldStar) {
@@ -395,7 +399,7 @@ abstract class AsyncRewriterBase extends ContinuationRewriterBase {
     var saved = statements;
     statements = <Statement>[];
     for (var statement in stmt.statements) {
-      statement.accept(this);
+      statement.accept<TreeNode>(this);
     }
     saved.add(new Block(statements));
     statements = saved;
@@ -411,7 +415,7 @@ abstract class AsyncRewriterBase extends ContinuationRewriterBase {
     var saved = statements;
     statements = <Statement>[];
     for (var statement in stmt.statements) {
-      statement.accept(this);
+      statement.accept<TreeNode>(this);
     }
     saved.add(new Block(statements));
     statements = saved;
@@ -480,7 +484,7 @@ abstract class AsyncRewriterBase extends ContinuationRewriterBase {
   Statement visitDelimited(Statement stmt) {
     var saved = statements;
     statements = <Statement>[];
-    stmt.accept(this);
+    stmt.accept<TreeNode>(this);
     Statement result =
         statements.length == 1 ? statements.first : new Block(statements);
     statements = saved;
@@ -632,7 +636,7 @@ abstract class AsyncRewriterBase extends ContinuationRewriterBase {
 
     // Place the loop variable declarations at the beginning of the body
     // statements and move their initializers to a guarded list of statements.
-    // Add assignments to the loop variables from the previous iteration's temp
+    // Add assignments to the loop variables from the previous iterations temp
     // variables before the updates.
     //
     // temps.first is the flag 'first'.
@@ -694,17 +698,31 @@ abstract class AsyncRewriterBase extends ContinuationRewriterBase {
       //
       //   await for (T variable in <stream-expression>) { ... }
       //
-      // To:
+      // To (in product mode):
       //
       //   {
       //     :stream = <stream-expression>;
       //     _asyncStarListenHelper(:stream, :async_op);
       //     _StreamIterator<T> :for-iterator = new _StreamIterator<T>(:stream);
-      //     const bool :product-mode =
-      //         const bool.fromEnvironment("dart.vm.product");
       //     try {
-      //       while (let _ = :product-mode ?
-      //           null : _asyncStarMoveNextHelper(:stream) in
+      //       while (await :for-iterator.moveNext()) {
+      //         T <variable> = :for-iterator.current;
+      //         ...
+      //       }
+      //     } finally {
+      //       if (:for-iterator._subscription != null)
+      //           await :for-iterator.cancel();
+      //     }
+      //   }
+      //
+      // Or (in non-product mode):
+      //
+      //   {
+      //     :stream = <stream-expression>;
+      //     _asyncStarListenHelper(:stream, :async_op);
+      //     _StreamIterator<T> :for-iterator = new _StreamIterator<T>(:stream);
+      //     try {
+      //       while (let _ = _asyncStarMoveNextHelper(:stream) in
       //           await :for-iterator.moveNext()) {
       //         T <variable> = :for-iterator.current;
       //         ...
@@ -734,15 +752,6 @@ abstract class AsyncRewriterBase extends ContinuationRewriterBase {
           type: new InterfaceType(
               helper.streamIteratorClass, [valueVariable.type]));
 
-      // const bool :product-mode =
-      //    const bool.fromEnvironment("dart.vm.product");
-      var productMode = new VariableDeclaration(':product-mode',
-          isConst: true,
-          type: new InterfaceType(helper.boolClass),
-          initializer: new StaticInvocation(helper.boolFromEnvironment,
-              new Arguments([new StringLiteral("dart.vm.product")]),
-              isConst: true));
-
       // await :for-iterator.moveNext()
       var condition = new AwaitExpression(new MethodInvocation(
           new VariableGet(iteratorVariable),
@@ -751,21 +760,21 @@ abstract class AsyncRewriterBase extends ContinuationRewriterBase {
           helper.streamIteratorMoveNext))
         ..fileOffset = stmt.fileOffset;
 
-      // _asyncStarMoveNextHelper(:stream)
-      var asyncStarMoveNextCall = new StaticInvocation(
-          helper.asyncStarMoveNextHelper,
-          new Arguments([new VariableGet(streamVariable)]))
-        ..fileOffset = stmt.fileOffset;
+      Expression whileCondition;
+      if (helper.productMode) {
+        whileCondition = condition;
+      } else {
+        // _asyncStarMoveNextHelper(:stream)
+        var asyncStarMoveNextCall = new StaticInvocation(
+            helper.asyncStarMoveNextHelper,
+            new Arguments([new VariableGet(streamVariable)]))
+          ..fileOffset = stmt.fileOffset;
 
-      // let _ = :product-mode ? null : asyncStarMoveNextCall in (condition)
-      var whileCondition = new Let(
-          new VariableDeclaration(null,
-              initializer: new ConditionalExpression(
-                  new VariableGet(productMode),
-                  new NullLiteral(),
-                  asyncStarMoveNextCall,
-                  new DynamicType())),
-          condition);
+        // let _ = asyncStarMoveNextCall in (condition)
+        whileCondition = new Let(
+            new VariableDeclaration(null, initializer: asyncStarMoveNextCall),
+            condition);
+      }
 
       // T <variable> = :for-iterator.current;
       valueVariable.initializer = new PropertyGet(
@@ -801,10 +810,9 @@ abstract class AsyncRewriterBase extends ContinuationRewriterBase {
         streamVariable,
         asyncStarListenHelper,
         iteratorVariable,
-        productMode,
         tryFinally
       ]);
-      block.accept(this);
+      block.accept<TreeNode>(this);
     } else {
       stmt.iterable = expressionRewriter.rewrite(stmt.iterable, statements)
         ..parent = stmt;
@@ -885,7 +893,7 @@ abstract class AsyncRewriterBase extends ContinuationRewriterBase {
   }
 
   TreeNode visitFunctionDeclaration(FunctionDeclaration stmt) {
-    stmt.function = stmt.function.accept(this)..parent = stmt;
+    stmt.function = stmt.function.accept<TreeNode>(this)..parent = stmt;
     statements.add(stmt);
     return null;
   }
@@ -912,7 +920,7 @@ class AsyncStarFunctionRewriter extends AsyncRewriterBase {
 
     // dynamic :controller_stream;
     VariableDeclaration controllerStreamVariable =
-        new VariableDeclaration(":controller_stream");
+        new VariableDeclaration(ContinuationVariables.controllerStreamVar);
     statements.add(controllerStreamVariable);
 
     setupAsyncContinuations(statements);
@@ -1141,7 +1149,8 @@ class HelperNodes {
   final Member syncIteratorCurrent;
   final Member syncIteratorYieldEachIterable;
   final Class boolClass;
-  final Member boolFromEnvironment;
+
+  bool productMode;
 
   HelperNodes._(
       this.asyncErrorWrapper,
@@ -1179,9 +1188,9 @@ class HelperNodes {
       this.syncIteratorCurrent,
       this.syncIteratorYieldEachIterable,
       this.boolClass,
-      this.boolFromEnvironment);
+      this.productMode);
 
-  factory HelperNodes.fromCoreTypes(CoreTypes coreTypes) {
+  factory HelperNodes.fromCoreTypes(CoreTypes coreTypes, bool productMode) {
     return new HelperNodes._(
         coreTypes.asyncErrorWrapperHelperProcedure,
         coreTypes.asyncLibrary,
@@ -1218,6 +1227,6 @@ class HelperNodes {
         coreTypes.syncIteratorCurrent,
         coreTypes.syncIteratorYieldEachIterable,
         coreTypes.boolClass,
-        coreTypes.boolFromEnvironment);
+        productMode);
   }
 }

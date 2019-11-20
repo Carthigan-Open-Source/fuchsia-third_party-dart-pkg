@@ -61,9 +61,9 @@ class PreferConstructorsInsteadOfStaticMethods extends LintRule
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addMethodDeclaration(this, visitor);
   }
 }
@@ -76,9 +76,11 @@ class _Visitor extends SimpleAstVisitor<void> {
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
     final returnType = node.returnType?.type;
+    final parent = node.parent;
     if (node.isStatic &&
-        returnType ==
-            (node.parent as ClassOrMixinDeclaration).declaredElement.type &&
+        parent is ClassOrMixinDeclaration &&
+        returnType is InterfaceType &&
+        returnType.element == parent.declaredElement &&
         _hasNewInvocation(returnType, node.body)) {
       rule.reportLint(node.name);
     }

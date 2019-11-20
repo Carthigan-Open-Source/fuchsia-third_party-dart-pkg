@@ -166,7 +166,7 @@ class ApiElementBuilder extends _BaseElementBuilder {
     _setCodeRange(enumElement, node);
     enumElement.metadata = _createElementAnnotations(node.metadata);
     setElementDocumentationComment(enumElement, node);
-    InterfaceTypeImpl enumType = enumElement.type;
+    InterfaceTypeImpl enumType = enumElement.thisType;
     //
     // Build the elements for the constants. These are minimal elements; the
     // rest of the constant elements (and elements for other fields) must be
@@ -368,7 +368,6 @@ class ApiElementBuilder extends _BaseElementBuilder {
       ..parameters = parameters;
     element.typeParameters = typeParameters;
     _createTypeParameterTypes(typeParameters);
-    element.type = new FunctionTypeImpl.forTypedef(element);
     _currentHolder.addTypeAlias(element);
     aliasName.staticElement = element;
     holder.validate();
@@ -387,7 +386,6 @@ class ApiElementBuilder extends _BaseElementBuilder {
     setElementDocumentationComment(element, node);
     element.typeParameters = typeParameters;
     _createTypeParameterTypes(typeParameters);
-    element.type = new FunctionTypeImpl.forTypedef(element);
     element.function = node.functionType?.type?.element;
     _currentHolder.addTypeAlias(element);
     aliasName.staticElement = element;
@@ -422,7 +420,7 @@ class ApiElementBuilder extends _BaseElementBuilder {
         SimpleIdentifier methodName = node.name;
         String nameOfMethod = methodName.name;
         if (nameOfMethod == TokenType.MINUS.lexeme &&
-            node.parameters.parameters.length == 0) {
+            node.parameters.parameters.isEmpty) {
           nameOfMethod = "unary-";
         }
         MethodElementImpl element =
@@ -728,10 +726,7 @@ class ApiElementBuilder extends _BaseElementBuilder {
     for (int i = 0; i < typeParameterCount; i++) {
       TypeParameterElementImpl typeParameter =
           typeParameters[i] as TypeParameterElementImpl;
-      TypeParameterTypeImpl typeParameterType =
-          new TypeParameterTypeImpl(typeParameter);
-      typeParameter.type = typeParameterType;
-      typeArguments[i] = typeParameterType;
+      typeArguments[i] = TypeParameterTypeImpl(typeParameter);
     }
     return typeArguments;
   }
@@ -992,11 +987,8 @@ class DirectiveElementBuilder extends SimpleAstVisitor<void> {
         offset = uriLiteral.offset;
         length = uriLiteral.length;
       }
-      ErrorCode errorCode = importElement.isDeferred
-          ? StaticWarningCode.IMPORT_OF_NON_LIBRARY
-          : CompileTimeErrorCode.IMPORT_OF_NON_LIBRARY;
       errors.add(new AnalysisError(libraryElement.source, offset, length,
-          errorCode, [uriLiteral.toSource()]));
+          CompileTimeErrorCode.IMPORT_OF_NON_LIBRARY, [uriLiteral.toSource()]));
     }
   }
 
@@ -1332,6 +1324,7 @@ class LocalElementBuilder extends _BaseElementBuilder {
     variableName.staticElement = element;
     element.isConst = isConst;
     element.isFinal = isFinal;
+    element.isLate = node.isLate;
     buildVariableInitializer(element, initializerNode);
   }
 
@@ -1559,9 +1552,6 @@ abstract class _BaseElementBuilder extends RecursiveAstVisitor<void> {
         new TypeParameterElementImpl.forNode(parameterName);
     _setCodeRange(typeParameter, node);
     typeParameter.metadata = _createElementAnnotations(node.metadata);
-    TypeParameterTypeImpl typeParameterType =
-        new TypeParameterTypeImpl(typeParameter);
-    typeParameter.type = typeParameterType;
     _currentHolder.addTypeParameter(typeParameter);
     parameterName.staticElement = typeParameter;
     super.visitTypeParameter(node);

@@ -213,8 +213,8 @@ class NullClosures extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
     final visitor = _Visitor(this);
     registry.addInstanceCreationExpression(this, visitor);
     registry.addMethodInvocation(this, visitor);
@@ -305,7 +305,7 @@ class _Visitor extends SimpleAstVisitor<void> {
       return method;
     }
 
-    ClassElement element = type.element;
+    ClassElement element = type.element as ClassElement;
     if (element.isSynthetic) {
       return null;
     }

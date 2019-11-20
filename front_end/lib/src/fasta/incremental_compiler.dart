@@ -6,16 +6,20 @@ library fasta.incremental_compiler;
 
 import 'dart:async' show Future;
 
-import 'package:kernel/binary/ast_from_binary.dart' show BinaryBuilder;
+import 'package:front_end/src/fasta/dill/dill_class_builder.dart'
+    show DillClassBuilder;
 
 import 'package:kernel/binary/ast_from_binary.dart'
     show
-        BinaryBuilder,
+        BinaryBuilderWithMetadata,
         CanonicalNameError,
         CanonicalNameSdkError,
         InvalidKernelVersionError;
 
-import 'package:kernel/class_hierarchy.dart' show ClassHierarchy;
+import 'package:kernel/class_hierarchy.dart'
+    show ClassHierarchy, ClosedWorldClassHierarchy;
+
+import 'package:kernel/core_types.dart' show CoreTypes;
 
 import 'package:kernel/kernel.dart'
     show
@@ -32,6 +36,7 @@ import 'package:kernel/kernel.dart'
         ProcedureKind,
         ReturnStatement,
         Source,
+        Supertype,
         TreeNode,
         TypeParameter;
 
@@ -44,7 +49,7 @@ import '../api_prototype/incremental_kernel_generator.dart'
 
 import '../api_prototype/memory_file_system.dart' show MemoryFileSystem;
 
-import 'builder/builder.dart' show LibraryBuilder;
+import 'builder/builder.dart' show Builder, ClassBuilder, LibraryBuilder;
 
 import 'builder_graph.dart' show BuilderGraph;
 
@@ -68,9 +73,9 @@ import 'fasta_codes.dart'
 
 import 'hybrid_file_system.dart' show HybridFileSystem;
 
-import 'kernel/kernel_library_builder.dart' show KernelLibraryBuilder;
+import 'kernel/kernel_builder.dart' show ClassHierarchyBuilder;
 
-import 'kernel/kernel_shadow_ast.dart' show VariableDeclarationJudgment;
+import 'kernel/kernel_shadow_ast.dart' show VariableDeclarationImpl;
 
 import 'kernel/kernel_target.dart' show KernelTarget;
 
@@ -90,6 +95,8 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
   final Ticker ticker;
 
   final bool outlineOnly;
+  bool trackNeededDillLibraries = false;
+  Set<Library> neededDillLibraries;
 
   Set<Uri> invalidatedUris = new Set<Uri>();
 
@@ -242,7 +249,7 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
 
         // Remove component problems for libraries we don't reuse.
         if (remainingComponentProblems.isNotEmpty) {
-          Library lib = builder.target;
+          Library lib = builder.library;
           removeLibraryFromRemainingComponentProblems(lib, uriTranslator);
         }
       }
@@ -250,7 +257,7 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
       if (removedDillBuilders) {
         dillLoadedData.loader.libraries.clear();
         for (LibraryBuilder builder in dillLoadedData.loader.builders.values) {
-          dillLoadedData.loader.libraries.add(builder.target);
+          dillLoadedData.loader.libraries.add(builder.library);
         }
       }
 
@@ -276,7 +283,7 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
       if (hierarchy != null) {
         List<Library> removedLibraries = new List<Library>();
         for (LibraryBuilder builder in notReusedLibraries) {
-          Library lib = builder.target;
+          Library lib = builder.library;
           removedLibraries.add(lib);
         }
         hierarchy.applyTreeChanges(removedLibraries, const []);
@@ -301,6 +308,29 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
           uriTranslator);
       userCode.loader.hierarchy = hierarchy;
 
+      if (trackNeededDillLibraries) {
+        // Reset dill loaders and kernel class hierarchy.
+        for (LibraryBuilder builder in dillLoadedData.loader.builders.values) {
+          if (builder is DillLibraryBuilder) {
+            if (builder.isBuiltAndMarked) {
+              // Clear cached calculations in classes which upon calculation can
+              // mark things as needed.
+              for (Builder builder in builder.scope.local.values) {
+                if (builder is DillClassBuilder) {
+                  builder.supertype = null;
+                  builder.interfaces = null;
+                }
+              }
+              builder.isBuiltAndMarked = false;
+            }
+          }
+        }
+
+        if (hierarchy is ClosedWorldClassHierarchy) {
+          hierarchy.resetUsed();
+        }
+      }
+
       for (LibraryBuilder library in reusedLibraries) {
         userCode.loader.builders[library.uri] = library;
         if (library.uri.scheme == "dart" && library.uri.path == "core") {
@@ -324,8 +354,23 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
         componentWithDill =
             await userCode.buildComponent(verify: c.options.verify);
       }
+      hierarchy ??= userCode.loader.hierarchy;
 
       recordNonFullComponentForTesting(componentWithDill);
+      if (trackNeededDillLibraries) {
+        // Which dill builders were built?
+        neededDillLibraries = new Set<Library>();
+        for (LibraryBuilder builder in dillLoadedData.loader.builders.values) {
+          if (builder is DillLibraryBuilder) {
+            if (builder.isBuiltAndMarked) {
+              neededDillLibraries.add(builder.library);
+            }
+          }
+        }
+
+        updateNeededDillLibrariesWithHierarchy(
+            hierarchy, userCode.loader.builderHierarchy);
+      }
 
       if (componentWithDill != null) {
         this.invalidatedUris.clear();
@@ -355,7 +400,7 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
         allLibraries = outputLibraries.toSet();
         if (!c.options.omitPlatform) {
           for (int i = 0; i < platformBuilders.length; i++) {
-            Library lib = platformBuilders[i].target;
+            Library lib = platformBuilders[i].library;
             outputLibraries.add(lib);
           }
         }
@@ -388,12 +433,88 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
     });
   }
 
+  @override
+  CoreTypes getCoreTypes() => userCode?.loader?.coreTypes;
+
+  @override
+  ClassHierarchy getClassHierarchy() => userCode?.loader?.hierarchy;
+
+  /// Allows for updating the list of needed libraries.
+  ///
+  /// Useful if a class hierarchy has been used externally.
+  /// Currently there are two different class hierarchies which is unfortunate.
+  /// For now this method allows the 'ClassHierarchyBuilder' to be null.
+  ///
+  /// TODO(jensj,CFE in general): Eventually we should get to a point where we
+  /// only have one class hierarchy.
+  /// TODO(jensj): This could probably be a utility method somewhere instead
+  /// (though handling of the case where all bets are off should probably still
+  /// live locally).
+  void updateNeededDillLibrariesWithHierarchy(
+      ClassHierarchy hierarchy, ClassHierarchyBuilder builderHierarchy) {
+    if (hierarchy is ClosedWorldClassHierarchy && !hierarchy.allBetsOff) {
+      neededDillLibraries ??= new Set<Library>();
+      Set<Class> classes = new Set<Class>();
+      List<Class> worklist = new List<Class>();
+      // Get all classes touched by kernel class hierarchy.
+      List<Class> usedClasses = hierarchy.getUsedClasses();
+      worklist.addAll(usedClasses);
+      classes.addAll(usedClasses);
+
+      // Get all classes touched by fasta class hierarchy.
+      if (builderHierarchy != null) {
+        for (Class c in builderHierarchy.nodes.keys) {
+          if (classes.add(c)) worklist.add(c);
+        }
+      }
+
+      // Get all supers etc.
+      while (worklist.isNotEmpty) {
+        Class c = worklist.removeLast();
+        for (Supertype supertype in c.implementedTypes) {
+          if (classes.add(supertype.classNode)) {
+            worklist.add(supertype.classNode);
+          }
+        }
+        if (c.mixedInType != null) {
+          if (classes.add(c.mixedInType.classNode)) {
+            worklist.add(c.mixedInType.classNode);
+          }
+        }
+        if (c.supertype != null) {
+          if (classes.add(c.supertype.classNode)) {
+            worklist.add(c.supertype.classNode);
+          }
+        }
+      }
+
+      // Add any libraries that was used or was in the "parent-chain" of a
+      // used class.
+      for (Class c in classes) {
+        Library library = c.enclosingLibrary;
+        // Only add if loaded from a dill file.
+        if (dillLoadedData.loader.builders.containsKey(library.importUri)) {
+          neededDillLibraries.add(library);
+        }
+      }
+    } else {
+      // Cannot track in other kernel class hierarchies or
+      // if all bets are off: Add everything.
+      neededDillLibraries = new Set<Library>();
+      for (LibraryBuilder builder in dillLoadedData.loader.builders.values) {
+        if (builder is DillLibraryBuilder) {
+          neededDillLibraries.add(builder.library);
+        }
+      }
+    }
+  }
+
   /// Internal method.
   void invalidateNotKeptUserBuilders(Set<Uri> invalidatedUris) {
     if (modulesToLoad != null && userBuilders != null) {
       Set<Library> loadedNotKept = new Set<Library>();
       for (LibraryBuilder builder in userBuilders.values) {
-        loadedNotKept.add(builder.target);
+        loadedNotKept.add(builder.library);
       }
       for (Component module in modulesToLoad) {
         loadedNotKept.removeAll(module.libraries);
@@ -405,7 +526,7 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
   }
 
   /// Internal method.
-  Future loadEnsureLoadedComponents(
+  Future<void> loadEnsureLoadedComponents(
       List<LibraryBuilder> reusedLibraries) async {
     if (modulesToLoad != null) {
       bool loadedAnything = false;
@@ -541,13 +662,13 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
 
     List<Uri> worklist = new List<Uri>();
     worklist.addAll(entries);
-    for (LibraryBuilder library in reusedLibraries) {
-      if (library.uri.scheme == "dart" && !library.isSynthetic) {
+    for (LibraryBuilder libraryBuilder in reusedLibraries) {
+      if (libraryBuilder.uri.scheme == "dart" && !libraryBuilder.isSynthetic) {
         continue;
       }
-      Library lib = library.target;
-      potentiallyReferencedLibraries[library.uri] = lib;
-      libraryMap[library.uri] = lib;
+      Library lib = libraryBuilder.library;
+      potentiallyReferencedLibraries[libraryBuilder.uri] = lib;
+      libraryMap[libraryBuilder.uri] = lib;
     }
 
     LibraryGraph graph = new LibraryGraph(libraryMap);
@@ -573,7 +694,7 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
       if (uri.scheme == "package") continue;
       LibraryBuilder builder = userCode.loader.builders.remove(uri);
       if (builder != null) {
-        Library lib = builder.target;
+        Library lib = builder.library;
         removedLibraries.add(lib);
         dillLoadedData.loader.builders.remove(uri);
         CompilerContext.current.uriToSource.remove(uri);
@@ -607,7 +728,8 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
     if (summaryBytes != null) {
       ticker.logMs("Read ${c.options.sdkSummary}");
       data.component = c.options.target.configureComponent(new Component());
-      new BinaryBuilder(summaryBytes, disableLazyReading: false)
+      new BinaryBuilderWithMetadata(summaryBytes,
+              disableLazyReading: false, disableLazyClassReading: true)
           .readComponent(data.component);
       ticker.logMs("Deserialized ${c.options.sdkSummary}");
       bytesLength += summaryBytes.length;
@@ -631,7 +753,8 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
 
         // We're going to output all we read here so lazy loading it
         // doesn't make sense.
-        new BinaryBuilder(initializationBytes, disableLazyReading: true)
+        new BinaryBuilderWithMetadata(initializationBytes,
+                disableLazyReading: true)
             .readComponent(data.component, checkCanonicalNames: true);
 
         // Check the any package-urls still point to the same file
@@ -724,13 +847,14 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
     assert(dillLoadedData != null && userCode != null);
 
     return await context.runInContext((_) async {
-      LibraryBuilder library =
+      LibraryBuilder libraryBuilder =
           userCode.loader.read(libraryUri, -1, accessor: userCode.loader.first);
 
-      Class kernelClass;
+      Class cls;
       if (className != null) {
-        kernelClass = library.scopeBuilder[className]?.target;
-        if (kernelClass == null) return null;
+        ClassBuilder classBuilder = libraryBuilder.scopeBuilder[className];
+        cls = classBuilder?.cls;
+        if (cls == null) return null;
       }
 
       userCode.loader.seenMessages.clear();
@@ -742,15 +866,21 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
         if (!isLegalIdentifier(name)) return null;
       }
 
-      KernelLibraryBuilder debugLibrary = new KernelLibraryBuilder(
-          libraryUri,
-          debugExprUri,
-          userCode.loader,
-          null,
-          library.scope.createNestedScope("expression"));
+      SourceLibraryBuilder debugLibrary = new SourceLibraryBuilder(
+        libraryUri,
+        debugExprUri,
+        userCode.loader,
+        null,
+        scope: libraryBuilder.scope.createNestedScope("expression"),
+        nameOrigin: libraryBuilder.library,
+      );
+      debugLibrary.setLanguageVersion(
+          libraryBuilder.library.languageVersionMajor,
+          libraryBuilder.library.languageVersionMinor);
 
-      if (library is DillLibraryBuilder) {
-        for (LibraryDependency dependency in library.target.dependencies) {
+      if (libraryBuilder is DillLibraryBuilder) {
+        for (LibraryDependency dependency
+            in libraryBuilder.library.dependencies) {
           if (!dependency.isImport) continue;
 
           List<Combinator> combinators;
@@ -759,10 +889,10 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
             combinators ??= <Combinator>[];
 
             combinators.add(combinator.isShow
-                ? new Combinator.show(
-                    combinator.names, combinator.fileOffset, library.fileUri)
-                : new Combinator.hide(
-                    combinator.names, combinator.fileOffset, library.fileUri));
+                ? new Combinator.show(combinator.names, combinator.fileOffset,
+                    libraryBuilder.fileUri)
+                : new Combinator.hide(combinator.names, combinator.fileOffset,
+                    libraryBuilder.fileUri));
           }
 
           debugLibrary.addImport(
@@ -788,7 +918,7 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
       FunctionNode parameters = new FunctionNode(null,
           typeParameters: typeDefinitions,
           positionalParameters: definitions.keys
-              .map((name) => new VariableDeclarationJudgment(name, 0))
+              .map((name) => new VariableDeclarationImpl(name, 0))
               .toList());
 
       debugLibrary.build(userCode.loader.coreLibrary, modifyTarget: false);
@@ -803,13 +933,13 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
         ..parent = parameters;
 
       procedure.fileUri = debugLibrary.fileUri;
-      procedure.parent = className != null ? kernelClass : library.target;
+      procedure.parent = className != null ? cls : libraryBuilder.library;
 
       userCode.uriToSource.remove(debugExprUri);
       userCode.loader.sourceBytes.remove(debugExprUri);
 
       // Make sure the library has a canonical name.
-      Component c = new Component(libraries: [debugLibrary.target]);
+      Component c = new Component(libraries: [debugLibrary.library]);
       c.computeCanonicalNames();
 
       userCode.runProcedureTransformations(procedure);
@@ -860,31 +990,31 @@ class IncrementalCompiler implements IncrementalKernelGenerator {
       return false;
     }
 
-    addBuilderAndInvalidateUris(Uri uri, LibraryBuilder library) {
-      if (uri.scheme == "dart" && !library.isSynthetic) {
-        result.add(library);
+    addBuilderAndInvalidateUris(Uri uri, LibraryBuilder libraryBuilder) {
+      if (uri.scheme == "dart" && !libraryBuilder.isSynthetic) {
+        result.add(libraryBuilder);
         return;
       }
-      builders[uri] = library;
-      if (isInvalidated(uri, library.target.fileUri)) {
+      builders[uri] = libraryBuilder;
+      if (isInvalidated(uri, libraryBuilder.library.fileUri)) {
         invalidatedImportUris.add(uri);
       }
-      if (library is SourceLibraryBuilder) {
-        for (LibraryBuilder part in library.parts) {
+      if (libraryBuilder is SourceLibraryBuilder) {
+        for (LibraryBuilder part in libraryBuilder.parts) {
           if (isInvalidated(part.uri, part.fileUri)) {
             invalidatedImportUris.add(part.uri);
             builders[part.uri] = part;
           }
         }
-      } else if (library is DillLibraryBuilder) {
-        for (LibraryPart part in library.target.parts) {
-          Uri partUri = library.uri.resolve(part.partUri);
-          Uri fileUri =
-              getPartFileUri(library.library.fileUri, part, uriTranslator);
+      } else if (libraryBuilder is DillLibraryBuilder) {
+        for (LibraryPart part in libraryBuilder.library.parts) {
+          Uri partUri = libraryBuilder.uri.resolve(part.partUri);
+          Uri fileUri = getPartFileUri(
+              libraryBuilder.library.fileUri, part, uriTranslator);
 
           if (isInvalidated(partUri, fileUri)) {
             invalidatedImportUris.add(partUri);
-            builders[partUri] = library;
+            builders[partUri] = libraryBuilder;
           }
         }
       }

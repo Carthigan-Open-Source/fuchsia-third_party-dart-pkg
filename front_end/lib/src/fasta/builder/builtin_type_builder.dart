@@ -4,19 +4,28 @@
 
 library fasta.builtin_type_builder;
 
-import 'builder.dart' show LibraryBuilder, TypeBuilder, TypeDeclarationBuilder;
+import 'package:kernel/ast.dart' show DartType, Nullability;
 
-abstract class BuiltinTypeBuilder<T extends TypeBuilder, R>
-    extends TypeDeclarationBuilder<T, R> {
-  final R type;
+import 'builder.dart' show LibraryBuilder, NullabilityBuilder, TypeBuilder;
+
+import 'type_declaration_builder.dart';
+
+abstract class BuiltinTypeBuilder extends TypeDeclarationBuilderImpl {
+  final DartType type;
 
   BuiltinTypeBuilder(
       String name, this.type, LibraryBuilder compilationUnit, int charOffset)
       : super(null, 0, name, compilationUnit, charOffset);
 
-  R buildType(LibraryBuilder library, List<T> arguments) => type;
+  DartType buildType(LibraryBuilder library,
+      NullabilityBuilder nullabilityBuilder, List<TypeBuilder> arguments) {
+    // TODO(dmitryas): Use [nullabilityBuilder].
+    return type;
+  }
 
-  R buildTypesWithBuiltArguments(LibraryBuilder library, List<R> arguments) {
+  DartType buildTypesWithBuiltArguments(LibraryBuilder library,
+      Nullability nullability, List<DartType> arguments) {
+    // TODO(dmitryas): Use [nullability].
     return type;
   }
 

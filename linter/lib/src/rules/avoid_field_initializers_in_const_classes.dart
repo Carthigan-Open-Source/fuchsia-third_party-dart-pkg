@@ -45,9 +45,9 @@ class AvoidFieldInitializersInConstClasses extends LintRule
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addFieldDeclaration(this, visitor);
     registry.addConstructorFieldInitializer(this, visitor);
   }
@@ -77,7 +77,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitConstructorFieldInitializer(ConstructorFieldInitializer node) {
-    final ConstructorDeclaration constructor = node.parent;
+    final constructor = node.parent as ConstructorDeclaration;
     if (constructor.constKeyword == null) return;
     // no lint if several constructors
     final constructorCount = constructor
@@ -87,8 +87,8 @@ class _Visitor extends SimpleAstVisitor<void> {
         .length;
     if (constructorCount > 1) return;
 
-    final visitor = new HasParameterReferenceVisitor(
-        constructor.parameters.parameterElements);
+    final visitor =
+        HasParameterReferenceVisitor(constructor.parameters.parameterElements);
     node.expression.accept(visitor);
     if (!visitor.useParameter) {
       rule.reportLint(node);

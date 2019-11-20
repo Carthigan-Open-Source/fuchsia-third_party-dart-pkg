@@ -16,6 +16,7 @@ const _knownFeatures = <String, ExperimentalFeature>{
   EnableString.set_literals: ExperimentalFeatures.set_literals,
   EnableString.spread_collections: ExperimentalFeatures.spread_collections,
   EnableString.triple_shift: ExperimentalFeatures.triple_shift,
+  EnableString.variance: ExperimentalFeatures.variance,
 
   // ignore: deprecated_member_use_from_same_package
   EnableString.bogus_disabled: ExperimentalFeatures.bogus_disabled,
@@ -24,13 +25,14 @@ const _knownFeatures = <String, ExperimentalFeature>{
 };
 
 List<bool> _buildExperimentalFlagsArray() => <bool>[
-      IsEnabledByDefault.constant_update_2018,
+      true, // constant-update-2018
       true, // control-flow-collections
-      IsEnabledByDefault.extension_methods,
+      true, // extension-methods
       IsEnabledByDefault.non_nullable,
       true, // set-literals
       true, // spread-collections
       IsEnabledByDefault.triple_shift,
+      IsEnabledByDefault.variance,
       false, // bogus-disabled
       true, // bogus-enabled
     ];
@@ -59,6 +61,9 @@ class EnableString {
   /// String to enable the experiment "triple-shift"
   static const String triple_shift = 'triple-shift';
 
+  /// String to enable the experiment "variance"
+  static const String variance = 'variance';
+
   /// String to enable the experiment "bogus-disabled"
   @deprecated
   static const String bogus_disabled = 'bogus-disabled';
@@ -74,7 +79,8 @@ class ExperimentalFeatures {
       EnableString.constant_update_2018,
       IsEnabledByDefault.constant_update_2018,
       IsExpired.constant_update_2018,
-      'Enhanced constant expressions');
+      'Enhanced constant expressions',
+      firstSupportedVersion: '2.4.1');
 
   static const control_flow_collections = const ExperimentalFeature(
       1,
@@ -89,7 +95,8 @@ class ExperimentalFeatures {
       EnableString.extension_methods,
       IsEnabledByDefault.extension_methods,
       IsExpired.extension_methods,
-      'Extension Methods');
+      'Extension Methods',
+      firstSupportedVersion: '2.6.0');
 
   static const non_nullable = const ExperimentalFeature(
       3,
@@ -121,9 +128,12 @@ class ExperimentalFeatures {
       IsExpired.triple_shift,
       'Triple-shift operator');
 
+  static const variance = const ExperimentalFeature(7, EnableString.variance,
+      IsEnabledByDefault.variance, IsExpired.variance, 'Sound variance.');
+
   @deprecated
   static const bogus_disabled = const ExperimentalFeature(
-      7,
+      8,
       // ignore: deprecated_member_use_from_same_package
       EnableString.bogus_disabled,
       IsEnabledByDefault.bogus_disabled,
@@ -132,7 +142,7 @@ class ExperimentalFeatures {
 
   @deprecated
   static const bogus_enabled = const ExperimentalFeature(
-      8,
+      9,
       // ignore: deprecated_member_use_from_same_package
       EnableString.bogus_enabled,
       IsEnabledByDefault.bogus_enabled,
@@ -145,13 +155,13 @@ class ExperimentalFeatures {
 /// enabled by default.
 class IsEnabledByDefault {
   /// Default state of the experiment "constant-update-2018"
-  static const bool constant_update_2018 = false;
+  static const bool constant_update_2018 = true;
 
   /// Default state of the experiment "control-flow-collections"
   static const bool control_flow_collections = true;
 
   /// Default state of the experiment "extension-methods"
-  static const bool extension_methods = false;
+  static const bool extension_methods = true;
 
   /// Default state of the experiment "non-nullable"
   static const bool non_nullable = false;
@@ -164,6 +174,9 @@ class IsEnabledByDefault {
 
   /// Default state of the experiment "triple-shift"
   static const bool triple_shift = false;
+
+  /// Default state of the experiment "variance"
+  static const bool variance = false;
 
   /// Default state of the experiment "bogus-disabled"
   @deprecated
@@ -179,7 +192,7 @@ class IsEnabledByDefault {
 /// value in [IsEnabledByDefault]).
 class IsExpired {
   /// Expiration status of the experiment "constant-update-2018"
-  static const bool constant_update_2018 = false;
+  static const bool constant_update_2018 = true;
 
   /// Expiration status of the experiment "control-flow-collections"
   static const bool control_flow_collections = true;
@@ -198,6 +211,9 @@ class IsExpired {
 
   /// Expiration status of the experiment "triple-shift"
   static const bool triple_shift = false;
+
+  /// Expiration status of the experiment "variance"
+  static const bool variance = false;
 
   /// Expiration status of the experiment "bogus-disabled"
   static const bool bogus_disabled = true;
@@ -239,6 +255,9 @@ mixin _CurrentState {
 
   /// Current state for the flag "triple-shift"
   bool get triple_shift => isEnabled(ExperimentalFeatures.triple_shift);
+
+  /// Current state for the flag "variance"
+  bool get variance => isEnabled(ExperimentalFeatures.variance);
 
   bool isEnabled(covariant ExperimentalFeature feature);
 }

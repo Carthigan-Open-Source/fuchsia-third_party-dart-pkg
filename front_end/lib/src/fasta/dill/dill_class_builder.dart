@@ -7,25 +7,20 @@ library fasta.dill_class_builder;
 import 'package:kernel/ast.dart'
     show Class, DartType, Member, Supertype, TypeParameter;
 
+import '../builder/class_builder.dart';
+
 import '../problems.dart' show unimplemented;
 
 import '../kernel/kernel_builder.dart'
-    show
-        KernelClassBuilder,
-        KernelTypeBuilder,
-        KernelTypeVariableBuilder,
-        LibraryBuilder,
-        MemberBuilder,
-        Scope,
-        TypeVariableBuilder;
+    show TypeBuilder, LibraryBuilder, MemberBuilder, Scope, TypeVariableBuilder;
 
-import '../modifier.dart' show abstractMask;
+import '../modifier.dart' show abstractMask, namedMixinApplicationMask;
 
 import 'dill_library_builder.dart' show DillLibraryBuilder;
 
 import 'dill_member_builder.dart' show DillMemberBuilder;
 
-class DillClassBuilder extends KernelClassBuilder {
+class DillClassBuilder extends ClassBuilderImpl {
   final Class cls;
 
   DillClassBuilder(Class cls, DillLibraryBuilder parent)
@@ -37,9 +32,16 @@ class DillClassBuilder extends KernelClassBuilder {
             null,
             null,
             null,
-            new Scope(<String, MemberBuilder>{}, <String, MemberBuilder>{},
-                parent.scope, "class ${cls.name}", isModifiable: false),
-            new Scope(<String, MemberBuilder>{}, null, null, cls.name,
+            null,
+            new Scope(
+                local: <String, MemberBuilder>{},
+                setters: <String, MemberBuilder>{},
+                parent: parent.scope,
+                debugName: "class ${cls.name}",
+                isModifiable: false),
+            new Scope(
+                local: <String, MemberBuilder>{},
+                debugName: cls.name,
                 isModifiable: false),
             parent,
             cls.fileOffset);
@@ -55,8 +57,8 @@ class DillClassBuilder extends KernelClassBuilder {
 
   Uri get fileUri => cls.fileUri;
 
-  KernelTypeBuilder get supertype {
-    KernelTypeBuilder supertype = super.supertype;
+  TypeBuilder get supertype {
+    TypeBuilder supertype = super.supertype;
     if (supertype == null) {
       Supertype targetSupertype = cls.supertype;
       if (targetSupertype == null) return null;
@@ -86,7 +88,7 @@ class DillClassBuilder extends KernelClassBuilder {
 
   @override
   List<DartType> buildTypeArguments(
-      LibraryBuilder library, List<KernelTypeBuilder> arguments) {
+      LibraryBuilder library, List<TypeBuilder> arguments) {
     // For performance reasons, [typeVariables] aren't restored from [target].
     // So, if [arguments] is null, the default types should be retrieved from
     // [cls.typeParameters].
@@ -113,15 +115,15 @@ class DillClassBuilder extends KernelClassBuilder {
   /// superclass.
   bool get isMixinApplication => cls.isMixinApplication;
 
-  KernelTypeBuilder get mixedInType {
+  TypeBuilder get mixedInType {
     return computeTypeBuilder(library, cls.mixedInType);
   }
 
-  List<KernelTypeBuilder> get interfaces {
+  List<TypeBuilder> get interfaces {
     if (cls.implementedTypes.isEmpty) return null;
     if (super.interfaces == null) {
-      List<KernelTypeBuilder> result =
-          new List<KernelTypeBuilder>(cls.implementedTypes.length);
+      List<TypeBuilder> result =
+          new List<TypeBuilder>(cls.implementedTypes.length);
       for (int i = 0; i < result.length; i++) {
         result[i] = computeTypeBuilder(library, cls.implementedTypes[i]);
       }
@@ -130,16 +132,23 @@ class DillClassBuilder extends KernelClassBuilder {
     return super.interfaces;
   }
 
-  void set mixedInType(KernelTypeBuilder mixin) {
+  void set mixedInType(TypeBuilder mixin) {
     unimplemented("mixedInType=", -1, null);
   }
 }
 
 int computeModifiers(Class cls) {
-  return cls.isAbstract ? abstractMask : 0;
+  int modifiers = 0;
+  if (cls.isAbstract) {
+    modifiers |= abstractMask;
+  }
+  if (cls.isMixinApplication && cls.name != null) {
+    modifiers |= namedMixinApplicationMask;
+  }
+  return modifiers;
 }
 
-KernelTypeBuilder computeTypeBuilder(
+TypeBuilder computeTypeBuilder(
     DillLibraryBuilder library, Supertype supertype) {
   return supertype == null
       ? null
@@ -152,8 +161,7 @@ List<TypeVariableBuilder> computeTypeVariableBuilders(
   List<TypeVariableBuilder> result =
       new List.filled(typeParameters.length, null);
   for (int i = 0; i < result.length; i++) {
-    result[i] =
-        new KernelTypeVariableBuilder.fromKernel(typeParameters[i], library);
+    result[i] = new TypeVariableBuilder.fromKernel(typeParameters[i], library);
   }
   return result;
 }

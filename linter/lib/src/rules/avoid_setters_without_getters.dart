@@ -59,9 +59,9 @@ class AvoidSettersWithoutGetters extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addClassDeclaration(this, visitor);
   }
 }
@@ -73,8 +73,8 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitClassDeclaration(ClassDeclaration node) {
-    final methods = node.members.where(isMethod);
-    for (MethodDeclaration method in methods) {
+    for (var member in node.members.where(isMethod)) {
+      var method = member as MethodDeclaration;
       if (method.isSetter &&
           !_hasInheritedSetter(method) &&
           !_hasGetter(method)) {

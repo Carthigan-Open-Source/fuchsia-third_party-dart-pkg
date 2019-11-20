@@ -35,11 +35,11 @@ class _LiveTest extends LiveTest {
 
   Stream<Message> get onMessage => _controller._onMessageController.stream;
 
-  Future get onComplete => _controller.completer.future;
+  Future<void> get onComplete => _controller.onComplete;
 
-  Future run() => _controller._run();
+  Future<void> run() => _controller._run();
 
-  Future close() => _controller._close();
+  Future<void> close() => _controller._close();
 
   _LiveTest(this._controller);
 }
@@ -101,7 +101,7 @@ class LiveTestController {
   final _onMessageController = StreamController<Message>.broadcast(sync: true);
 
   /// The completer for [LiveTest.onComplete];
-  final completer = Completer();
+  final completer = Completer<void>();
 
   /// Whether [run] has been called.
   var _runCalled = false;
@@ -173,7 +173,7 @@ class LiveTestController {
 
   /// A wrapper for [_onRun] that ensures that it follows the guarantees for
   /// [LiveTest.run].
-  Future _run() {
+  Future<void> _run() {
     if (_runCalled) {
       throw StateError("LiveTest.run() may not be called more than once.");
     } else if (_isClosed) {
@@ -186,9 +186,14 @@ class LiveTestController {
     return liveTest.onComplete;
   }
 
+  /// Returns a future that completes when the test is complete.
+  ///
+  /// We also wait for the state to transition to Status.complete.
+  Future<void> get onComplete => completer.future;
+
   /// A wrapper for [_onClose] that ensures that all controllers are closed.
-  Future _close() {
-    if (_isClosed) return completer.future;
+  Future<void> _close() {
+    if (_isClosed) return onComplete;
 
     _onStateChangeController.close();
     _onErrorController.close();
@@ -199,6 +204,6 @@ class LiveTestController {
       completer.complete();
     }
 
-    return completer.future;
+    return onComplete;
   }
 }

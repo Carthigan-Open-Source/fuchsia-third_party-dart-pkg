@@ -4,8 +4,9 @@
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:analyzer/dart/element/element.dart';
 import 'package:linter/src/analyzer.dart';
+
+import '../ast.dart';
 
 const _desc = r'Prefer const with constant constructors.';
 
@@ -59,9 +60,9 @@ class PreferConstConstructors extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this, context);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this, context);
     registry.addInstanceCreationExpression(this, visitor);
   }
 }
@@ -78,32 +79,19 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (!node.isConst &&
         node.staticElement != null &&
         node.staticElement.isConst) {
-      final typeProvider = context.typeProvider;
+      // Handled by analyzer hint.
+      if (hasLiteralAnnotation(node.staticElement)) {
+        return;
+      }
 
-      if (node.staticElement.enclosingElement.type == typeProvider.objectType) {
+      if (node.staticElement.enclosingElement.isDartCoreObject) {
         // Skip lint for `new Object()`, because it can be used for Id creation.
         return;
       }
 
       if (context.canBeConst(node)) {
-        // A work-around to address: #1592; remove once fixed in analyzer.
-        final collector = new _Collector();
-        node.accept(collector);
-        if (collector.foundTypeParamElement) {
-          return;
-        }
         rule.reportLint(node);
       }
-    }
-  }
-}
-
-class _Collector extends RecursiveAstVisitor<void> {
-  bool foundTypeParamElement = false;
-  @override
-  visitSimpleIdentifier(SimpleIdentifier node) {
-    if (node.staticElement is TypeParameterElement) {
-      foundTypeParamElement = true;
     }
   }
 }

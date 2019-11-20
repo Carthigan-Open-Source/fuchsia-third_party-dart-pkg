@@ -3,7 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/standard_resolution_map.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/type.dart';
@@ -132,7 +131,7 @@ class DerivedClass2 extends ClassBase with Mixin {}
 
 ''';
 
-bool _hasNonComparableOperands(BinaryExpression node) {
+bool _hasNonComparableOperands(TypeSystem typeSystem, BinaryExpression node) {
   var left = node.leftOperand;
   var leftType = left.staticType;
   var right = node.rightOperand;
@@ -142,7 +141,7 @@ bool _hasNonComparableOperands(BinaryExpression node) {
   }
   return !DartTypeUtilities.isNullLiteral(left) &&
       !DartTypeUtilities.isNullLiteral(right) &&
-      DartTypeUtilities.unrelatedTypes(leftType, rightType) &&
+      DartTypeUtilities.unrelatedTypes(typeSystem, leftType, rightType) &&
       !(_isFixNumIntX(leftType) && _isCoreInt(rightType));
 }
 
@@ -162,33 +161,29 @@ class UnrelatedTypeEqualityChecks extends LintRule implements NodeLintRule {
             group: Group.errors);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this, context.typeSystem);
     registry.addBinaryExpression(this, visitor);
   }
 }
 
 class _Visitor extends SimpleAstVisitor<void> {
-  static const String _boolClassName = 'bool';
-
   final LintRule rule;
+  final TypeSystem typeSystem;
 
-  _Visitor(this.rule);
+  _Visitor(this.rule, this.typeSystem);
 
   @override
   void visitBinaryExpression(BinaryExpression node) {
-    bool isDartCoreBoolean = resolutionMap.staticTypeForExpression(node).name ==
-            _boolClassName &&
-        resolutionMap.staticTypeForExpression(node).element?.library?.name ==
-            _dartCoreLibraryName;
+    bool isDartCoreBoolean = node.staticType.isDartCoreBool;
     if (!isDartCoreBoolean ||
         (node.operator.type != TokenType.EQ_EQ &&
             node.operator.type != TokenType.BANG_EQ)) {
       return;
     }
 
-    if (_hasNonComparableOperands(node)) {
+    if (_hasNonComparableOperands(typeSystem, node)) {
       rule.reportLint(node);
     }
   }

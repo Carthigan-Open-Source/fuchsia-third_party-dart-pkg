@@ -616,13 +616,12 @@ class FolderBasedDartSdk extends AbstractDartSdk {
    */
   LibraryMap initialLibraryMap(bool useDart2jsPaths) {
     List<String> searchedPaths = <String>[];
-    var lastStackTrace = null;
-    var lastException = null;
+    StackTrace lastStackTrace;
+    Object lastException;
     for (File librariesFile in _libraryMapLocations) {
       try {
         String contents = librariesFile.readAsStringSync();
-        return new SdkLibrariesReader(useDart2jsPaths)
-            .readFromFile(librariesFile, contents);
+        return new SdkLibrariesReader().readFromFile(librariesFile, contents);
       } catch (exception, stackTrace) {
         searchedPaths.add(librariesFile.path);
         lastException = exception;
@@ -657,7 +656,7 @@ class FolderBasedDartSdk extends AbstractDartSdk {
     }
     try {
       File file = libraryDirectory.getChildAssumingFile(library.path);
-      if (!relativePath.isEmpty) {
+      if (relativePath.isNotEmpty) {
         File relativeFile = file.parent.getChildAssumingFile(relativePath);
         if (relativeFile.path == file.path) {
           // The relative file is the library, so return a Source for the
@@ -694,7 +693,7 @@ class FolderBasedDartSdk extends AbstractDartSdk {
 
   static String getSdkProperty(ResourceProvider resourceProvider) {
     String exec = io.Platform.resolvedExecutable;
-    if (exec.length == 0) {
+    if (exec.isEmpty) {
       return null;
     }
     pathos.Context pathContext = resourceProvider.pathContext;
@@ -873,17 +872,7 @@ class SdkExtensionFinder {
  *     };
  */
 class SdkLibrariesReader {
-  /**
-   * A flag indicating whether the dart2js path should be used when it is
-   * available.
-   */
-  final bool _useDart2jsPaths;
-
-  /**
-   * Initialize a newly created library reader to use the dart2js path if
-   * [_useDart2jsPaths] is `true`.
-   */
-  SdkLibrariesReader(this._useDart2jsPaths);
+  SdkLibrariesReader([@deprecated bool useDart2jsPaths]);
 
   /**
    * Return the library map read from the given [file], given that the content
@@ -907,7 +896,7 @@ class SdkLibrariesReader {
     Parser parser = new Parser(source, errorListener, featureSet: featureSet);
     CompilationUnit unit = parser.parseCompilationUnit(scanner.tokenize());
     SdkLibrariesReader_LibraryBuilder libraryBuilder =
-        new SdkLibrariesReader_LibraryBuilder(_useDart2jsPaths);
+        new SdkLibrariesReader_LibraryBuilder(true);
     // If any syntactic errors were found then don't try to visit the AST
     // structure.
     if (!errorListener.errorReported) {

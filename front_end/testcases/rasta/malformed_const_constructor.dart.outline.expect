@@ -24,8 +24,8 @@ import self as self;
 import "dart:core" as core;
 
 class A extends core::Object {
-  field dynamic x;
-  constructor •() → self::A
+  field core::String* x;
+  constructor •() → self::A*
     ;
 }
 static method main() → dynamic

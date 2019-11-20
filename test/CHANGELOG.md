@@ -1,3 +1,77 @@
+## 1.9.4
+
+* Extend the timeout for synthetic tests, e.g. `tearDownAll`.
+* Depend on the latest `package:test_core`.
+* Depend on the latest `package:test_api`.
+
+## 1.9.3
+
+* Depend on the latest `package:test_core`.
+* Support the latest `package:analyzer`.
+* Update to latest `package:matcher`. Improves output for instances of private
+  classes.
+
+## 1.9.2
+
+* Depend on the latest `package:test_api` and `package:test_core`.
+* While using `solo` tests that are not run will now be reported as skipped.
+
+## 1.9.1
+
+* Depend on latest `test_core`.
+
+## 1.9.0
+
+* Implement code coverage collection for VM based tests
+
+## 1.8.0
+
+* Expose the previously hidden sharding arguments
+  * `--total-shards` specifies how many shards the suite should
+    be split into
+  * `--shard-index` specifies which shard should be run
+
+## 1.7.0
+
+* Add a `--debug` flag for running the VM/Chrome in debug mode.
+
+## 1.6.11
+
+* Depend on the latest `test_core` and `test_api`.
+
+## 1.6.10
+
+* Depend on the latest `test_core`.
+
+## 1.6.9
+
+* Add `--disable-dev-shm-usage` to the default Chrome flags.
+
+## 1.6.8
+
+* Depend on the latest `test_core` and `test_api`.
+
+## 1.6.7
+
+* Allow `analyzer` version `0.38.x`.
+
+## 1.6.6
+
+* Pass `--server-mode` to dart2js instead of `--categories=Server` to fix a
+  warning about the flag deprecation.
+* Drop dependency on `pub_semver`.
+* Fix issue with the latest `Utf8Decoder` and the `node` platform.
+
+## 1.6.5
+
+* Depend on the latest `test_core`.
+* Depend on the latest `package:analyzer`.
+
+## 1.6.4
+
+* Don't swallow exceptions from callbacks in `expectAsync*`.
+* Internal cleanup - fix lints.
+
 ## 1.6.3
 
 * Depend on latests `package:test_core`.
@@ -478,7 +552,7 @@
 * Automatically configure the [`term_glyph`][term_glyph] package to use ASCII
   glyphs when the test runner is running on Windows.
 
-[term_glyph]: https://pub.dartlang.org/packages/term_glyph
+[term_glyph]: https://pub.dev/packages/term_glyph
 
 * Deprecate the `throws` matcher in favor of `throwsA()`.
 

@@ -4,39 +4,56 @@
 
 library fasta.type_declaration_builder;
 
+import 'package:kernel/ast.dart' show DartType, Nullability;
+
 import 'builder.dart'
     show
-        Declaration,
+        Builder,
         LibraryBuilder,
         MetadataBuilder,
-        ModifierBuilder,
+        NullabilityBuilder,
         TypeBuilder;
 
-abstract class TypeDeclarationBuilder<T extends TypeBuilder, R>
-    extends ModifierBuilder {
+import 'modifier_builder.dart';
+
+abstract class TypeDeclarationBuilder implements ModifierBuilder {
+  void set parent(Builder value);
+
+  List<MetadataBuilder> get metadata;
+
+  int get typeVariablesCount => 0;
+
+  DartType buildType(LibraryBuilder library,
+      NullabilityBuilder nullabilityBuilder, List<TypeBuilder> arguments);
+
+  /// [arguments] have already been built.
+  DartType buildTypesWithBuiltArguments(LibraryBuilder library,
+      Nullability nullability, List<DartType> arguments);
+}
+
+abstract class TypeDeclarationBuilderImpl extends ModifierBuilderImpl
+    implements TypeDeclarationBuilder {
+  @override
   final List<MetadataBuilder> metadata;
 
+  @override
   final int modifiers;
 
+  @override
   final String name;
 
-  Declaration parent;
-
-  TypeDeclarationBuilder(
-      this.metadata, this.modifiers, this.name, this.parent, int charOffset,
+  TypeDeclarationBuilderImpl(
+      this.metadata, this.modifiers, this.name, Builder parent, int charOffset,
       [Uri fileUri])
-      : super(parent, charOffset, fileUri);
+      : assert(modifiers != null),
+        super(parent, charOffset, fileUri);
 
+  @override
   bool get isTypeDeclaration => true;
 
   @override
   String get fullNameForErrors => name;
 
+  @override
   int get typeVariablesCount => 0;
-
-  R buildType(LibraryBuilder<T, Object> library, List<T> arguments);
-
-  /// [arguments] have already been built.
-  R buildTypesWithBuiltArguments(
-      LibraryBuilder<T, Object> library, List<R> arguments);
 }

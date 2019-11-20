@@ -3,7 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/standard_resolution_map.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:linter/src/analyzer.dart';
@@ -115,9 +114,9 @@ class InvariantBooleans extends LintRule implements NodeLintRule {
             group: Group.errors);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    var visitor = new _InvariantBooleansVisitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    var visitor = _InvariantBooleansVisitor(this);
     registry.addCompilationUnit(this, visitor);
   }
 }
@@ -141,14 +140,13 @@ class _InvariantBooleansVisitor extends ConditionScopeVisitor {
   @override
   visitCondition(Expression node) {
     // Right part discards reporting a subexpression already reported.
-    if (node == null ||
-        resolutionMap.staticTypeForExpression(node)?.name != 'bool') {
+    if (node?.staticType?.name != 'bool') {
       return;
     }
 
     TestedExpressions testedNodes = _findPreviousTestedExpressions(node);
     testedNodes.evaluateInvariant().forEach((ContradictoryComparisons e) {
-      final reportRule = new _ContradictionReportRule(e);
+      final reportRule = _ContradictionReportRule(e);
       reportRule
         ..reporter = rule.reporter
         ..reportLint(e.second);
@@ -170,8 +168,8 @@ class _InvariantBooleansVisitor extends ConditionScopeVisitor {
 
   TestedExpressions _findPreviousTestedExpressions(Expression node) {
     final elements = _getElementsInExpression(node);
-    Iterable<Expression> conjunctions = getTrueExpressions(elements).toSet();
-    Iterable<Expression> negations = getFalseExpressions(elements).toSet();
-    return new TestedExpressions(node, conjunctions, negations);
+    Set<Expression> conjunctions = getTrueExpressions(elements).toSet();
+    Set<Expression> negations = getFalseExpressions(elements).toSet();
+    return TestedExpressions(node, conjunctions, negations);
   }
 }

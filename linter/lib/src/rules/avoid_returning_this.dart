@@ -4,6 +4,7 @@
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:linter/src/analyzer.dart';
 import 'package:linter/src/util/dart_type_utilities.dart';
 
@@ -22,10 +23,11 @@ Returning `this` is allowed for:
 - operators
 - methods with a return type different of the current class
 - methods defined in parent classes / mixins or interfaces
+- methods defined in extensions
 
 **BAD:**
 ```
-var buffer = new StringBuffer()
+var buffer = StringBuffer()
   .write('one')
   .write('two')
   .write('three');
@@ -33,7 +35,7 @@ var buffer = new StringBuffer()
 
 **GOOD:**
 ```
-var buffer = new StringBuffer()
+var buffer = StringBuffer()
   ..write('one')
   ..write('two')
   ..write('three');
@@ -57,9 +59,9 @@ class AvoidReturningThis extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addMethodDeclaration(this, visitor);
   }
 }
@@ -72,11 +74,24 @@ class _Visitor extends SimpleAstVisitor<void> {
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
     if (node.isOperator) return;
-    if (node.declaredElement.returnType !=
-            (node.parent as ClassOrMixinDeclaration).declaredElement?.type ||
-        DartTypeUtilities.overridesMethod(node)) {
+
+    final parent = node.parent;
+    if (parent is ClassOrMixinDeclaration) {
+      if (DartTypeUtilities.overridesMethod(node)) {
+        return;
+      }
+
+      var returnType = node.declaredElement.returnType;
+      if (returnType is InterfaceType &&
+          returnType.element == parent.declaredElement) {
+      } else {
+        return;
+      }
+    } else {
+      // Ignore Extensions.
       return;
     }
+
     final body = node.body;
     if (body is BlockFunctionBody) {
       final returnStatements = DartTypeUtilities.traverseNodesInDFS(body.block,

@@ -21,8 +21,8 @@ export 'package:analyzer/src/dart/ast/token.dart';
 export 'package:analyzer/src/dart/constant/evaluation.dart'
     show ConstantEvaluationEngine, ConstantVisitor;
 export 'package:analyzer/src/dart/constant/value.dart' show DartObjectImpl;
-export 'package:analyzer/src/dart/element/inheritance_manager2.dart'
-    show InheritanceManager2, Name;
+export 'package:analyzer/src/dart/element/inheritance_manager3.dart'
+    show InheritanceManager3, Name;
 export 'package:analyzer/src/dart/error/lint_codes.dart';
 export 'package:analyzer/src/generated/engine.dart'
     show AnalysisContext, AnalysisErrorInfo;
@@ -52,14 +52,14 @@ Future<Iterable<AnalysisErrorInfo>> lintFiles(
     DartLinter linter, List<File> filesToLint) async {
   // Setup an error watcher to track whether an error was logged to stderr so
   // we can set the exit code accordingly.
-  ErrorWatchingSink errorWatcher = new ErrorWatchingSink(errorSink);
+  ErrorWatchingSink errorWatcher = ErrorWatchingSink(errorSink);
   errorSink = errorWatcher;
 
   final errors = await linter.lintFiles(filesToLint);
   if (errorWatcher.encounteredError) {
     exitCode = loggedAnalyzerErrorExitCode;
   } else if (errors.isNotEmpty) {
-    exitCode = _maxSeverity(errors, linter.options.filter);
+    exitCode = _maxSeverity(errors.toList(), linter.options.filter);
   }
 
   return errors;
@@ -84,7 +84,7 @@ int _maxSeverity(List<AnalysisErrorInfo> errors, LintFilter filter) {
 /// Facade for managing access to `analyzer` package APIs.
 class Analyzer {
   /// Shared instance.
-  static Analyzer facade = new Analyzer();
+  static Analyzer facade = Analyzer();
 
   /// Returns currently registered lint rules.
   Iterable<LintRule> get registeredRules => Registry.ruleRegistry;

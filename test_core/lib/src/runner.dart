@@ -71,10 +71,12 @@ class Runner {
 
   /// Creates a new runner based on [configuration].
   factory Runner(Configuration config) => config.asCurrent(() {
-        var engine = Engine(concurrency: config.concurrency);
+        var engine =
+            Engine(concurrency: config.concurrency, coverage: config.coverage);
 
         var reporterDetails = allReporters[config.reporter];
-        return Runner._(engine, reporterDetails.factory(config, engine));
+        return Runner._(
+            engine, reporterDetails.factory(config, engine, stdout));
       });
 
   Runner._(this._engine, this._reporter);
@@ -98,12 +100,16 @@ class Runner {
         // https://github.com/dart-lang/sdk/issues/31308 is resolved.
         if (!_silentObservatory &&
             runTimes.contains(Runtime.vm) &&
-            _config.pauseAfterLoad) {
+            _config.debug) {
           warn('You should set `SILENT_OBSERVATORY` to true when debugging the '
               'VM as it will output the observatory URL by '
               'default.\nThis breaks the various reporter contracts.'
               '\nTo set the value define '
               '`DART_VM_OPTIONS=-DSILENT_OBSERVATORY=true`.');
+        }
+
+        if (_config.coverage != null) {
+          await Directory(_config.coverage).create(recursive: true);
         }
 
         bool success;

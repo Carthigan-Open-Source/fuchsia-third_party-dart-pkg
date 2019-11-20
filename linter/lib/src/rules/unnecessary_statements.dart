@@ -54,9 +54,9 @@ class UnnecessaryStatements extends LintRule implements NodeLintRule {
             group: Group.errors);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(new _ReportNoClearEffectVisitor(this));
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(_ReportNoClearEffectVisitor(this));
     registry.addExpressionStatement(this, visitor);
     registry.addForStatement(this, visitor);
     registry.addCascadeExpression(this, visitor);
@@ -134,8 +134,8 @@ class _ReportNoClearEffectVisitor extends UnifyingAstVisitor {
   visitPrefixedIdentifier(PrefixedIdentifier node) {
     // Allow getters; getters with side effects were the main cause of false
     // positives.
-    var bestElement = node.identifier.staticElement;
-    if (bestElement is PropertyAccessorElement && !bestElement.isSynthetic) {
+    var element = node.identifier.staticElement;
+    if (element is PropertyAccessorElement && !element.isSynthetic) {
       return;
     }
 
@@ -155,8 +155,8 @@ class _ReportNoClearEffectVisitor extends UnifyingAstVisitor {
   visitPropertyAccess(PropertyAccess node) {
     // Allow getters; getters with side effects were the main cause of false
     // positives.
-    var bestElement = node.propertyName.staticElement;
-    if (bestElement is PropertyAccessorElement && !bestElement.isSynthetic) {
+    var element = node.propertyName.staticElement;
+    if (element is PropertyAccessorElement && !element.isSynthetic) {
       return;
     }
 
@@ -172,9 +172,8 @@ class _ReportNoClearEffectVisitor extends UnifyingAstVisitor {
   visitSimpleIdentifier(SimpleIdentifier node) {
     // Allow getters; getters with side effects were the main cause of false
     // positives.
-    var bestElement = node.staticElement;
-    if (node.staticElement is PropertyAccessorElement &&
-        !bestElement.isSynthetic) {
+    var element = node.staticElement;
+    if (element is PropertyAccessorElement && !element.isSynthetic) {
       return;
     }
 

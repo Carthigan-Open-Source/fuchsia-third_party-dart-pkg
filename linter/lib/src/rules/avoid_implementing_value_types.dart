@@ -57,7 +57,7 @@ class FakeSize implements Size {
 
 void main() {
   test('should not throw on a size >1Kb', () {
-    expect(() => someFunction(new FakeSize()..inBytes = 1001), returnsNormally);
+    expect(() => someFunction(FakeSize()..inBytes = 1001), returnsNormally);
   });
 }
 ```
@@ -94,9 +94,9 @@ class AvoidImplementingValueTypes extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addClassDeclaration(this, visitor);
   }
 }
@@ -119,11 +119,9 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
   }
 
-  static bool _overridesEquals(ClassElement element) =>
-      element
-          .lookUpConcreteMethod('==', element.library)
-          ?.enclosingElement
-          ?.type
-          ?.isObject ==
-      false;
+  static bool _overridesEquals(ClassElement element) {
+    var method = element.lookUpConcreteMethod('==', element.library);
+    var enclosing = method?.enclosingElement;
+    return enclosing is ClassElement && !enclosing.isDartCoreObject;
+  }
 }

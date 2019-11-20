@@ -4,14 +4,12 @@
 
 /// Common AST helpers.
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/standard_resolution_map.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:analyzer/error/listener.dart';
 import 'package:analyzer/file_system/file_system.dart';
-import 'package:analyzer/file_system/physical_file_system.dart';
 import 'package:analyzer/src/error/codes.dart'; // ignore: implementation_imports
 import 'package:analyzer/src/generated/resolver.dart'; // ignore: implementation_imports
 import 'package:linter/src/analyzer.dart';
@@ -42,9 +40,9 @@ AstNode getNodeToAnnotate(Declaration node) {
 
 bool hasErrorWithConstantVerifier(LinterContext context, AstNode node) {
   final cu = getCompilationUnit(node);
-  final listener = new HasConstErrorListener();
-  node.accept(new ConstantVerifier(
-      new ErrorReporter(listener, cu.declaredElement.source),
+  final listener = HasConstErrorListener();
+  node.accept(ConstantVerifier(
+      ErrorReporter(listener, cu.declaredElement.source),
       cu.declaredElement.library,
       context.typeProvider,
       context.declaredVariables));
@@ -53,17 +51,34 @@ bool hasErrorWithConstantVerifier(LinterContext context, AstNode node) {
 
 bool hasErrorWithConstantVisitor(LinterContext context, AstNode node) {
   final cu = getCompilationUnit(node);
-  final listener = new HasConstErrorListener();
-  node.accept(new ConstantVisitor(
-      new ConstantEvaluationEngine(
-          context.typeProvider, context.declaredVariables),
-      new ErrorReporter(listener, cu.declaredElement.source)));
+  final listener = HasConstErrorListener();
+  node.accept(ConstantVisitor(
+      ConstantEvaluationEngine(context.typeProvider, context.declaredVariables),
+      ErrorReporter(listener, cu.declaredElement.source)));
   return listener.hasConstError;
 }
 
-/// Returns `true` if this [node] has an `@override` annotation.
-bool hasOverrideAnnotation(Declaration node) =>
-    node.metadata.map((Annotation a) => a.name.name).contains('override');
+/// Returns `true` if this [element] has a `@literal` annotation.
+bool hasLiteralAnnotation(Element element) {
+  final metadata = element.metadata;
+  for (var i = 0; i < metadata.length; i++) {
+    if (metadata[i].isLiteral) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Returns `true` if this [element] has an `@override` annotation.
+bool hasOverrideAnnotation(Element element) {
+  final metadata = element.metadata;
+  for (var i = 0; i < metadata.length; i++) {
+    if (metadata[i].isOverride) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /// Returns `true` if this [node] is the child of a private compilation unit
 /// member.
@@ -71,6 +86,9 @@ bool inPrivateMember(AstNode node) {
   AstNode parent = node.parent;
   if (parent is NamedCompilationUnitMember) {
     return isPrivate(parent.name);
+  }
+  if (parent is ExtensionDeclaration) {
+    return parent.name == null || isPrivate(parent.name);
   }
   return false;
 }
@@ -83,9 +101,12 @@ bool isDefinedInLib(CompilationUnit compilationUnit) {
     return false;
   }
 
-  // TODO(devoncarew): Change to using the resource provider on the context
-  // when that is available.
-  ResourceProvider resourceProvider = PhysicalResourceProvider.INSTANCE;
+  final resourceProvider =
+      compilationUnit?.declaredElement?.session?.resourceProvider;
+  if (resourceProvider == null) {
+    return false;
+  }
+
   File file = resourceProvider.getFile(fullName);
   Folder folder = file.parent;
 
@@ -101,6 +122,34 @@ bool isDefinedInLib(CompilationUnit compilationUnit) {
   }
 
   return false;
+}
+
+/// Return the nearest enclosing pubspec file.
+File locatePubspecFile(CompilationUnit compilationUnit) {
+  String fullName = compilationUnit?.declaredElement?.source?.fullName;
+  if (fullName == null) {
+    return null;
+  }
+
+  final resourceProvider =
+      compilationUnit?.declaredElement?.session?.resourceProvider;
+  if (resourceProvider == null) {
+    return null;
+  }
+
+  File file = resourceProvider.getFile(fullName);
+  Folder folder = file.parent;
+
+  // Look for a pubspec.yaml file.
+  while (folder != null) {
+    File pubspecFile = folder.getChildAssumingFile('pubspec.yaml');
+    if (pubspecFile.exists) {
+      return pubspecFile;
+    }
+    folder = folder.parent;
+  }
+
+  return null;
 }
 
 /// Returns `true` if this element is the `==` method declaration.
@@ -149,8 +198,7 @@ bool isProtected(Declaration declaration) =>
     declaration.metadata.any((Annotation a) => a.name.name == 'protected');
 
 /// Returns `true` if the given [ClassMember] is a public method.
-bool isPublicMethod(ClassMember m) =>
-    isMethod(m) && resolutionMap.elementDeclaredByDeclaration(m).isPublic;
+bool isPublicMethod(ClassMember m) => isMethod(m) && m.declaredElement.isPublic;
 
 /// Returns `true` if the given method [declaration] is a "simple getter".
 ///
@@ -165,16 +213,15 @@ bool isSimpleGetter(MethodDeclaration declaration) {
   if (!declaration.isGetter) {
     return false;
   }
-  if (declaration.body is ExpressionFunctionBody) {
-    ExpressionFunctionBody body = declaration.body;
+  var body = declaration.body;
+  if (body is ExpressionFunctionBody) {
     return _checkForSimpleGetter(declaration, body.expression);
-  } else if (declaration.body is BlockFunctionBody) {
-    BlockFunctionBody body = declaration.body;
+  } else if (body is BlockFunctionBody) {
     Block block = body.block;
     if (block.statements.length == 1) {
-      if (block.statements[0] is ReturnStatement) {
-        ReturnStatement returnStatement = block.statements[0];
-        return _checkForSimpleGetter(declaration, returnStatement.expression);
+      var statement = block.statements[0];
+      if (statement is ReturnStatement) {
+        return _checkForSimpleGetter(declaration, statement.expression);
       }
     }
   }
@@ -196,15 +243,14 @@ bool isSimpleGetter(MethodDeclaration declaration) {
 ///
 /// where the static type of the left and right hand sides must be the same.
 bool isSimpleSetter(MethodDeclaration setter) {
-  if (setter.body is ExpressionFunctionBody) {
-    ExpressionFunctionBody body = setter.body;
+  var body = setter.body;
+  if (body is ExpressionFunctionBody) {
     return _checkForSimpleSetter(setter, body.expression);
-  } else if (setter.body is BlockFunctionBody) {
-    BlockFunctionBody body = setter.body;
+  } else if (body is BlockFunctionBody) {
     Block block = body.block;
     if (block.statements.length == 1) {
-      if (block.statements[0] is ExpressionStatement) {
-        ExpressionStatement statement = block.statements[0];
+      var statement = block.statements[0];
+      if (statement is ExpressionStatement) {
         return _checkForSimpleSetter(setter, statement.expression);
       }
     }
@@ -222,7 +268,7 @@ bool isVar(Token token) => isKeyword(token, Keyword.VAR);
 /// Uses [processor] to visit all of the children of [element].
 /// If [processor] returns `true`, then children of a child are visited too.
 void visitChildren(Element element, ElementProcessor processor) {
-  element.visitChildren(new _ElementVisitorAdapter(processor));
+  element.visitChildren(_ElementVisitorAdapter(processor));
 }
 
 bool _checkForSimpleGetter(MethodDeclaration getter, Expression expression) {
@@ -245,12 +291,12 @@ bool _checkForSimpleSetter(MethodDeclaration setter, Expression expression) {
   if (expression is! AssignmentExpression) {
     return false;
   }
-  AssignmentExpression assignment = expression;
+  AssignmentExpression assignment = expression as AssignmentExpression;
 
   var leftHandSide = assignment.leftHandSide;
   var rightHandSide = assignment.rightHandSide;
   if (leftHandSide is SimpleIdentifier && rightHandSide is SimpleIdentifier) {
-    var leftElement = resolutionMap.staticElementForIdentifier(leftHandSide);
+    var leftElement = leftHandSide.staticElement;
     if (leftElement is! PropertyAccessorElement || !leftElement.isSynthetic) {
       return false;
     }
@@ -319,7 +365,7 @@ AstNode _getNodeToAnnotate(Declaration node) {
 typedef bool ElementProcessor(Element element);
 
 class HasConstErrorListener extends AnalysisErrorListener {
-  static const List<CompileTimeErrorCode> errorCodes = const [
+  static const List<CompileTimeErrorCode> errorCodes = [
     CompileTimeErrorCode.CONST_CONSTRUCTOR_WITH_FIELD_INITIALIZED_BY_NON_CONST,
     CompileTimeErrorCode.CONST_EVAL_TYPE_BOOL,
     CompileTimeErrorCode.CONST_EVAL_TYPE_BOOL_NUM_STRING,

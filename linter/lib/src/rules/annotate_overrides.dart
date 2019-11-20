@@ -3,7 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/standard_resolution_map.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:linter/src/analyzer.dart';
@@ -54,9 +53,9 @@ class AnnotateOverrides extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this, context);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this, context);
     registry.addCompilationUnit(this, visitor);
     registry.addFieldDeclaration(this, visitor);
     registry.addMethodDeclaration(this, visitor);
@@ -65,13 +64,11 @@ class AnnotateOverrides extends LintRule implements NodeLintRule {
 
 class _Visitor extends SimpleAstVisitor<void> {
   final LintRule rule;
+  final LinterContext context;
 
-  InheritanceManager2 manager;
+  _Visitor(this.rule, this.context);
 
-  _Visitor(this.rule, LinterContext context)
-      : manager = new InheritanceManager2(context.typeSystem);
-
-  ExecutableElement getOverriddenMember(Element member) {
+  Element getOverriddenMember(Element member) {
     if (member == null) {
       return null;
     }
@@ -83,19 +80,18 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
 
     Uri libraryUri = classElement.library.source.uri;
-    return manager
-        .getInherited(classElement.type, new Name(libraryUri, member.name))
-        ?.element;
+    return context.inheritanceManager.getInherited(
+      classElement.thisType,
+      Name(libraryUri, member.name),
+    );
   }
 
   @override
   void visitFieldDeclaration(FieldDeclaration node) {
     for (VariableDeclaration field in node.fields.variables) {
-      if (field?.declaredElement != null &&
-          !resolutionMap
-              .elementDeclaredByVariableDeclaration(field)
-              .hasOverride) {
-        ExecutableElement member = getOverriddenMember(field.declaredElement);
+      var element = field.declaredElement;
+      if (element != null && !element.hasOverride) {
+        Element member = getOverriddenMember(element);
         if (member != null) {
           rule.reportLint(field);
         }
@@ -105,9 +101,9 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
-    if (node?.declaredElement != null &&
-        !resolutionMap.elementDeclaredByMethodDeclaration(node).hasOverride) {
-      ExecutableElement member = getOverriddenMember(node.declaredElement);
+    var element = node.declaredElement;
+    if (element != null && !element.hasOverride) {
+      Element member = getOverriddenMember(element);
       if (member != null) {
         rule.reportLint(node.name);
       }

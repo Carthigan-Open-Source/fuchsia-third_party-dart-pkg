@@ -17,7 +17,6 @@ import 'package:analyzer/error/listener.dart';
 import 'package:analyzer/exception/exception.dart';
 import 'package:analyzer/src/dart/ast/token.dart';
 import 'package:analyzer/src/dart/ast/utilities.dart';
-import 'package:analyzer/src/dart/constant/constant_verifier.dart';
 import 'package:analyzer/src/dart/element/element.dart';
 import 'package:analyzer/src/dart/element/type.dart';
 import 'package:analyzer/src/error/codes.dart';
@@ -717,7 +716,7 @@ class AssignmentExpressionImpl extends ExpressionImpl
   /// representing the parameter to which the value of the right operand will be
   /// bound. Otherwise, return `null`.
   ParameterElement get _staticParameterElementForRightHandSide {
-    ExecutableElement executableElement = null;
+    ExecutableElement executableElement;
     if (staticElement != null) {
       executableElement = staticElement;
     } else {
@@ -738,7 +737,7 @@ class AssignmentExpressionImpl extends ExpressionImpl
       return null;
     }
     List<ParameterElement> parameters = executableElement.parameters;
-    if (parameters.length < 1) {
+    if (parameters.isEmpty) {
       return null;
     }
     return parameters[0];
@@ -805,11 +804,6 @@ abstract class AstNodeImpl implements AstNode {
 
   Token findPrevious(Token target) =>
       util.findPrevious(beginToken, target) ?? parent?.findPrevious(target);
-
-  @override
-  @deprecated
-  E getAncestor<E extends AstNode>(Predicate<AstNode> predicate) =>
-      thisOrAncestorMatching(predicate);
 
   @override
   E getProperty<E>(String name) {
@@ -2181,11 +2175,12 @@ class CompilationUnitImpl extends AstNodeImpl implements CompilationUnit {
 ///
 ///    compilationUnitMember ::=
 ///        [ClassDeclaration]
+///      | [MixinDeclaration]
+///      | [ExtensionDeclaration]
+///      | [EnumDeclaration]
 ///      | [TypeAlias]
 ///      | [FunctionDeclaration]
-///      | [MethodDeclaration]
-///      | [VariableDeclaration]
-///      | [VariableDeclaration]
+///      | [TopLevelVariableDeclaration]
 abstract class CompilationUnitMemberImpl extends DeclarationImpl
     implements CompilationUnitMember {
   /// Initialize a newly created generic compilation unit member. Either or both
@@ -2401,6 +2396,8 @@ class ConstantAnalysisErrorListener extends AnalysisErrorListener {
     ErrorCode errorCode = error.errorCode;
     if (errorCode is CompileTimeErrorCode) {
       switch (errorCode) {
+        case CompileTimeErrorCode
+            .CONST_CONSTRUCTOR_WITH_FIELD_INITIALIZED_BY_NON_CONST:
         case CompileTimeErrorCode.CONST_EVAL_TYPE_BOOL:
         case CompileTimeErrorCode.CONST_EVAL_TYPE_BOOL_INT:
         case CompileTimeErrorCode.CONST_EVAL_TYPE_BOOL_NUM_STRING:
@@ -2410,8 +2407,7 @@ class ConstantAnalysisErrorListener extends AnalysisErrorListener {
         case CompileTimeErrorCode.CONST_EVAL_THROWS_IDBZE:
         case CompileTimeErrorCode.CONST_WITH_NON_CONST:
         case CompileTimeErrorCode.CONST_WITH_NON_CONSTANT_ARGUMENT:
-        case CompileTimeErrorCode
-            .CONST_CONSTRUCTOR_WITH_FIELD_INITIALIZED_BY_NON_CONST:
+        case CompileTimeErrorCode.CONST_WITH_TYPE_PARAMETERS:
         case CompileTimeErrorCode.INVALID_CONSTANT:
         case CompileTimeErrorCode.MISSING_CONST_IN_LIST_LITERAL:
         case CompileTimeErrorCode.MISSING_CONST_IN_MAP_LITERAL:
@@ -2573,7 +2569,7 @@ class ConstructorDeclarationImpl extends ClassMemberImpl
   Token get endToken {
     if (_body != null) {
       return _body.endToken;
-    } else if (!_initializers.isEmpty) {
+    } else if (_initializers.isNotEmpty) {
       return _initializers.endToken;
     }
     return _parameters.endToken;
@@ -3856,11 +3852,13 @@ class ExtensionDeclarationImpl extends CompilationUnitMemberImpl
   @override
   Token rightBracket;
 
+  ExtensionElement _declaredElement;
+
   ExtensionDeclarationImpl(
       CommentImpl comment,
       List<Annotation> metadata,
       this.extensionKeyword,
-      this._name,
+      SimpleIdentifierImpl name,
       TypeParameterListImpl typeParameters,
       this.onKeyword,
       TypeAnnotationImpl extendedType,
@@ -3868,13 +3866,11 @@ class ExtensionDeclarationImpl extends CompilationUnitMemberImpl
       List<ClassMember> members,
       this.rightBracket)
       : super(comment, metadata) {
+    _name = _becomeParentOf(name);
     _typeParameters = _becomeParentOf(typeParameters);
     _extendedType = _becomeParentOf(extendedType);
     _members = new NodeListImpl<ClassMember>(this, members);
   }
-
-  @override
-  Token get beginToken => extensionKeyword;
 
   @override
   Iterable<SyntacticEntity> get childEntities => new ChildEntities()
@@ -3888,10 +3884,15 @@ class ExtensionDeclarationImpl extends CompilationUnitMemberImpl
     ..add(rightBracket);
 
   @override
-  Element get declaredElement => name.staticElement;
+  ExtensionElement get declaredElement => _declaredElement;
+
+  /// Set the element declared by this declaration to the given [element].
+  set declaredElement(ExtensionElement element) {
+    _declaredElement = element;
+  }
 
   @override
-  Element get element => name.staticElement;
+  ExtensionElement get element => declaredElement;
 
   @override
   Token get endToken => rightBracket;
@@ -3904,7 +3905,7 @@ class ExtensionDeclarationImpl extends CompilationUnitMemberImpl
   }
 
   @override
-  Token get firstTokenAfterCommentAndMetadata => name.beginToken;
+  Token get firstTokenAfterCommentAndMetadata => extensionKeyword;
 
   @override
   NodeList<ClassMember> get members => _members;
@@ -3928,10 +3929,94 @@ class ExtensionDeclarationImpl extends CompilationUnitMemberImpl
 
   @override
   void visitChildren(AstVisitor visitor) {
+    super.visitChildren(visitor);
     name?.accept(visitor);
     _typeParameters?.accept(visitor);
     _extendedType?.accept(visitor);
     _members.accept(visitor);
+  }
+}
+
+/// An override to force resolution to choose a member from a specific
+/// extension.
+///
+///    extensionOverride ::=
+///        [Identifier] [TypeArgumentList]? [ArgumentList]
+class ExtensionOverrideImpl extends ExpressionImpl
+    implements ExtensionOverride {
+  /// The list of arguments to the override. In valid code this will contain a
+  /// single argument, which evaluates to the object being extended.
+  ArgumentListImpl _argumentList;
+
+  /// The name of the extension being selected.
+  IdentifierImpl _extensionName;
+
+  /// The type arguments to be applied to the extension, or `null` if no type
+  /// arguments were provided.
+  TypeArgumentListImpl _typeArguments;
+
+  @override
+  List<DartType> typeArgumentTypes;
+
+  @override
+  DartType extendedType;
+
+  ExtensionOverrideImpl(IdentifierImpl extensionName,
+      TypeArgumentListImpl typeArguments, ArgumentListImpl argumentList) {
+    _extensionName = _becomeParentOf(extensionName);
+    _typeArguments = _becomeParentOf(typeArguments);
+    _argumentList = _becomeParentOf(argumentList);
+  }
+
+  @override
+  ArgumentList get argumentList => _argumentList;
+
+  void set argumentList(ArgumentList argumentList) {
+    _argumentList = _becomeParentOf(argumentList as ArgumentListImpl);
+  }
+
+  @override
+  Token get beginToken => _extensionName?.beginToken;
+
+  @override
+  Iterable<SyntacticEntity> get childEntities => new ChildEntities()
+    ..add(_extensionName)
+    ..add(_typeArguments)
+    ..add(_argumentList);
+
+  @override
+  Token get endToken => _argumentList.endToken;
+
+  @override
+  Identifier get extensionName => _extensionName;
+
+  void set extensionName(Identifier extensionName) {
+    _extensionName = _becomeParentOf(extensionName as IdentifierImpl);
+  }
+
+  @override
+  Precedence get precedence => Precedence.postfix;
+
+  @override
+  ExtensionElement get staticElement => extensionName.staticElement;
+
+  @override
+  TypeArgumentList get typeArguments => _typeArguments;
+
+  void set typeArguments(TypeArgumentList typeArguments) {
+    _typeArguments = _becomeParentOf(typeArguments as TypeArgumentListImpl);
+  }
+
+  @override
+  E accept<E>(AstVisitor<E> visitor) {
+    return visitor.visitExtensionOverride(this);
+  }
+
+  @override
+  void visitChildren(AstVisitor visitor) {
+    _extensionName?.accept(visitor);
+    _typeArguments?.accept(visitor);
+    _argumentList?.accept(visitor);
   }
 }
 
@@ -4078,7 +4163,7 @@ class FieldFormalParameterImpl extends NormalFormalParameterImpl
   @override
   Token get beginToken {
     NodeList<Annotation> metadata = this.metadata;
-    if (!metadata.isEmpty) {
+    if (metadata.isNotEmpty) {
       return metadata.beginToken;
     } else if (covariantKeyword != null) {
       return covariantKeyword;
@@ -4622,7 +4707,6 @@ class ForPartsWithExpressionImpl extends ForPartsImpl
 
   @override
   Token get beginToken => initialization?.beginToken ?? super.beginToken;
-
   @override
   Iterable<SyntacticEntity> get childEntities => new ChildEntities()
     ..add(_initialization)
@@ -4646,12 +4730,20 @@ class ForPartsWithExpressionImpl extends ForPartsImpl
   }
 }
 
-@Deprecated('Replaced by ForStatementImpl')
-class ForStatement2Impl extends ForStatementImpl implements ForStatement2 {
+class ForStatementImpl extends StatementImpl
+    with ForMixin
+    implements ForStatement {
+  /// The body of the loop.
+  StatementImpl _body;
+
   /// Initialize a newly created for statement.
-  ForStatement2Impl(Token awaitKeyword, Token forKeyword, Token leftParenthesis,
-      ForLoopPartsImpl forLoopParts, Token rightParenthesis, StatementImpl body)
-      : super._() {
+  ForStatementImpl(
+      Token awaitKeyword,
+      Token forKeyword,
+      Token leftParenthesis,
+      ForLoopPartsImpl forLoopParts,
+      Token rightParenthesis,
+      StatementImpl body) {
     this.awaitKeyword = awaitKeyword;
     this.forKeyword = forKeyword;
     this.leftParenthesis = leftParenthesis;
@@ -4659,26 +4751,6 @@ class ForStatement2Impl extends ForStatementImpl implements ForStatement2 {
     this.rightParenthesis = rightParenthesis;
     _body = _becomeParentOf(body);
   }
-
-  @override
-  E accept<E>(AstVisitor<E> visitor) => visitor.visitForStatement2(this);
-}
-
-abstract class ForStatementImpl extends StatementImpl
-    with ForMixin
-    implements ForStatement {
-  /// The body of the loop.
-  StatementImpl _body;
-
-  /// Initialize a newly created for statement.
-  factory ForStatementImpl(
-      Token awaitKeyword,
-      Token forKeyword,
-      Token leftParenthesis,
-      ForLoopPartsImpl forLoopParts,
-      Token rightParenthesis,
-      // ignore: deprecated_member_use_from_same_package
-      StatementImpl body) = ForStatement2Impl;
 
   ForStatementImpl._();
 
@@ -5841,8 +5913,8 @@ class IndexExpressionImpl extends ExpressionImpl implements IndexExpression {
   /// index expression is part of a cascade expression.
   ExpressionImpl _target;
 
-  /// The period ("..") before a cascaded index expression, or `null` if this
-  /// index expression is not part of a cascade expression.
+  /// The period (".." | "?..") before a cascaded index expression,
+  /// or `null` if this index expression is not part of a cascade expression.
   @override
   Token period;
 
@@ -5866,7 +5938,7 @@ class IndexExpressionImpl extends ExpressionImpl implements IndexExpression {
   /// If this expression is both in a getter and setter context, the
   /// [AuxiliaryElements] will be set to hold onto the static element from the
   /// getter context.
-  AuxiliaryElements auxiliaryElements = null;
+  AuxiliaryElements auxiliaryElements;
 
   /// Initialize a newly created index expression.
   IndexExpressionImpl.forCascade(
@@ -5919,6 +5991,10 @@ class IndexExpressionImpl extends ExpressionImpl implements IndexExpression {
   bool get isCascaded => period != null;
 
   @override
+  bool get isNullAware =>
+      leftBracket.type == TokenType.QUESTION_PERIOD_OPEN_SQUARE_BRACKET;
+
+  @override
   Precedence get precedence => Precedence.postfix;
 
   @deprecated
@@ -5961,7 +6037,7 @@ class IndexExpressionImpl extends ExpressionImpl implements IndexExpression {
       return null;
     }
     List<ParameterElement> parameters = staticElement.parameters;
-    if (parameters.length < 1) {
+    if (parameters.isEmpty) {
       return null;
     }
     return parameters[0];
@@ -6109,88 +6185,6 @@ class InstanceCreationExpressionImpl extends ExpressionImpl
   @override
   E accept<E>(AstVisitor<E> visitor) =>
       visitor.visitInstanceCreationExpression(this);
-
-  /// Return `true` if it would be valid for this instance creation expression
-  /// to have a keyword of `const`. It is valid if
-  ///
-  /// * the invoked constructor is a `const` constructor,
-  /// * all of the arguments are, or could be, constant expressions, and
-  /// * the evaluation of the constructor would not produce an exception.
-  ///
-  /// Note that this method will return `false` if the AST has not been resolved
-  /// because without resolution it cannot be determined whether the constructor
-  /// is a `const` constructor.
-  ///
-  /// Also note that this method can cause constant evaluation to occur, which
-  /// can be computationally expensive.
-  ///
-  /// Deprecated: Use `LinterContext.canBeConst` instead.
-  @deprecated
-  bool canBeConst() {
-    //
-    // Verify that the invoked constructor is a const constructor.
-    //
-    ConstructorElement element = staticElement;
-    if (element == null || !element.isConst) {
-      return false;
-    }
-    //
-    // Verify that all of the arguments are, or could be, constant expressions.
-    //
-    for (Expression argument in argumentList.arguments) {
-      argument = argument.unParenthesized;
-      if (argument is NamedExpression) {
-        argument = (argument as NamedExpression).expression.unParenthesized;
-      }
-      if (argument is InstanceCreationExpression) {
-        if (!argument.isConst) {
-          return false;
-        }
-      } else if (argument is TypedLiteral) {
-        if (!argument.isConst) {
-          return false;
-        }
-      } else if (argument is LiteralImpl) {
-        if (argument is StringInterpolation) {
-          return false;
-        } else if (argument is AdjacentStrings) {
-          for (StringLiteral string in (argument as AdjacentStrings).strings) {
-            if (string is StringInterpolation) {
-              return false;
-            }
-          }
-        }
-      } else if (argument is Identifier) {
-        Element element = argument.staticElement;
-        if (element is PropertyAccessorElement && !element.variable.isConst) {
-          return false;
-        } else if (element is VariableElement && !element.isConst) {
-          return false;
-        }
-      } else {
-        return false;
-      }
-    }
-    //
-    // Verify that the evaluation of the constructor would not produce an
-    // exception.
-    //
-    Token oldKeyword = keyword;
-    ConstantAnalysisErrorListener listener =
-        new ConstantAnalysisErrorListener();
-    try {
-      keyword = new KeywordToken(Keyword.CONST, offset);
-      LibraryElement library = element.library;
-      AnalysisContext context = library.context;
-      ErrorReporter errorReporter = new ErrorReporter(listener, element.source);
-      accept(new ConstantVerifier(errorReporter, library, context.typeProvider,
-          context.declaredVariables,
-          featureSet: FeatureSet.fromEnableFlags([])));
-    } finally {
-      keyword = oldKeyword;
-    }
-    return !listener.hasConstError;
-  }
 
   @override
   void visitChildren(AstVisitor visitor) {
@@ -6561,7 +6555,7 @@ class LabeledStatementImpl extends StatementImpl implements LabeledStatement {
 
   @override
   Token get beginToken {
-    if (!_labels.isEmpty) {
+    if (_labels.isNotEmpty) {
       return _labels.beginToken;
     }
     return _statement.beginToken;
@@ -6825,10 +6819,6 @@ class ListLiteralImpl extends TypedLiteralImpl implements ListLiteral {
 
   @override
   NodeList<CollectionElement> get elements => _elements;
-
-  @override
-  @Deprecated('Replaced by elements')
-  NodeList<CollectionElement> get elements2 => _elements;
 
   @override
   Token get endToken => rightBracket;
@@ -7145,7 +7135,7 @@ class MethodInvocationImpl extends InvocationExpressionImpl
   /// The operator that separates the target from the method name, or `null`
   /// if there is no target. In an ordinary method invocation this will be a
   /// period ('.'). In a cascade section this will be the cascade operator
-  /// ('..').
+  /// ('..' | '?..').
   @override
   Token operator;
 
@@ -7194,7 +7184,12 @@ class MethodInvocationImpl extends InvocationExpressionImpl
 
   @override
   bool get isCascaded =>
-      operator != null && operator.type == TokenType.PERIOD_PERIOD;
+      operator != null &&
+      (operator.type == TokenType.PERIOD_PERIOD ||
+          operator.type == TokenType.QUESTION_PERIOD_PERIOD);
+
+  @override
+  bool get isNullAware => operator?.type == TokenType.QUESTION_PERIOD;
 
   @override
   SimpleIdentifier get methodName => _methodName;
@@ -7634,7 +7629,7 @@ class NodeListImpl<E extends AstNode> with ListMixin<E> implements NodeList<E> {
 
   @override
   Token get beginToken {
-    if (_elements.length == 0) {
+    if (_elements.isEmpty) {
       return null;
     }
     return _elements[0].beginToken;
@@ -7695,7 +7690,7 @@ class NodeListImpl<E extends AstNode> with ListMixin<E> implements NodeList<E> {
 
   @override
   bool addAll(Iterable<E> nodes) {
-    if (nodes != null && !nodes.isEmpty) {
+    if (nodes != null && nodes.isNotEmpty) {
       if (nodes is List<E>) {
         int length = nodes.length;
         for (int i = 0; i < length; i++) {
@@ -8208,7 +8203,7 @@ class PostfixExpressionImpl extends ExpressionImpl
       return null;
     }
     List<ParameterElement> parameters = staticElement.parameters;
-    if (parameters.length < 1) {
+    if (parameters.isEmpty) {
       return null;
     }
     return parameters[0];
@@ -8391,7 +8386,7 @@ class PrefixExpressionImpl extends ExpressionImpl implements PrefixExpression {
       return null;
     }
     List<ParameterElement> parameters = staticElement.parameters;
-    if (parameters.length < 1) {
+    if (parameters.isEmpty) {
       return null;
     }
     return parameters[0];
@@ -8451,7 +8446,13 @@ class PropertyAccessImpl extends ExpressionImpl implements PropertyAccess {
 
   @override
   bool get isCascaded =>
-      operator != null && operator.type == TokenType.PERIOD_PERIOD;
+      operator != null &&
+      (operator.type == TokenType.PERIOD_PERIOD ||
+          operator.type == TokenType.QUESTION_PERIOD_PERIOD);
+
+  @override
+  bool get isNullAware =>
+      operator != null && operator.type == TokenType.QUESTION_PERIOD;
 
   @override
   Precedence get precedence => Precedence.postfix;
@@ -8748,10 +8749,6 @@ class SetOrMapLiteralImpl extends TypedLiteralImpl implements SetOrMapLiteral {
   NodeList<CollectionElement> get elements => _elements;
 
   @override
-  @Deprecated('Replaced by elements')
-  NodeList<CollectionElement> get elements2 => _elements;
-
-  @override
   Token get endToken => rightBracket;
 
   @override
@@ -8859,7 +8856,7 @@ class SimpleFormalParameterImpl extends NormalFormalParameterImpl
   @override
   Token get beginToken {
     NodeList<Annotation> metadata = this.metadata;
-    if (!metadata.isEmpty) {
+    if (metadata.isNotEmpty) {
       return metadata.beginToken;
     } else if (covariantKeyword != null) {
       return covariantKeyword;
@@ -8924,7 +8921,10 @@ class SimpleIdentifierImpl extends IdentifierImpl implements SimpleIdentifier {
   /// If this expression is both in a getter and setter context, the
   /// [AuxiliaryElements] will be set to hold onto the static element from the
   /// getter context.
-  AuxiliaryElements auxiliaryElements = null;
+  AuxiliaryElements auxiliaryElements;
+
+  @override
+  List<DartType> tearOffTypeArgumentTypes;
 
   /// Initialize a newly created identifier.
   SimpleIdentifierImpl(this.token);
@@ -9203,6 +9203,10 @@ class SpreadElementImpl extends AstNodeImpl
   set expression(Expression expression) {
     _expression = _becomeParentOf(expression as ExpressionImpl);
   }
+
+  @override
+  bool get isNullAware =>
+      spreadOperator.type == TokenType.PERIOD_PERIOD_PERIOD_QUESTION;
 
   @override
   E accept<E>(AstVisitor<E> visitor) {
@@ -9629,7 +9633,7 @@ abstract class SwitchMemberImpl extends AstNodeImpl implements SwitchMember {
 
   @override
   Token get beginToken {
-    if (!_labels.isEmpty) {
+    if (_labels.isNotEmpty) {
       return _labels.beginToken;
     }
     return keyword;
@@ -9637,7 +9641,7 @@ abstract class SwitchMemberImpl extends AstNodeImpl implements SwitchMember {
 
   @override
   Token get endToken {
-    if (!_statements.isEmpty) {
+    if (_statements.isNotEmpty) {
       return _statements.endToken;
     }
     return colon;
@@ -9975,7 +9979,7 @@ class TryStatementImpl extends StatementImpl implements TryStatement {
       return _finallyBlock.endToken;
     } else if (finallyKeyword != null) {
       return finallyKeyword;
-    } else if (!_catchClauses.isEmpty) {
+    } else if (_catchClauses.isNotEmpty) {
       return _catchClauses.endToken;
     }
     return _body.endToken;

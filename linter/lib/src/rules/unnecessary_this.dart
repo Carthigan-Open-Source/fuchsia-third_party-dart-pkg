@@ -59,9 +59,9 @@ class UnnecessaryThis extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    var visitor = new _Visitor(this, context);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    var visitor = _Visitor(this, context);
     registry.addCompilationUnit(this, visitor);
     registry.addConstructorFieldInitializer(this, visitor);
   }
@@ -120,6 +120,6 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitCompilationUnit(CompilationUnit node) {
-    new _UnnecessaryThisVisitor(rule, context, node).visitCompilationUnit(node);
+    _UnnecessaryThisVisitor(rule, context, node).visitCompilationUnit(node);
   }
 }

@@ -8,6 +8,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:linter/src/analyzer.dart';
+import 'package:linter/src/util/dart_type_utilities.dart';
 
 const alwaysFalse = 'Always false because length is always greater or equal 0.';
 
@@ -50,24 +51,24 @@ class PreferIsEmpty extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this, context);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this, context);
     registry.addSimpleIdentifier(this, visitor);
   }
 
   void reportLintWithDescription(AstNode node, String description) {
     if (node != null) {
-      reporter.reportErrorForNode(new _LintCode(name, description), node, []);
+      reporter.reportErrorForNode(_LintCode(name, description), node, []);
     }
   }
 }
 
 class _LintCode extends LintCode {
-  static final registry = <String, LintCode>{};
+  static final registry = <String, _LintCode>{};
 
-  factory _LintCode(String name, String message) => registry.putIfAbsent(
-      name + message, () => new _LintCode._(name, message));
+  factory _LintCode(String name, String message) =>
+      registry.putIfAbsent(name + message, () => _LintCode._(name, message));
 
   _LintCode._(String name, String message) : super(name, message);
 }
@@ -93,30 +94,27 @@ class _Visitor extends SimpleAstVisitor<void> {
     AstNode parent = identifier.parent;
     if (parent is PropertyAccess && identifier == parent.propertyName) {
       lengthAccess = parent;
-      if (parent.target?.staticType is! InterfaceType) {
-        return;
+      var parentType = parent.target?.staticType;
+      if (parentType is InterfaceType) {
+        type = parentType;
       }
-      type = parent.target?.staticType;
     } else if (parent is PrefixedIdentifier &&
         identifier == parent.identifier) {
       lengthAccess = parent;
-      if (parent.prefix.staticType is! InterfaceType) {
-        return;
+      var parentType = parent.prefix.staticType;
+      if (parentType is InterfaceType) {
+        type = parentType;
       }
-      type = parent.prefix.staticType;
-    } else {
+    }
+
+    if (type == null) {
       return;
     }
 
     // Should be subtype of Iterable, Map or String.
-    TypeProvider typeProvider = context.typeProvider;
-    TypeSystem typeSystem = context.typeSystem;
-
-    if (typeSystem.mostSpecificTypeArgument(type, typeProvider.iterableType) ==
-            null &&
-        typeSystem.mostSpecificTypeArgument(type, typeProvider.mapType) ==
-            null &&
-        !type.element.type.isSubtypeOf(typeProvider.stringType)) {
+    if (!DartTypeUtilities.implementsInterface(type, 'Iterable', 'dart.core') &&
+        !DartTypeUtilities.implementsInterface(type, 'Map', 'dart.core') &&
+        !type.isDartCoreString) {
       return;
     }
 
@@ -129,7 +127,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (search is! BinaryExpression) {
       return;
     }
-    BinaryExpression binaryExpression = search;
+    BinaryExpression binaryExpression = search as BinaryExpression;
 
     Token operator = binaryExpression.operator;
 

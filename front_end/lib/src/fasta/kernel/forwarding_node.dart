@@ -29,33 +29,34 @@ import 'package:kernel/transformations/flags.dart' show TransformerFlag;
 
 import "package:kernel/type_algebra.dart" show Substitution;
 
+import "../builder/class_builder.dart";
+
 import "../problems.dart" show unhandled;
 
 import "../type_inference/type_inference_engine.dart"
-    show IncludesTypeParametersCovariantly;
+    show IncludesTypeParametersNonCovariantly, Variance;
 
 import "../type_inference/type_inferrer.dart" show getNamedFormal;
 
-import "kernel_builder.dart"
-    show ClassHierarchyBuilder, Declaration, DelayedMember, KernelClassBuilder;
+import 'class_hierarchy_builder.dart';
 
 class ForwardingNode {
   final ClassHierarchyBuilder hierarchy;
 
-  final KernelClassBuilder parent;
+  final ClassBuilder parent;
 
-  final Declaration combinedMemberSignatureResult;
+  final ClassMember combinedMemberSignatureResult;
 
   final ProcedureKind kind;
 
   /// A list containing the directly implemented and directly inherited
   /// procedures of the class in question.
-  final List<Declaration> _candidates;
+  final List<ClassMember> _candidates;
 
   ForwardingNode(this.hierarchy, this.parent,
       this.combinedMemberSignatureResult, this._candidates, this.kind);
 
-  Name get name => combinedMemberSignatureResult.target.name;
+  Name get name => combinedMemberSignatureResult.member.name;
 
   Class get enclosingClass => parent.cls;
 
@@ -74,7 +75,7 @@ class ForwardingNode {
   /// they would not be checked in an inherited implementation, a forwarding
   /// stub is introduced as a place to put the checks.
   Member _computeCovarianceFixes() {
-    Member interfaceMember = combinedMemberSignatureResult.target;
+    Member interfaceMember = combinedMemberSignatureResult.member;
     Substitution substitution =
         _substitutionFor(interfaceMember, enclosingClass);
     // We always create a forwarding stub when we've inherited a member from an
@@ -111,11 +112,15 @@ class ForwardingNode {
       isImplCreated = true;
     }
 
-    IncludesTypeParametersCovariantly needsCheckVisitor = enclosingClass
-            .typeParameters.isEmpty
-        ? null
-        // TODO(ahe): It may be necessary to cache this object.
-        : new IncludesTypeParametersCovariantly(enclosingClass.typeParameters);
+    IncludesTypeParametersNonCovariantly needsCheckVisitor =
+        enclosingClass.typeParameters.isEmpty
+            ? null
+            // TODO(ahe): It may be necessary to cache this object.
+            : new IncludesTypeParametersNonCovariantly(
+                enclosingClass.typeParameters,
+                // We are checking the parameter types and these are in a
+                // contravariant position.
+                initialVariance: Variance.contravariant);
     bool needsCheck(DartType type) => needsCheckVisitor == null
         ? false
         : substitution.substituteType(type).accept(needsCheckVisitor);
@@ -351,9 +356,9 @@ class ForwardingNode {
 
   /// Returns the [i]th element of [_candidates], finalizing it if necessary.
   Member getCandidateAt(int i) {
-    Declaration candidate = _candidates[i];
+    ClassMember candidate = _candidates[i];
     assert(candidate is! DelayedMember);
-    return candidate.target;
+    return candidate.member;
   }
 
   static Member _getForwardingStubSuperTarget(Procedure forwardingStub) {

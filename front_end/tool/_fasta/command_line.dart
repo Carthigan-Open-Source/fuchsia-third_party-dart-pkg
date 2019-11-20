@@ -13,6 +13,7 @@ import 'package:build_integration/file_system/single_root.dart'
 
 import 'package:front_end/src/api_prototype/compiler_options.dart'
     show CompilerOptions, parseExperimentalFlags;
+import 'package:front_end/src/api_prototype/compiler_options.dart';
 
 import 'package:front_end/src/api_prototype/experimental_flags.dart'
     show ExperimentalFlag;
@@ -248,6 +249,8 @@ const Map<String, dynamic> optionSpecification = const <String, dynamic>{
   "--omit-platform": false,
   "--fatal": ",",
   "--help": false,
+  // TODO(johnniwinther): Remove legacy option flags. Legacy mode is no longer
+  // supported.
   "--legacy": "--legacy-mode",
   "--legacy-mode": false,
   "--libraries-json": Uri,
@@ -298,11 +301,9 @@ ProcessedOptions analyzeCommandLine(
         "Can't specify both '--compile-sdk' and '--platform'.");
   }
 
-  final bool legacyMode = options["--legacy-mode"];
-
   final String targetName = options["--target"] ?? "vm";
 
-  final TargetFlags flags = new TargetFlags(legacyMode: legacyMode);
+  final TargetFlags flags = new TargetFlags();
 
   final Target target = getTarget(targetName, flags);
   if (target == null) {
@@ -312,8 +313,6 @@ ProcessedOptions analyzeCommandLine(
   }
 
   final bool noDefines = options["--no-defines"];
-
-  final bool enableAsserts = options["--enable-asserts"];
 
   final bool verify = options["--verify"];
 
@@ -353,7 +352,9 @@ ProcessedOptions analyzeCommandLine(
   }
 
   Map<ExperimentalFlag, bool> experimentalFlags = parseExperimentalFlags(
-      options["--enable-experiment"], throwCommandLineProblem);
+      parseExperimentalArguments(options["--enable-experiment"]),
+      onError: throwCommandLineProblem,
+      onWarning: print);
 
   if (programName == "compile_platform") {
     if (arguments.length != 5) {
@@ -376,9 +377,7 @@ ProcessedOptions analyzeCommandLine(
           ..setExitCodeOnProblem = true
           ..fileSystem = fileSystem
           ..packagesFileUri = packages
-          ..legacyMode = legacyMode
           ..target = target
-          ..enableAsserts = enableAsserts
           ..throwOnErrorsForDebugging = errorsAreFatal
           ..throwOnWarningsForDebugging = warningsAreFatal
           ..embedSourceText = !excludeSource
@@ -401,11 +400,32 @@ ProcessedOptions analyzeCommandLine(
 
   final Uri sdk = options["--sdk"] ?? options["--compile-sdk"];
 
+  String computePlatformDillName() {
+    switch (target.name) {
+      case 'dartdevc':
+        return 'dartdevc.dill';
+      case 'dart2js':
+        return 'dart2js_platform.dill';
+      case 'dart2js_server':
+        return 'dart2js_platform.dill';
+      case 'vm':
+        // TODO(johnniwinther): Stop generating 'vm_platform.dill' and rename
+        // 'vm_platform_strong.dill' to 'vm_platform.dill'.
+        return "vm_platform_strong.dill";
+      case 'none':
+        return "vm_platform_strong.dill";
+      default:
+        throwCommandLineProblem(
+            'Target "${target.name}" requires an explicit --platform option.');
+    }
+    return null;
+  }
+
   final Uri platform = compileSdk
       ? null
       : (options["--platform"] ??
-          computePlatformBinariesLocation(forceBuildDir: true).resolve(
-              legacyMode ? "vm_platform.dill" : "vm_platform_strong.dill"));
+          computePlatformBinariesLocation(forceBuildDir: true)
+              .resolve(computePlatformDillName()));
 
   CompilerOptions compilerOptions = new CompilerOptions()
     ..compileSdk = compileSdk
@@ -413,9 +433,7 @@ ProcessedOptions analyzeCommandLine(
     ..sdkRoot = sdk
     ..sdkSummary = platform
     ..packagesFileUri = packages
-    ..legacyMode = legacyMode
     ..target = target
-    ..enableAsserts = enableAsserts
     ..throwOnErrorsForDebugging = errorsAreFatal
     ..throwOnWarningsForDebugging = warningsAreFatal
     ..embedSourceText = !excludeSource

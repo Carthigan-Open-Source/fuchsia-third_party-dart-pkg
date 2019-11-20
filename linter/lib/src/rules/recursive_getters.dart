@@ -45,9 +45,9 @@ class RecursiveGetters extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addFunctionDeclaration(this, visitor);
     registry.addMethodDeclaration(this, visitor);
   }
@@ -79,7 +79,7 @@ class _RecursiveGetterParentVisitor extends SimpleAstVisitor<bool> {
 class _Visitor extends SimpleAstVisitor<void> {
   final LintRule rule;
 
-  final visitor = new _RecursiveGetterParentVisitor();
+  final visitor = _RecursiveGetterParentVisitor();
 
   _Visitor(this.rule);
 

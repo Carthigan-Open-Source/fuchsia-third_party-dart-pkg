@@ -3,7 +3,6 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:analyzer/dart/ast/standard_resolution_map.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:linter/src/analyzer.dart';
@@ -28,7 +27,7 @@ List<InterfaceType> _findImplementedInterfaces(InterfaceType type,
         ? accumulator
         : type.interfaces.fold(
             <InterfaceType>[type],
-            (List<InterfaceType> acc, InterfaceType e) => new List.from(acc)
+            (List<InterfaceType> acc, InterfaceType e) => List.from(acc)
               ..addAll(_findImplementedInterfaces(e, accumulator: acc)));
 
 /// Returns the first type argument on [definition], as implemented by [type].
@@ -65,7 +64,7 @@ DartType _findIterableTypeArgument(
   }
 
   return _findIterableTypeArgument(definition, type.superclass,
-      accumulator: [type]..addAll(accumulator)..addAll(implementedInterfaces));
+      accumulator: [type, ...accumulator, ...implementedInterfaces]);
 }
 
 bool _isParameterizedMethodInvocation(
@@ -80,8 +79,9 @@ bool _isParameterizedMethodInvocation(
 /// define the target, i.e. implement only [definition] and [methodName].
 abstract class UnrelatedTypesProcessors extends SimpleAstVisitor<void> {
   final LintRule rule;
+  final TypeSystem typeSystem;
 
-  UnrelatedTypesProcessors(this.rule);
+  UnrelatedTypesProcessors(this.rule, this.typeSystem);
 
   /// The type definition which this [UnrelatedTypesProcessors] is concerned
   /// with.
@@ -114,13 +114,9 @@ abstract class UnrelatedTypesProcessors extends SimpleAstVisitor<void> {
       if (classDeclaration == null) {
         targetType = null;
       } else if (classDeclaration is ClassDeclaration) {
-        targetType = resolutionMap
-            .elementDeclaredByClassDeclaration(classDeclaration)
-            ?.type;
+        targetType = classDeclaration.declaredElement?.thisType;
       } else if (classDeclaration is MixinDeclaration) {
-        targetType = resolutionMap
-            .elementDeclaredByMixinDeclaration(classDeclaration)
-            ?.type;
+        targetType = classDeclaration.declaredElement?.thisType;
       }
     }
     Expression argument = node.argumentList.arguments.first;
@@ -128,7 +124,7 @@ abstract class UnrelatedTypesProcessors extends SimpleAstVisitor<void> {
     // Finally, determine whether the type of the argument is related to the
     // type of the method target.
     if (targetType is InterfaceType &&
-        DartTypeUtilities.unrelatedTypes(argument.staticType,
+        DartTypeUtilities.unrelatedTypes(typeSystem, argument.staticType,
             _findIterableTypeArgument(definition, targetType))) {
       rule.reportLint(node);
     }

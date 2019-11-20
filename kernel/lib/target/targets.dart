@@ -10,10 +10,9 @@ import '../core_types.dart';
 final List<String> targetNames = targets.keys.toList();
 
 class TargetFlags {
-  final bool legacyMode;
   final bool trackWidgetCreation;
 
-  TargetFlags({this.legacyMode = false, this.trackWidgetCreation = false});
+  TargetFlags({this.trackWidgetCreation = false});
 }
 
 typedef Target _TargetBuilder(TargetFlags flags);
@@ -66,6 +65,15 @@ class ConstantsBackend {
   /// This method must be deterministic, i.e. it must always return the same
   /// value for the same constant value and place in the AST.
   bool shouldInlineConstant(ConstantExpression initializer) => true;
+
+  /// Whether this target supports unevaluated constants.
+  ///
+  /// If not, then trying to perform constant evaluation without an environment
+  /// raises an exception.
+  ///
+  /// This defaults to `false` since it requires additional work for a backend
+  /// to support unevaluated constants.
+  bool get supportsUnevaluatedConstants => false;
 }
 
 /// A target provides backend-specific options for generating kernel IR.
@@ -75,7 +83,22 @@ abstract class Target {
   /// A list of URIs of required libraries, not including dart:core.
   ///
   /// Libraries will be loaded in order.
-  List<String> get extraRequiredLibraries => <String>[];
+  List<String> get extraRequiredLibraries => const <String>[];
+
+  /// A list of URIs of extra required libraries when compiling the platform.
+  ///
+  /// Libraries will be loaded in order after the [extraRequiredLibraries]
+  /// above.
+  ///
+  /// Normally not needed, but can be useful if removing libraries from the
+  /// [extraRequiredLibraries] list so libraries will still be available in the
+  /// platform if having a weird mix of current and not-quite-current as can
+  /// sometimes be the case.
+  List<String> get extraRequiredLibrariesPlatform => const <String>[];
+
+  /// A list of URIs of libraries to be indexed in the CoreTypes index, not
+  /// including dart:_internal, dart:async, dart:core and dart:mirrors.
+  List<String> get extraIndexedLibraries => const <String>[];
 
   /// Additional declared variables implied by this target.
   ///
@@ -87,8 +110,6 @@ abstract class Target {
   /// Classes from the SDK whose interface is required for the modular
   /// transformations.
   Map<String, List<String>> get requiredSdkClasses => CoreTypes.requiredClasses;
-
-  bool get legacyMode;
 
   /// A derived class may change this to `true` to enable forwarders to
   /// user-defined `noSuchMethod` that are generated for each abstract member
@@ -140,6 +161,9 @@ abstract class Target {
       CoreTypes coreTypes,
       ClassHierarchy hierarchy,
       List<Library> libraries,
+      // TODO(askesc): Consider how to generally pass compiler options to
+      // transformations.
+      Map<String, String> environmentDefines,
       DiagnosticReporter diagnosticReporter,
       {void logger(String msg)});
 
@@ -197,7 +221,7 @@ abstract class Target {
   /// literals are not supported by the target, they will be desugared into
   /// explicit `Set` creation (for non-const set literals) or wrapped map
   /// literals (for const set literals).
-  bool get supportsSetLiterals => false;
+  bool get supportsSetLiterals => true;
 
   /// Builds an expression that instantiates an [Invocation] that can be passed
   /// to [noSuchMethod].
@@ -235,12 +259,18 @@ abstract class Target {
   ConstantsBackend constantsBackend(CoreTypes coreTypes);
 }
 
+class NoneConstantsBackend extends ConstantsBackend {
+  @override
+  final bool supportsUnevaluatedConstants;
+
+  const NoneConstantsBackend({this.supportsUnevaluatedConstants});
+}
+
 class NoneTarget extends Target {
   final TargetFlags flags;
 
   NoneTarget(this.flags);
 
-  bool get legacyMode => flags.legacyMode;
   String get name => 'none';
   List<String> get extraRequiredLibraries => <String>[];
   void performModularTransformationsOnLibraries(
@@ -248,6 +278,7 @@ class NoneTarget extends Target {
       CoreTypes coreTypes,
       ClassHierarchy hierarchy,
       List<Library> libraries,
+      Map<String, String> environmentDefines,
       DiagnosticReporter diagnosticReporter,
       {void logger(String msg)}) {}
 
@@ -275,5 +306,6 @@ class NoneTarget extends Target {
 
   @override
   ConstantsBackend constantsBackend(CoreTypes coreTypes) =>
-      const ConstantsBackend();
+      // TODO(johnniwinther): Should this vary with the use case?
+      const NoneConstantsBackend(supportsUnevaluatedConstants: true);
 }

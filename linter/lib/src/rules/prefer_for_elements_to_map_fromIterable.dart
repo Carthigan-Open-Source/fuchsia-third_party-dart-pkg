@@ -41,9 +41,9 @@ class PreferForElementsToMapFromIterable extends LintRule
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this, context);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this, context);
     registry.addInstanceCreationExpression(this, visitor);
   }
 }
@@ -58,7 +58,7 @@ class _Visitor extends SimpleAstVisitor<void> {
   void visitInstanceCreationExpression(InstanceCreationExpression creation) {
     ConstructorElement element = creation.staticElement;
     if (element?.name != 'fromIterable' ||
-        element.enclosingElement != context.typeProvider.mapType.element) {
+        element.enclosingElement != context.typeProvider.mapElement) {
       return;
     }
 

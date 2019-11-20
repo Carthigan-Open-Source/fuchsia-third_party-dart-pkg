@@ -6,6 +6,7 @@ import 'package:analyzer/dart/analysis/features.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/standard_ast_factory.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/source/line_info.dart';
 import 'package:analyzer/src/dart/ast/ast.dart';
@@ -19,6 +20,7 @@ import 'package:analyzer/src/summary2/ast_binary_reader.dart';
 import 'package:analyzer/src/summary2/lazy_ast.dart';
 import 'package:analyzer/src/summary2/linked_bundle_context.dart';
 import 'package:analyzer/src/summary2/reference.dart';
+import 'package:analyzer/src/summary2/type_builder.dart';
 
 /// The context of a unit - the context of the bundle, and the unit tokens.
 class LinkedUnitContext {
@@ -148,8 +150,12 @@ class LinkedUnitContext {
       }
     } else if (node is ConstructorDeclaration) {
       return LazyConstructorDeclaration.getCodeLength(this, node);
+    } else if (node is EnumConstantDeclaration) {
+      return LazyEnumConstantDeclaration.getCodeLength(this, node);
     } else if (node is EnumDeclaration) {
       return LazyEnumDeclaration.getCodeLength(this, node);
+    } else if (node is ExtensionDeclaration) {
+      return LazyExtensionDeclaration.getCodeLength(this, node);
     } else if (node is FormalParameter) {
       return LazyFormalParameter.getCodeLength(this, node);
     } else if (node is FunctionDeclaration) {
@@ -179,8 +185,12 @@ class LinkedUnitContext {
       return 0;
     } else if (node is ConstructorDeclaration) {
       return LazyConstructorDeclaration.getCodeOffset(this, node);
+    } else if (node is EnumConstantDeclaration) {
+      return LazyEnumConstantDeclaration.getCodeOffset(this, node);
     } else if (node is EnumDeclaration) {
       return LazyEnumDeclaration.getCodeOffset(this, node);
+    } else if (node is ExtensionDeclaration) {
+      return LazyExtensionDeclaration.getCodeOffset(this, node);
     } else if (node is FormalParameter) {
       return LazyFormalParameter.getCodeOffset(this, node);
     } else if (node is FunctionDeclaration) {
@@ -201,6 +211,10 @@ class LinkedUnitContext {
     throw UnimplementedError('${node.runtimeType}');
   }
 
+  int getCombinatorEnd(ShowCombinator node) {
+    return LazyCombinator.getEnd(this, node);
+  }
+
   List<ConstructorInitializer> getConstructorInitializers(
     ConstructorDeclaration node,
   ) {
@@ -215,7 +229,7 @@ class LinkedUnitContext {
 
   Iterable<ConstructorDeclaration> getConstructors(AstNode node) sync* {
     if (node is ClassOrMixinDeclaration) {
-      var members = _getClassOrMixinMembers(node);
+      var members = _getClassOrExtensionOrMixinMembers(node);
       for (var member in members) {
         if (member is ConstructorDeclaration) {
           yield member;
@@ -225,15 +239,24 @@ class LinkedUnitContext {
   }
 
   DartType getDefaultType(TypeParameter node) {
-    return LazyTypeParameter.getDefaultType(_astReader, node);
+    var type = LazyTypeParameter.getDefaultType(_astReader, node);
+    if (type is TypeBuilder) {
+      type = (type as TypeBuilder).build();
+      LazyAst.setDefaultType(node, type);
+    }
+    return type;
   }
 
   String getDefaultValueCode(AstNode node) {
     if (node is DefaultFormalParameter) {
-      LazyFormalParameter.readDefaultValue(_astReader, node);
-      return node.defaultValue?.toString();
+      return LazyFormalParameter.getDefaultValueCode(this, node);
     }
     return null;
+  }
+
+  String getDefaultValueCodeData(LinkedNode data) {
+    var informativeData = getInformativeData(data);
+    return informativeData?.defaultFormalParameter_defaultValueCode;
   }
 
   int getDirectiveOffset(Directive node) {
@@ -255,6 +278,9 @@ class LinkedUnitContext {
       return node.documentationComment;
     } else if (node is EnumDeclaration) {
       LazyEnumDeclaration.readDocumentationComment(this, node);
+      return node.documentationComment;
+    } else if (node is ExtensionDeclaration) {
+      LazyExtensionDeclaration.readDocumentationComment(this, node);
       return node.documentationComment;
     } else if (node is FunctionDeclaration) {
       LazyFunctionDeclaration.readDocumentationComment(this, node);
@@ -295,6 +321,15 @@ class LinkedUnitContext {
     return node.constants;
   }
 
+  TypeAnnotation getExtendedType(ExtensionDeclaration node) {
+    LazyExtensionDeclaration.readExtendedType(_astReader, node);
+    return node.extendedType;
+  }
+
+  String getExtensionRefName(ExtensionDeclaration node) {
+    return LazyExtensionDeclaration.get(node).refName;
+  }
+
   String getFieldFormalParameterName(AstNode node) {
     if (node is DefaultFormalParameter) {
       return getFieldFormalParameterName(node.parameter);
@@ -305,8 +340,8 @@ class LinkedUnitContext {
     }
   }
 
-  Iterable<VariableDeclaration> getFields(ClassOrMixinDeclaration node) sync* {
-    var members = _getClassOrMixinMembers(node);
+  Iterable<VariableDeclaration> getFields(CompilationUnitMember node) sync* {
+    var members = _getClassOrExtensionOrMixinMembers(node);
     for (var member in members) {
       if (member is FieldDeclaration) {
         for (var field in member.fields.variables) {
@@ -453,6 +488,9 @@ class LinkedUnitContext {
     } else if (node is EnumDeclaration) {
       LazyEnumDeclaration.readMetadata(_astReader, node);
       return node.metadata;
+    } else if (node is ExtensionDeclaration) {
+      LazyExtensionDeclaration.readMetadata(_astReader, node);
+      return node.metadata;
     } else if (node is FormalParameter) {
       LazyFormalParameter.readMetadata(_astReader, node);
       return node.metadata;
@@ -487,13 +525,11 @@ class LinkedUnitContext {
     return const <Annotation>[];
   }
 
-  Iterable<MethodDeclaration> getMethods(AstNode node) sync* {
-    if (node is ClassOrMixinDeclaration) {
-      var members = _getClassOrMixinMembers(node);
-      for (var member in members) {
-        if (member is MethodDeclaration) {
-          yield member;
-        }
+  Iterable<MethodDeclaration> getMethods(CompilationUnitMember node) sync* {
+    var members = _getClassOrExtensionOrMixinMembers(node);
+    for (var member in members) {
+      if (member is MethodDeclaration) {
+        yield member;
       }
     }
   }
@@ -511,6 +547,8 @@ class LinkedUnitContext {
       }
     } else if (node is EnumConstantDeclaration) {
       return node.name.offset;
+    } else if (node is ExtensionDeclaration) {
+      return node.name?.offset ?? -1;
     } else if (node is FormalParameter) {
       return node.identifier?.offset ?? -1;
     } else if (node is MethodDeclaration) {
@@ -617,8 +655,10 @@ class LinkedUnitContext {
       return null;
     } else if (node is DefaultFormalParameter) {
       return getTypeParameters2(node.parameter);
+    } else if (node is ExtensionDeclaration) {
+      return node.typeParameters;
     } else if (node is FieldFormalParameter) {
-      return null;
+      return node.typeParameters;
     } else if (node is FunctionDeclaration) {
       LazyFunctionDeclaration.readFunctionExpression(_astReader, node);
       return getTypeParameters2(node.functionExpression);
@@ -758,7 +798,7 @@ class LinkedUnitContext {
     } else if (node is FunctionDeclaration) {
       return node.externalKeyword != null;
     } else if (node is MethodDeclaration) {
-      return node.externalKeyword != null;
+      return node.externalKeyword != null || node.body is NativeFunctionBody;
     } else {
       throw UnimplementedError('${node.runtimeType}');
     }
@@ -804,13 +844,18 @@ class LinkedUnitContext {
     if (node is VariableDeclaration) {
       return node.isLate;
     }
-    if (node is VariableDeclarationList) {
-      return node.isLate;
-    }
     if (node is EnumConstantDeclaration) {
       return false;
     }
     throw UnimplementedError('${node.runtimeType}');
+  }
+
+  bool isNative(AstNode node) {
+    if (node is MethodDeclaration) {
+      return node.body is NativeFunctionBody;
+    } else {
+      throw UnimplementedError('${node.runtimeType}');
+    }
   }
 
   bool isSetter(AstNode node) {
@@ -856,7 +901,8 @@ class LinkedUnitContext {
 
     var kind = linkedType.kind;
     if (kind == LinkedNodeTypeKind.bottom) {
-      return BottomTypeImpl.instance;
+      var nullabilitySuffix = _nullabilitySuffix(linkedType.nullabilitySuffix);
+      return BottomTypeImpl.instance.withNullability(nullabilitySuffix);
     } else if (kind == LinkedNodeTypeKind.dynamic_) {
       return DynamicTypeImpl.instance;
     } else if (kind == LinkedNodeTypeKind.function) {
@@ -967,11 +1013,17 @@ class LinkedUnitContext {
       VariableDeclarationList variableList = node.parent;
       if (variableList.isConst) return true;
 
+      FieldDeclaration fieldDeclaration = variableList.parent;
+      if (fieldDeclaration.staticKeyword != null) return false;
+
       if (variableList.isFinal) {
-        ClassOrMixinDeclaration class_ = variableList.parent.parent;
-        for (var member in class_.members) {
-          if (member is ConstructorDeclaration && member.constKeyword != null) {
-            return true;
+        var class_ = fieldDeclaration.parent;
+        if (class_ is ClassOrMixinDeclaration) {
+          for (var member in class_.members) {
+            if (member is ConstructorDeclaration &&
+                member.constKeyword != null) {
+              return true;
+            }
           }
         }
       }
@@ -1013,15 +1065,23 @@ class LinkedUnitContext {
     return ParameterKind.REQUIRED;
   }
 
-  List<ClassMember> _getClassOrMixinMembers(ClassOrMixinDeclaration node) {
+  List<ClassMember> _getClassOrExtensionOrMixinMembers(
+    CompilationUnitMember node,
+  ) {
     if (node is ClassDeclaration) {
       LazyClassDeclaration.readMembers(_astReader, node);
+      return node.members;
+    } else if (node is ClassTypeAlias) {
+      return <ClassMember>[];
+    } else if (node is ExtensionDeclaration) {
+      LazyExtensionDeclaration.readMembers(_astReader, node);
+      return node.members;
     } else if (node is MixinDeclaration) {
       LazyMixinDeclaration.readMembers(_astReader, node);
+      return node.members;
     } else {
       throw StateError('${node.runtimeType}');
     }
-    return node.members;
   }
 
   NodeList<Annotation> _getPartDirectiveAnnotation() {

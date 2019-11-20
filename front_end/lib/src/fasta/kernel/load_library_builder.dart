@@ -17,13 +17,15 @@ import 'package:kernel/ast.dart'
         ProcedureKind,
         ReturnStatement;
 
-import 'kernel_builder.dart' show Declaration, KernelLibraryBuilder;
+import '../source/source_library_builder.dart' show SourceLibraryBuilder;
+
+import '../builder/declaration.dart';
 
 import 'forest.dart' show Forest;
 
 /// Builder to represent the `deferLibrary.loadLibrary` calls and tear-offs.
-class LoadLibraryBuilder extends Declaration {
-  final KernelLibraryBuilder parent;
+class LoadLibraryBuilder extends BuilderImpl {
+  final SourceLibraryBuilder parent;
 
   final LibraryDependency importDependency;
 
@@ -40,8 +42,7 @@ class LoadLibraryBuilder extends Declaration {
 
   LoadLibrary createLoadLibrary(
       int charOffset, Forest forest, Arguments arguments) {
-    return forest.loadLibrary(importDependency, arguments)
-      ..fileOffset = charOffset;
+    return forest.createLoadLibrary(charOffset, importDependency, arguments);
   }
 
   Procedure createTearoffMethod(Forest forest) {
@@ -49,12 +50,12 @@ class LoadLibraryBuilder extends Declaration {
     LoadLibrary expression = createLoadLibrary(charOffset, forest, null);
     String prefix = expression.import.name;
     tearoff = new Procedure(
-        new Name('__loadLibrary_$prefix', parent.target),
+        new Name('__loadLibrary_$prefix', parent.library),
         ProcedureKind.Method,
         new FunctionNode(new ReturnStatement(expression),
             returnType: new InterfaceType(parent.loader.coreTypes.futureClass,
                 <DartType>[const DynamicType()])),
-        fileUri: parent.target.fileUri,
+        fileUri: parent.library.fileUri,
         isStatic: true)
       ..startFileOffset = charOffset
       ..fileOffset = charOffset;

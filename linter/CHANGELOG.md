@@ -1,3 +1,59 @@
+# 0.1.101
+
+* fixed `diagnostic_describe_all_properties` to flag properties in `Diagnosticable`s with no debug methods defined
+* fixed `noSuchMethod` exception in `camel_case_extensions` when analyzing unnamed extensions
+* fixed `avoid_print` to catch tear-off usage
+* new lint: `avoid_web_libraries_in_flutter` (experimental)
+* (internal) prepare `unnecessary_lambdas` for coming `MethodInvocation` vs. `FunctionExpressionInvocation` changes
+
+# 0.1.100
+
+* (internal) stop accessing `staticType` in favor of getting type of `FormalParameter`s from the declared element
+* (internal) remove stale analyzer work-around for collecting `TypeParameterElement`s in `prefer_const_constructors`
+
+# 0.1.99
+
+* fixed unsafe cast in `overridden_fields`
+* (internal) migrated to the mock SDK in `package:analyzer` for testing
+* fixed empty argument list access in `use_full_hex_values_for_flutter_color_fix`
+* new lint: `prefer_relative_imports`
+* improved messages for `await_only_futures`
+
+# 0.1.98
+
+* fixed null raw expression accesses in `use_to_and_as_if_applicable`
+* (internal) migrated to using analyzer `InheritanceManager3`
+
+# 0.1.97+1
+
+* enabled `camel_case_extensions` experimental lint
+
+# 0.1.97
+
+* internal: migrated away from using analyzer `resolutionMap`
+* various fixes and improvements to anticipate support for extension-methods
+* new lint: `camel_case_extensions`
+* rule template generation improvements
+* new lint: `avoid_equals_and_hash_code_on_mutable_classes`
+* extended `avoid_slow_async_io` to flag async `Directory` methods
+
+# 0.1.96
+
+* fixed false positives in `unnecessary_parens`
+* various changes to migrate to preferred analyzer APIs
+* rule test fixes
+
+# 0.1.95
+
+* improvements to `unsafe_html` error reporting
+* fixed false positive in `prefer_asserts_in_initializer_lists`
+* fixed `prefer_const_constructors` to not flag `@literal` annotated constructors
+
+# 0.1.94
+
+* (internal): analyzer API call updates
+* (internal): implicit cast cleanup
+
 # 0.1.93
 
 * new lint: `avoid_print`

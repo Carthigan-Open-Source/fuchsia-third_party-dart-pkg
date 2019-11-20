@@ -9,13 +9,11 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/src/dart/element/element.dart';
-import 'package:analyzer/src/dart/element/inheritance_manager2.dart';
+import 'package:analyzer/src/dart/element/inheritance_manager3.dart';
 import 'package:analyzer/src/dart/element/type.dart';
 import 'package:analyzer/src/generated/resolver.dart' show TypeProvider;
 import 'package:analyzer/src/summary/format.dart';
 import 'package:analyzer/src/summary/idl.dart';
-import 'package:analyzer/src/summary/link.dart'
-    show FieldElementForLink_ClassField, ParameterElementForLink;
 import 'package:analyzer/src/summary2/lazy_ast.dart';
 
 /**
@@ -37,7 +35,7 @@ typedef bool VariableFilter(VariableElement element);
  */
 class InstanceMemberInferrer {
   final TypeProvider typeProvider;
-  final InheritanceManager2 inheritance;
+  final InheritanceManager3 inheritance;
   final Set<ClassElement> elementsBeingInferred = new HashSet<ClassElement>();
 
   InterfaceType interfaceType;
@@ -57,14 +55,14 @@ class InstanceMemberInferrer {
   }
 
   /**
-   * Return `true` if the elements corresponding to the [types] have the same
+   * Return `true` if the elements corresponding to the [elements] have the same
    * kind as the [element].
    */
   bool _allSameElementKind(
-      ExecutableElement element, List<FunctionType> types) {
+      ExecutableElement element, List<ExecutableElement> elements) {
     var elementKind = element.kind;
-    for (int i = 0; i < types.length; i++) {
-      if (types[i].element.kind != elementKind) {
+    for (int i = 0; i < elements.length; i++) {
+      if (elements[i].kind != elementKind) {
         return false;
       }
     }
@@ -84,7 +82,7 @@ class InstanceMemberInferrer {
       new Name(accessor.library.source.uri, name),
     );
 
-    List<FunctionType> overriddenSetters;
+    List<ExecutableElement> overriddenSetters;
     if (overriddenGetters == null || !accessor.variable.isFinal) {
       overriddenSetters = inheritance.getOverridden(
         interfaceType,
@@ -92,34 +90,34 @@ class InstanceMemberInferrer {
       );
     }
 
-    // Choose overridden types from getters or/and setters.
-    List<FunctionType> overriddenTypes = <FunctionType>[];
+    // Choose overridden members from getters or/and setters.
+    List<ExecutableElement> overriddenElements = <ExecutableElement>[];
     if (overriddenGetters == null && overriddenSetters == null) {
-      overriddenTypes = const <FunctionType>[];
+      overriddenElements = const <ExecutableElement>[];
     } else if (overriddenGetters == null && overriddenSetters != null) {
-      overriddenTypes = overriddenSetters;
+      overriddenElements = overriddenSetters;
     } else if (overriddenGetters != null && overriddenSetters == null) {
-      overriddenTypes = overriddenGetters;
+      overriddenElements = overriddenGetters;
     } else {
-      overriddenTypes = <FunctionType>[]
+      overriddenElements = <ExecutableElement>[]
         ..addAll(overriddenGetters)
         ..addAll(overriddenSetters);
     }
 
     bool isCovariant = false;
     DartType impliedType;
-    for (FunctionType overriddenType in overriddenTypes) {
-      var overriddenElementKind = overriddenType.element.kind;
-      if (overriddenType == null) {
+    for (ExecutableElement overriddenElement in overriddenElements) {
+      var overriddenElementKind = overriddenElement.kind;
+      if (overriddenElement == null) {
         return new _FieldOverrideInferenceResult(false, null, true);
       }
 
       DartType type;
       if (overriddenElementKind == ElementKind.GETTER) {
-        type = overriddenType.returnType;
+        type = overriddenElement.returnType;
       } else if (overriddenElementKind == ElementKind.SETTER) {
-        if (overriddenType.parameters.length == 1) {
-          ParameterElement parameter = overriddenType.parameters[0];
+        if (overriddenElement.parameters.length == 1) {
+          ParameterElement parameter = overriddenElement.parameters[0];
           type = parameter.type;
           isCovariant = isCovariant || parameter.isCovariant;
         }
@@ -149,26 +147,14 @@ class InstanceMemberInferrer {
    */
   DartType _computeParameterType(ParameterElement parameter, int index,
       List<FunctionType> overriddenTypes) {
-    DartType parameterType = null;
+    DartType parameterType;
     int length = overriddenTypes.length;
     for (int i = 0; i < length; i++) {
       ParameterElement matchingParameter = _getCorrespondingParameter(
           parameter, index, overriddenTypes[i].parameters);
       DartType type = matchingParameter?.type ?? typeProvider.dynamicType;
       if (parameterType == null) {
-        if (type is FunctionType &&
-            type.element != null &&
-            type.element is! TypeDefiningElement &&
-            type.element.enclosingElement is! TypeDefiningElement) {
-          // The resulting parameter's type element has an `enclosingElement` of
-          // the overridden parameter. Change it to the overriding parameter.
-          parameterType = new FunctionTypeImpl.fresh(type, force: true);
-          (parameterType.element as ElementImpl).enclosingElement = parameter;
-          // TODO(mfairhurst) handle cases where non-functions contain functions
-          // See test_inferredType_parameter_genericFunctionType_asTypeArgument
-        } else {
-          parameterType = type;
-        }
+        parameterType = type;
       } else if (parameterType != type) {
         if (parameter is ParameterElementImpl && parameter.linkedNode != null) {
           LazyAst.setTypeInferenceError(
@@ -177,9 +163,6 @@ class InstanceMemberInferrer {
               kind: TopLevelInferenceErrorKind.overrideConflictParameterType,
             ),
           );
-        } else if (parameter is ParameterElementForLink) {
-          parameter.setInferenceError(new TopLevelInferenceErrorBuilder(
-              kind: TopLevelInferenceErrorKind.overrideConflictParameterType));
         }
         return typeProvider.dynamicType;
       }
@@ -196,7 +179,7 @@ class InstanceMemberInferrer {
    * want to be smarter about it.
    */
   DartType _computeReturnType(Iterable<DartType> overriddenReturnTypes) {
-    DartType returnType = null;
+    DartType returnType;
     for (DartType type in overriddenReturnTypes) {
       if (type == null) {
         type = typeProvider.dynamicType;
@@ -307,7 +290,7 @@ class InstanceMemberInferrer {
         //
         // Then infer the types for the members.
         //
-        this.interfaceType = classElement.type;
+        this.interfaceType = classElement.thisType;
         for (FieldElement field in classElement.fields) {
           _inferField(field);
         }
@@ -364,15 +347,17 @@ class InstanceMemberInferrer {
 
     // TODO(scheglov) If no implicit types, don't ask inherited.
 
-    List<FunctionType> overriddenTypes = inheritance.getOverridden(
+    List<ExecutableElement> overriddenElements = inheritance.getOverridden(
       interfaceType,
       new Name(element.library.source.uri, element.name),
     );
-    if (overriddenTypes == null ||
-        !_allSameElementKind(element, overriddenTypes)) {
+    if (overriddenElements == null ||
+        !_allSameElementKind(element, overriddenElements)) {
       return;
     }
-    overriddenTypes = _toOverriddenFunctionTypes(element, overriddenTypes);
+
+    List<FunctionType> overriddenTypes =
+        _toOverriddenFunctionTypes(element, overriddenElements);
     if (overriddenTypes.isEmpty) {
       return;
     }
@@ -426,9 +411,6 @@ class InstanceMemberInferrer {
             kind: TopLevelInferenceErrorKind.overrideConflictFieldType,
           ),
         );
-      } else if (field is FieldElementForLink_ClassField) {
-        field.setInferenceError(new TopLevelInferenceErrorBuilder(
-            kind: TopLevelInferenceErrorKind.overrideConflictFieldType));
       }
       return;
     }
@@ -481,11 +463,8 @@ class InstanceMemberInferrer {
   }
 
   /**
-   * If the [element] has formal type parameters, then the [overriddenType]
-   * must have it as well, but they are different.  Replace type parameters
-   * of the [overriddenType] with type formals of the [element].
-   *
-   * Return `null`, in case of type parameters inconsistency.
+   * Return the [FunctionType] of the [overriddenElement] that [element]
+   * overrides. Return `null`, in case of type parameters inconsistency.
    *
    * The overridden element must have the same number of generic type
    * parameters as the target element, or none.
@@ -496,9 +475,10 @@ class InstanceMemberInferrer {
    * should infer this as `m<T>(T t)`.
    */
   FunctionType _toOverriddenFunctionType(
-      ExecutableElement element, FunctionType overriddenType) {
+      ExecutableElement element, ExecutableElement overriddenElement) {
     List<DartType> typeFormals =
         TypeParameterTypeImpl.getTypes(element.type.typeFormals);
+    FunctionType overriddenType = overriddenElement.type;
     if (overriddenType.typeFormals.isNotEmpty) {
       if (overriddenType.typeFormals.length != typeFormals.length) {
         return null;
@@ -509,20 +489,21 @@ class InstanceMemberInferrer {
   }
 
   /**
-   * Return [overriddenTypes] that override [element].
+   * Return [FunctionType]s of [overriddenElements] that override [element].
    * Return the empty list, in case of type parameters inconsistency.
    */
   List<FunctionType> _toOverriddenFunctionTypes(
-      ExecutableElement element, List<FunctionType> overriddenTypes) {
-    var result = <FunctionType>[];
-    for (var overriddenType in overriddenTypes) {
-      overriddenType = _toOverriddenFunctionType(element, overriddenType);
+      ExecutableElement element, List<ExecutableElement> overriddenElements) {
+    var overriddenTypes = <FunctionType>[];
+    for (ExecutableElement overriddenElement in overriddenElements) {
+      FunctionType overriddenType =
+          _toOverriddenFunctionType(element, overriddenElement);
       if (overriddenType == null) {
         return const <FunctionType>[];
       }
-      result.add(overriddenType);
+      overriddenTypes.add(overriddenType);
     }
-    return result;
+    return overriddenTypes;
   }
 
   /**
@@ -574,7 +555,7 @@ class VariableGatherer extends RecursiveAstVisitor {
    * Initialize a newly created gatherer to gather all of the variables that
    * pass the given [filter] (or all variables if no filter is provided).
    */
-  VariableGatherer([this.filter = null]);
+  VariableGatherer([this.filter]);
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {

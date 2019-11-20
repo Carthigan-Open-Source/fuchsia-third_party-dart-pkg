@@ -4,12 +4,12 @@
 
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math';
 
 import 'package:async/async.dart' hide Result;
 import 'package:collection/collection.dart';
 import 'package:pedantic/pedantic.dart';
 import 'package:pool/pool.dart';
-
 import 'package:test_api/src/backend/group.dart'; // ignore: implementation_imports
 import 'package:test_api/src/backend/invoker.dart'; // ignore: implementation_imports
 import 'package:test_api/src/backend/live_test.dart'; // ignore: implementation_imports
@@ -19,10 +19,11 @@ import 'package:test_api/src/backend/state.dart'; // ignore: implementation_impo
 import 'package:test_api/src/backend/test.dart'; // ignore: implementation_imports
 import 'package:test_api/src/util/iterable_set.dart'; // ignore: implementation_imports
 
-import 'runner_suite.dart';
+import 'coverage_stub.dart' if (dart.library.io) 'coverage.dart';
 import 'live_suite.dart';
 import 'live_suite_controller.dart';
 import 'load_suite.dart';
+import 'runner_suite.dart';
 
 /// An [Engine] manages a run that encompasses multiple test suites.
 ///
@@ -65,6 +66,9 @@ class Engine {
   /// running, `true` if close was called before the tests finished running, and
   /// `false` if the tests finished running before close was called.
   bool _closedBeforeDone;
+
+  /// The coverage output directory.
+  String _coverage;
 
   /// A pool that limits the number of test suites running concurrently.
   final Pool _runPool;
@@ -214,9 +218,10 @@ class Engine {
   /// [concurrency] controls how many suites are run at once, and defaults to 1.
   /// [maxSuites] controls how many suites are *loaded* at once, and defaults to
   /// four times [concurrency].
-  Engine({int concurrency, int maxSuites})
+  Engine({int concurrency, int maxSuites, String coverage})
       : _runPool = Pool(concurrency ?? 1),
-        _loadPool = Pool(maxSuites ?? (concurrency ?? 1) * 2) {
+        _loadPool = Pool(maxSuites ?? (concurrency ?? 1) * 2),
+        _coverage = coverage {
     _group.future.then((_) {
       _onTestStartedGroup.close();
       _onSuiteStartedController.close();
@@ -233,9 +238,12 @@ class Engine {
   ///
   /// [concurrency] controls how many suites are run at once. If [runSkipped] is
   /// `true`, skipped tests will be run as though they weren't skipped.
-  factory Engine.withSuites(List<RunnerSuite> suites, {int concurrency}) {
-    var engine = Engine(concurrency: concurrency);
-    for (var suite in suites) engine.suiteSink.add(suite);
+  factory Engine.withSuites(List<RunnerSuite> suites,
+      {int concurrency, String coverage}) {
+    var engine = Engine(concurrency: concurrency, coverage: coverage);
+    for (var suite in suites) {
+      engine.suiteSink.add(suite);
+    }
     engine.suiteSink.close();
     return engine;
   }
@@ -277,6 +285,7 @@ class Engine {
           if (_closed) return;
           await _runGroup(controller, controller.liveSuite.suite.group, []);
           controller.noMoreLiveTests();
+          if (_coverage != null) await gatherCoverage(_coverage, controller);
           loadResource.allowRelease(() => controller.close());
         });
       }());
@@ -312,7 +321,13 @@ class Engine {
       }
 
       if (!_closed && setUpAllSucceeded) {
-        for (var entry in group.entries) {
+        // shuffle the group entries
+        var entries = group.entries.toList();
+        if (suiteConfig.testRandomizeOrderingSeed > 0) {
+          entries.shuffle(Random(suiteConfig.testRandomizeOrderingSeed));
+        }
+
+        for (var entry in entries) {
           if (_closed) return;
 
           if (entry is Group) {

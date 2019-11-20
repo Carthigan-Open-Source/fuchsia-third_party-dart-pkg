@@ -4,6 +4,7 @@
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/nullability_suffix.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/src/dart/element/element.dart';
 import 'package:analyzer/src/dart/element/type.dart';
@@ -57,17 +58,11 @@ class NamedTypeBuilder extends TypeBuilder {
     var element = this.element;
     if (element is ClassElement) {
       var parameters = element.typeParameters;
-      if (parameters.isEmpty) {
-        var rawType = element.type;
-        _type = (rawType as TypeImpl).withNullability(nullabilitySuffix);
-      } else {
-        var arguments = _buildArguments(parameters);
-        _type = InterfaceTypeImpl.explicit(
-          element,
-          arguments,
-          nullabilitySuffix: nullabilitySuffix,
-        );
-      }
+      var arguments = _buildArguments(parameters);
+      _type = element.instantiate(
+        typeArguments: arguments,
+        nullabilitySuffix: nullabilitySuffix,
+      );
     } else if (element is GenericTypeAliasElement) {
       // Break a possible recursion.
       _type = _dynamicType;
@@ -82,8 +77,13 @@ class NamedTypeBuilder extends TypeBuilder {
         var substitution = Substitution.fromPairs(parameters, arguments);
         _type = substitution.substituteType(rawType);
       }
+    } else if (element is NeverElementImpl) {
+      _type = BottomTypeImpl.instance.withNullability(nullabilitySuffix);
     } else if (element is TypeParameterElement) {
-      _type = TypeParameterTypeImpl(element);
+      _type = TypeParameterTypeImpl(
+        element,
+        nullabilitySuffix: nullabilitySuffix,
+      );
     } else {
       _type = _dynamicType;
     }
@@ -106,7 +106,9 @@ class NamedTypeBuilder extends TypeBuilder {
 
   /// Build arguments that correspond to the type [parameters].
   List<DartType> _buildArguments(List<TypeParameterElement> parameters) {
-    if (arguments.isNotEmpty) {
+    if (parameters.isEmpty) {
+      return const <DartType>[];
+    } else if (arguments.isNotEmpty) {
       if (arguments.length == parameters.length) {
         var result = List<DartType>(parameters.length);
         for (int i = 0; i < result.length; ++i) {
@@ -183,15 +185,6 @@ class NamedTypeBuilder extends TypeBuilder {
     }
   }
 
-  /// If the [type] is a [TypeBuilder], build it; otherwise return as is.
-  DartType _buildType(DartType type) {
-    if (type is TypeBuilder) {
-      return type.build();
-    } else {
-      return type;
-    }
-  }
-
   DartType _getRawFunctionType(GenericTypeAliasElementImpl element) {
     // If the element is not being linked, there is no reason (or a way,
     // because the linked node might be read only partially) to go through
@@ -216,19 +209,28 @@ class NamedTypeBuilder extends TypeBuilder {
       );
     } else if (typedefNode is GenericTypeAlias) {
       var functionNode = typedefNode.functionType;
-      if (functionNode != null) {
-        return _buildFunctionType(
-          element,
-          _typeParameterTypes(typedefNode.typeParameters),
-          functionNode.typeParameters,
-          functionNode.returnType,
-          functionNode.parameters,
+      var functionType = _buildType(functionNode?.type);
+      if (functionType is FunctionType) {
+        return FunctionTypeImpl.synthetic(
+          functionType.returnType,
+          functionType.typeFormals,
+          functionType.parameters,
+          element: element,
+          typeArguments: _typeParameterTypes(typedefNode.typeParameters),
         );
-      } else {
-        return _dynamicType;
       }
+      return _dynamicType;
     } else {
       throw StateError('(${element.runtimeType}) $element');
+    }
+  }
+
+  /// If the [type] is a [TypeBuilder], build it; otherwise return as is.
+  static DartType _buildType(DartType type) {
+    if (type is TypeBuilder) {
+      return type.build();
+    } else {
+      return type;
     }
   }
 

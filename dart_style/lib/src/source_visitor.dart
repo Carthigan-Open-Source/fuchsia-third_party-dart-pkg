@@ -23,8 +23,6 @@ import 'source_code.dart';
 import 'style_fix.dart';
 import 'whitespace.dart';
 
-final _capitalPattern = RegExp(r"^_?[A-Z].*[a-z]");
-
 /// Visits every token of the AST and passes all of the relevant bits to a
 /// [ChunkBuilder].
 class SourceVisitor extends ThrowingAstVisitor {
@@ -76,6 +74,10 @@ class SourceVisitor extends ThrowingAstVisitor {
     return target is SimpleIdentifier && _looksLikeClassName(target.name);
   }
 
+  /// Whether [name] appears to be a type name.
+  ///
+  /// Type names begin with a capital letter and contain at least one lowercase
+  /// letter (so that we can distinguish them from SCREAMING_CAPS constants).
   static bool _looksLikeClassName(String name) {
     // Handle the weird lowercase corelib names.
     if (name == "bool") return true;
@@ -83,7 +85,35 @@ class SourceVisitor extends ThrowingAstVisitor {
     if (name == "int") return true;
     if (name == "num") return true;
 
-    return _capitalPattern.hasMatch(name);
+    // TODO(rnystrom): A simpler implementation is to test against the regex
+    // "_?[A-Z].*?[a-z]". However, that currently has much worse performance on
+    // AOT: https://github.com/dart-lang/sdk/issues/37785.
+    const underscore = 95;
+    const capitalA = 65;
+    const capitalZ = 90;
+    const lowerA = 97;
+    const lowerZ = 122;
+
+    var start = 0;
+    var firstChar = name.codeUnitAt(start++);
+
+    // It can be private.
+    if (firstChar == underscore) {
+      if (name.length == 1) return false;
+      firstChar = name.codeUnitAt(start++);
+    }
+
+    // It must start with a capital letter.
+    if (firstChar < capitalA || firstChar > capitalZ) return false;
+
+    // And have at least one lowercase letter in it. Otherwise it could be a
+    // SCREAMING_CAPS constant.
+    for (var i = start; i < name.length; i++) {
+      var char = name.codeUnitAt(i);
+      if (char >= lowerA && char <= lowerZ) return true;
+    }
+
+    return false;
   }
 
   /// The builder for the block that is currently being visited.
@@ -292,7 +322,7 @@ class SourceVisitor extends ThrowingAstVisitor {
     // If the argument list has a trailing comma, format it like a collection
     // literal where each argument goes on its own line, they are indented +2,
     // and the ")" ends up on its own line.
-    if (node.arguments.last.endToken.next.type == TokenType.COMMA) {
+    if (hasCommaAfter(node.arguments.last)) {
       _visitCollectionLiteral(
           null, node.leftParenthesis, node.arguments, node.rightParenthesis);
       return;
@@ -324,7 +354,7 @@ class SourceVisitor extends ThrowingAstVisitor {
     // If the argument list has a trailing comma, format it like a collection
     // literal where each argument goes on its own line, they are indented +2,
     // and the ")" ends up on its own line.
-    if (arguments.last.endToken.next.type == TokenType.COMMA) {
+    if (hasCommaAfter(arguments.last)) {
       _visitCollectionLiteral(
           null, node.leftParenthesis, arguments, node.rightParenthesis);
       return;
@@ -347,7 +377,7 @@ class SourceVisitor extends ThrowingAstVisitor {
       // If the argument list has a trailing comma, format it like a collection
       // literal where each argument goes on its own line, they are indented +2,
       // and the ")" ends up on its own line.
-      if (arguments.last.endToken.next.type == TokenType.COMMA) {
+      if (hasCommaAfter(arguments.last)) {
         _visitCollectionLiteral(
             null, node.leftParenthesis, arguments, node.rightParenthesis);
         return;
@@ -427,8 +457,7 @@ class SourceVisitor extends ThrowingAstVisitor {
     // Treat empty blocks specially. In most cases, they are not allowed to
     // split. However, an empty block as the then statement of an if with an
     // else is always split.
-    if (node.statements.isEmpty &&
-        node.rightBracket.precedingComments == null) {
+    if (_isEmptyCollection(node.statements, node.rightBracket)) {
       token(node.leftBracket);
 
       // Force a split when used as the then body of an if with an else:
@@ -605,7 +634,7 @@ class SourceVisitor extends ThrowingAstVisitor {
 
     return arguments == null ||
         arguments.arguments.isEmpty ||
-        arguments.arguments.last.endToken.next.type != TokenType.COMMA;
+        !hasCommaAfter(arguments.arguments.last);
   }
 
   /// Whether a cascade should be allowed to be inline as opposed to one
@@ -731,8 +760,11 @@ class SourceVisitor extends ThrowingAstVisitor {
 
     var needsDouble = true;
     for (var declaration in node.declarations) {
-      // Add a blank line before classes.
-      if (declaration is ClassDeclaration) needsDouble = true;
+      var hasClassBody = declaration is ClassDeclaration ||
+          declaration is ExtensionDeclaration;
+
+      // Add a blank line before declarations with class-like bodies.
+      if (hasClassBody) needsDouble = true;
 
       if (needsDouble) {
         twoNewlines();
@@ -745,8 +777,8 @@ class SourceVisitor extends ThrowingAstVisitor {
       visit(declaration);
 
       needsDouble = false;
-      if (declaration is ClassDeclaration) {
-        // Add a blank line after classes.
+      if (hasClassBody) {
+        // Add a blank line after declarations with class-like bodies.
         needsDouble = true;
       } else if (declaration is FunctionDeclaration) {
         // Add a blank line after non-empty block functions.
@@ -851,7 +883,7 @@ class SourceVisitor extends ThrowingAstVisitor {
 
   void _visitConstructorInitializers(ConstructorDeclaration node) {
     var hasTrailingComma = node.parameters.parameters.isNotEmpty &&
-        node.parameters.parameters.last.endToken.next.type == TokenType.COMMA;
+        hasCommaAfter(node.parameters.parameters.last);
 
     if (hasTrailingComma) {
       // Since the ")", "])", or "})" on the preceding line doesn't take up
@@ -1038,7 +1070,7 @@ class SourceVisitor extends ThrowingAstVisitor {
     visitCommaSeparatedNodes(node.constants, between: splitOrTwoNewlines);
 
     // If there is a trailing comma, always force the constants to split.
-    if (node.constants.last.endToken.next.type == TokenType.COMMA) {
+    if (hasCommaAfter(node.constants.last)) {
       builder.forceRules();
     }
 
@@ -1115,6 +1147,32 @@ class SourceVisitor extends ThrowingAstVisitor {
     visit(node.superclass);
   }
 
+  void visitExtensionDeclaration(ExtensionDeclaration node) {
+    visitMetadata(node.metadata);
+
+    builder.nestExpression();
+    token(node.extensionKeyword);
+
+    // Don't put a space after `extension` if the extension is unnamed. That
+    // way, generic unnamed extensions format like `extension<T> on ...`.
+    if (node.name != null) {
+      space();
+      visit(node.name);
+    }
+
+    visit(node.typeParameters);
+    soloSplit();
+    token(node.onKeyword);
+    space();
+    visit(node.extendedType);
+    space();
+    builder.unnest();
+
+    _beginBody(node.leftBracket);
+    _visitMembers(node.members);
+    _endBody(node.rightBracket);
+  }
+
   visitFieldDeclaration(FieldDeclaration node) {
     visitMetadata(node.metadata);
 
@@ -1154,7 +1212,7 @@ class SourceVisitor extends ThrowingAstVisitor {
     // If the parameter list has a trailing comma, format it like a collection
     // literal where each parameter goes on its own line, they are indented +2,
     // and the ")" ends up on its own line.
-    if (node.parameters.last.endToken.next.type == TokenType.COMMA) {
+    if (hasCommaAfter(node.parameters.last)) {
       _visitTrailingCommaParameterList(node);
       return;
     }
@@ -1190,11 +1248,7 @@ class SourceVisitor extends ThrowingAstVisitor {
 
       for (var param in requiredParams) {
         visit(param);
-
-        // Write the following comma.
-        if (param.endToken.next.type == TokenType.COMMA) {
-          token(param.endToken.next);
-        }
+        _writeCommaAfter(param);
 
         if (param != requiredParams.last) rule.beforeArgument(split());
       }
@@ -1221,11 +1275,7 @@ class SourceVisitor extends ThrowingAstVisitor {
 
       for (var param in optionalParams) {
         visit(param);
-
-        // Write the following comma.
-        if (param.endToken.next.type == TokenType.COMMA) {
-          token(param.endToken.next);
-        }
+        _writeCommaAfter(param);
 
         if (param != optionalParams.last) namedRule.beforeArgument(split());
       }
@@ -1476,17 +1526,20 @@ class SourceVisitor extends ThrowingAstVisitor {
   visitFunctionTypedFormalParameter(FunctionTypedFormalParameter node) {
     visitParameterMetadata(node.metadata, () {
       if (!_insideNewTypedefFix) {
+        modifier(node.requiredKeyword);
         modifier(node.covariantKeyword);
         visit(node.returnType, after: space);
         // Try to keep the function's parameters with its name.
         builder.startSpan();
         visit(node.identifier);
         _visitParameterSignature(node.typeParameters, node.parameters);
+        token(node.question);
         builder.endSpan();
       } else {
         _beginFormalParameter(node);
         _visitGenericFunctionType(node.returnType, null, node.identifier.offset,
             node.typeParameters, node.parameters);
+        token(node.question);
         split();
         visit(node.identifier);
         _endFormalParameter(node);
@@ -1497,6 +1550,7 @@ class SourceVisitor extends ThrowingAstVisitor {
   visitGenericFunctionType(GenericFunctionType node) {
     _visitGenericFunctionType(node.returnType, node.functionKeyword, null,
         node.typeParameters, node.parameters);
+    token(node.question);
   }
 
   visitGenericTypeAlias(GenericTypeAlias node) {
@@ -2244,6 +2298,7 @@ class SourceVisitor extends ThrowingAstVisitor {
   visitTypeName(TypeName node) {
     visit(node.name);
     visit(node.typeArguments);
+    token(node.question);
   }
 
   visitTypeParameter(TypeParameter node) {
@@ -2292,6 +2347,7 @@ class SourceVisitor extends ThrowingAstVisitor {
     // Allow but try to avoid splitting between the type and name.
     builder.startSpan();
 
+    modifier(node.lateKeyword);
     modifier(node.keyword);
     visit(node.type, after: soloSplit);
 
@@ -2698,7 +2754,7 @@ class SourceVisitor extends ThrowingAstVisitor {
     }
 
     // Don't allow splitting in an empty collection.
-    if (elements.isEmpty && rightBracket.precedingComments == null) {
+    if (_isEmptyCollection(elements, rightBracket)) {
       token(leftBracket);
       token(rightBracket);
       return;
@@ -2758,11 +2814,7 @@ class SourceVisitor extends ThrowingAstVisitor {
       }
 
       visit(element);
-
-      // The comma after the element.
-      if (element.endToken.next.type == TokenType.COMMA) {
-        token(element.endToken.next);
-      }
+      _writeCommaAfter(element);
     }
 
     builder.endRule();
@@ -2771,10 +2823,7 @@ class SourceVisitor extends ThrowingAstVisitor {
     var force = _collectionSplits.removeLast();
 
     // If the collection has a trailing comma, the user must want it to split.
-    if (elements.isNotEmpty &&
-        elements.last.endToken.next.type == TokenType.COMMA) {
-      force = true;
-    }
+    if (elements.isNotEmpty && hasCommaAfter(elements.last)) force = true;
 
     if (node != null) _endPossibleConstContext(node.constKeyword);
     _endLiteralBody(rightBracket, ignoredRule: rule, forceSplit: force);
@@ -2820,11 +2869,7 @@ class SourceVisitor extends ThrowingAstVisitor {
 
     for (var parameter in parameters.parameters) {
       visit(parameter);
-
-      // The comma after the parameter.
-      if (parameter.endToken.next.type == TokenType.COMMA) {
-        token(parameter.endToken.next);
-      }
+      _writeCommaAfter(parameter);
 
       // If the optional parameters start after this one, put the delimiter
       // at the end of its line.
@@ -2857,6 +2902,7 @@ class SourceVisitor extends ThrowingAstVisitor {
   void _beginFormalParameter(FormalParameter node) {
     builder.startLazyRule(Rule(Cost.parameterType));
     builder.nestExpression();
+    modifier(node.requiredKeyword);
     modifier(node.covariantKeyword);
   }
 
@@ -2926,16 +2972,23 @@ class SourceVisitor extends ThrowingAstVisitor {
     var parent = node.parent;
     if (parent is NamedExpression) parent = parent.parent;
 
-    return parent is ArgumentList &&
-        parent.arguments.last.endToken.next.type == TokenType.COMMA;
+    return parent is ArgumentList && hasCommaAfter(parent.arguments.last);
   }
 
   /// Whether [node] is a spread of a collection literal.
   bool _isSpreadCollection(AstNode node) =>
       _findSpreadCollectionBracket(node) != null;
 
-  /// If [node] is a spread of a collection literal, then this returns the
-  /// token for the opening bracket of the collection, as in:
+  /// Whether the collection literal or block containing [nodes] and
+  /// terminated by [rightBracket] is empty or not.
+  ///
+  /// An empty collection must have no elements or comments inside. Collections
+  /// like that are treated specially because they cannot be split inside.
+  bool _isEmptyCollection(Iterable<AstNode> nodes, Token rightBracket) =>
+      nodes.isEmpty && rightBracket.precedingComments == null;
+
+  /// If [node] is a spread of a non-empty collection literal, then this
+  /// returns the token for the opening bracket of the collection, as in:
   ///
   ///     [ ...[a, list] ]
   ///     //   ^
@@ -2944,8 +2997,15 @@ class SourceVisitor extends ThrowingAstVisitor {
   Token _findSpreadCollectionBracket(AstNode node) {
     if (node is SpreadElement) {
       var expression = node.expression;
-      if (expression is ListLiteral) return expression.leftBracket;
-      if (expression is SetOrMapLiteral) return expression.leftBracket;
+      if (expression is ListLiteral) {
+        if (!_isEmptyCollection(expression.elements, expression.rightBracket)) {
+          return expression.leftBracket;
+        }
+      } else if (expression is SetOrMapLiteral) {
+        if (!_isEmptyCollection(expression.elements, expression.rightBracket)) {
+          return expression.leftBracket;
+        }
+      }
     }
 
     return null;
@@ -3183,6 +3243,30 @@ class SourceVisitor extends ThrowingAstVisitor {
       _writeText(line, offset);
       offset += line.length;
     }
+  }
+
+  /// Write the comma token following [node], if there is one.
+  void _writeCommaAfter(AstNode node) {
+    token(_commaAfter(node));
+  }
+
+  /// Whether there is a comma token immediately following [node].
+  bool hasCommaAfter(AstNode node) => _commaAfter(node) != null;
+
+  /// The comma token immediately following [node] if there is one, or `null`.
+  Token _commaAfter(AstNode node) {
+    if (node.endToken.next.type == TokenType.COMMA) {
+      return node.endToken.next;
+    }
+
+    // TODO(sdk#38990): endToken doesn't include the "?" on a nullable
+    // function-typed formal, so check for that case and handle it.
+    if (node.endToken.next.type == TokenType.QUESTION &&
+        node.endToken.next.next.type == TokenType.COMMA) {
+      return node.endToken.next.next;
+    }
+
+    return null;
   }
 
   /// Emit the given [modifier] if it's non null, followed by non-breaking

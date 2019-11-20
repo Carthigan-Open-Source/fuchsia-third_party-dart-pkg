@@ -1,3 +1,34 @@
+## 0.2.11
+
+* Extend the timeout for synthetic tests, e.g. `tearDownAll`.
+
+## 0.2.10
+
+* Update to latest `package:matcher`. Improves output for instances of private
+  classes.
+
+## 0.2.9
+
+* Treat non-solo tests as skipped so they are properly reported.
+
+## 0.2.8
+
+* Remove logic which accounted for a race condition in state change. The logic
+  was required because `package:sse` used to not guarantee order. This is no
+  longer the case.
+
+## 0.2.7
+
+* Prepare for upcoming `Stream<List<int>>` changes in the Dart SDK.
+* Mark `package:test_api` as deprecated to prevent accidental use.
+
+## 0.2.6
+
+* Don't swallow exceptions from callbacks in `expectAsync*`.
+* Internal cleanup - fix lints.
+* Fixed a race condition that caused tests to occasionally fail during
+  `tearDownAll` with the message `(tearDownAll) - did not complete [E]`.
+
 ## 0.2.5
 
 * Expose the  `Metadata`, `PlatformSelector`, `Runtime`, and `SuitePlatform`

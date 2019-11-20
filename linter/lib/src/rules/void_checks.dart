@@ -22,7 +22,7 @@ class A<T> {
 }
 
 void main() {
-  A<void> a = new A<void>();
+  A<void> a = A<void>();
   a.value = 1; // LINT
   a.test(1); // LINT
 }
@@ -38,9 +38,9 @@ class VoidChecks extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this, context);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this, context);
     registry.addCompilationUnit(this, visitor);
     registry.addMethodInvocation(this, visitor);
     registry.addInstanceCreationExpression(this, visitor);
@@ -53,11 +53,11 @@ class _Visitor extends SimpleAstVisitor<void> {
   final LintRule rule;
 
   final LinterContext context;
+  final TypeSystem typeSystem;
 
   InterfaceType _futureDynamicType;
-  InterfaceType _futureOrDynamicType;
 
-  _Visitor(this.rule, this.context);
+  _Visitor(this.rule, this.context) : typeSystem = context.typeSystem;
 
   bool isTypeAcceptableWhenExpectingVoid(DartType type) {
     if (type.isVoid) return true;
@@ -80,11 +80,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitCompilationUnit(CompilationUnit node) {
-    final typeProvider = context.typeProvider;
-    _futureDynamicType =
-        typeProvider.futureType.instantiate([typeProvider.dynamicType]);
-    _futureOrDynamicType =
-        typeProvider.futureOrType.instantiate([typeProvider.dynamicType]);
+    _futureDynamicType = context.typeProvider.futureDynamicType;
   }
 
   @override
@@ -138,8 +134,7 @@ class _Visitor extends SimpleAstVisitor<void> {
             !isTypeAcceptableWhenExpectingVoid(type) ||
         expectedType.isDartAsyncFutureOr &&
             (expectedType as InterfaceType).typeArguments.first.isVoid &&
-            !type.isAssignableTo(_futureDynamicType) &&
-            !type.isAssignableTo(_futureOrDynamicType)) {
+            !typeSystem.isAssignableTo(type, _futureDynamicType)) {
       rule.reportLint(node);
     } else if (checkedNode is FunctionExpression &&
         checkedNode.body is! ExpressionFunctionBody &&

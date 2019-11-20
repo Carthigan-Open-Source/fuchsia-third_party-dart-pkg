@@ -6,18 +6,21 @@ import 'dart:async' show Future;
 
 import 'dart:io' show BytesBuilder, File, IOSink;
 
+import 'dart:typed_data' show Uint8List;
+
 import 'package:kernel/clone.dart' show CloneVisitor;
 
 import 'package:kernel/ast.dart'
     show
+        Class,
+        Component,
         DartType,
         Library,
-        Component,
         Procedure,
-        Class,
+        Supertype,
+        TreeNode,
         TypeParameter,
-        TypeParameterType,
-        Supertype;
+        TypeParameterType;
 
 import 'package:kernel/binary/ast_to_binary.dart' show BinaryPrinter;
 
@@ -59,7 +62,7 @@ Future<Null> writeComponentToFile(Component component, Uri uri,
 }
 
 /// Serialize the libraries in [component] that match [filter].
-List<int> serializeComponent(Component component,
+Uint8List serializeComponent(Component component,
     {bool filter(Library library),
     bool includeSources: true,
     bool includeOffsets: true}) {
@@ -75,19 +78,23 @@ List<int> serializeComponent(Component component,
 
 const String kDebugClassName = "#DebugClass";
 
-List<int> serializeProcedure(Procedure procedure) {
-  Library fakeLibrary =
-      new Library(new Uri(scheme: 'evaluate', path: 'source'));
+Component createExpressionEvaluationComponent(Procedure procedure) {
+  Library realLibrary = procedure.enclosingLibrary;
+
+  Library fakeLibrary = new Library(new Uri(scheme: 'evaluate', path: 'source'))
+    ..setLanguageVersion(
+        realLibrary.languageVersionMajor, realLibrary.languageVersionMinor);
 
   if (procedure.parent is Class) {
     Class realClass = procedure.parent;
 
-    Class fakeClass = new Class(name: kDebugClassName);
+    Class fakeClass = new Class(name: kDebugClassName)..parent = fakeLibrary;
     Map<TypeParameter, TypeParameter> typeParams =
         <TypeParameter, TypeParameter>{};
     Map<TypeParameter, DartType> typeSubstitution = <TypeParameter, DartType>{};
     for (TypeParameter typeParam in realClass.typeParameters) {
-      var newNode = new TypeParameter(typeParam.name);
+      TypeParameter newNode = new TypeParameter(typeParam.name)
+        ..parent = fakeClass;
       typeParams[typeParam] = newNode;
       typeSubstitution[typeParam] = new TypeParameterType(newNode);
     }
@@ -95,10 +102,9 @@ List<int> serializeProcedure(Procedure procedure) {
         typeSubstitution: typeSubstitution, typeParams: typeParams);
 
     for (TypeParameter typeParam in realClass.typeParameters) {
-      fakeClass.typeParameters.add(typeParam.accept(cloner));
+      fakeClass.typeParameters.add(typeParam.accept<TreeNode>(cloner));
     }
 
-    fakeClass.parent = fakeLibrary;
     if (realClass.supertype != null) {
       // supertype is null for Object.
       fakeClass.supertype = new Supertype.byReference(
@@ -107,7 +113,7 @@ List<int> serializeProcedure(Procedure procedure) {
     }
 
     // Rebind the type parameters in the procedure.
-    procedure = procedure.accept(cloner);
+    procedure = procedure.accept<TreeNode>(cloner);
     procedure.parent = fakeClass;
     fakeClass.procedures.add(procedure);
     fakeLibrary.classes.add(fakeClass);
@@ -117,8 +123,11 @@ List<int> serializeProcedure(Procedure procedure) {
   }
 
   // TODO(vegorov) find a way to preserve metadata.
-  Component program = new Component(libraries: [fakeLibrary]);
-  return serializeComponent(program);
+  return new Component(libraries: [fakeLibrary]);
+}
+
+List<int> serializeProcedure(Procedure procedure) {
+  return serializeComponent(createExpressionEvaluationComponent(procedure));
 }
 
 /// A [Sink] that directly writes data into a byte builder.

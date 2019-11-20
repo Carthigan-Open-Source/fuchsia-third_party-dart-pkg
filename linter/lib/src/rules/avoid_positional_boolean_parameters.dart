@@ -20,18 +20,18 @@ inherently describes what the boolean value represents.
 
 **BAD:**
 ```
-new Task(true);
-new Task(false);
-new ListBox(false, true, true);
-new Button(false);
+Task(true);
+Task(false);
+ListBox(false, true, true);
+Button(false);
 ```
 
 **GOOD:**
 ```
-new Task.oneShot();
-new Task.repeating();
-new ListBox(scroll: true, showScrollbars: true);
-new Button(ButtonState.enabled);
+Task.oneShot();
+Task.repeating();
+ListBox(scroll: true, showScrollbars: true);
+Button(ButtonState.enabled);
 ```
 
 ''';
@@ -46,9 +46,9 @@ class AvoidPositionalBooleanParameters extends LintRule
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this, context);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this, context);
     registry.addCompilationUnit(this, visitor);
     registry.addConstructorDeclaration(this, visitor);
     registry.addFunctionDeclaration(this, visitor);
@@ -58,11 +58,9 @@ class AvoidPositionalBooleanParameters extends LintRule
 
 class _Visitor extends SimpleAstVisitor<void> {
   final LintRule rule;
+  final LinterContext context;
 
-  InheritanceManager2 manager;
-
-  _Visitor(this.rule, LinterContext context)
-      : manager = new InheritanceManager2(context.typeSystem);
+  _Visitor(this.rule, this.context);
 
   @override
   void visitConstructorDeclaration(ConstructorDeclaration node) {
@@ -102,9 +100,8 @@ class _Visitor extends SimpleAstVisitor<void> {
   }
 
   bool _isFormalParameterToLint(FormalParameter node) =>
-      DartTypeUtilities.implementsInterface(
-          node.identifier.staticType, 'bool', 'dart.core') &&
-      !node.isNamed;
+      !node.isNamed &&
+      DartTypeUtilities.isClass(node.declaredElement.type, 'bool', 'dart.core');
 
   bool _isOverridingMember(Element member) {
     if (member == null) {
@@ -117,8 +114,8 @@ class _Visitor extends SimpleAstVisitor<void> {
       return false;
     }
     Uri libraryUri = classElement.library.source.uri;
-    return manager.getInherited(
-            classElement.type, new Name(libraryUri, member.name)) !=
+    return context.inheritanceManager.getInherited(
+            classElement.thisType, Name(libraryUri, member.name)) !=
         null;
   }
 }

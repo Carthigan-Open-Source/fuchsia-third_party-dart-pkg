@@ -48,8 +48,7 @@ class ExitDetector extends GeneralizingAstVisitor<bool> {
         operatorType == TokenType.QUESTION_QUESTION_EQ) {
       return false;
     }
-    if (leftHandSide is PropertyAccess &&
-        leftHandSide.operator.type == TokenType.QUESTION_PERIOD) {
+    if (leftHandSide is PropertyAccess && leftHandSide.isNullAware) {
       return false;
     }
     return _nodeExits(node.rightHandSide);
@@ -176,6 +175,9 @@ class ExitDetector extends GeneralizingAstVisitor<bool> {
   @override
   bool visitExpressionStatement(ExpressionStatement node) =>
       _nodeExits(node.expression);
+
+  @override
+  bool visitExtensionOverride(ExtensionOverride node) => false;
 
   @override
   bool visitForElement(ForElement node) {
@@ -416,7 +418,7 @@ class ExitDetector extends GeneralizingAstVisitor<bool> {
       if (target.accept(this)) {
         return true;
       }
-      if (node.operator.type == TokenType.QUESTION_PERIOD) {
+      if (node.isNullAware) {
         return false;
       }
     }
@@ -509,7 +511,7 @@ class ExitDetector extends GeneralizingAstVisitor<bool> {
         // For switch members with no statements, don't visit the children.
         // Otherwise, if there children statements don't exit, mark this as a
         // non-exiting case.
-        if (!switchMember.statements.isEmpty && !switchMember.accept(this)) {
+        if (switchMember.statements.isNotEmpty && !switchMember.accept(this)) {
           hasNonExitingCase = true;
         }
       }

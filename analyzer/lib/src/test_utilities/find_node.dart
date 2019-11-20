@@ -35,6 +35,10 @@ class FindNode {
     return _node(search, (n) => n is Block);
   }
 
+  BooleanLiteral booleanLiteral(String search) {
+    return _node(search, (n) => n is BooleanLiteral);
+  }
+
   BreakStatement breakStatement(String search) {
     return _node(search, (n) => n is BreakStatement);
   }
@@ -75,6 +79,10 @@ class FindNode {
     return _node(search, (n) => n is DoStatement);
   }
 
+  DoubleLiteral doubleLiteral(String search) {
+    return _node(search, (n) => n is DoubleLiteral);
+  }
+
   ExportDirective export(String search) {
     return _node(search, (n) => n is ExportDirective);
   }
@@ -85,6 +93,14 @@ class FindNode {
 
   ExpressionStatement expressionStatement(String search) {
     return _node(search, (n) => n is ExpressionStatement);
+  }
+
+  ExtensionDeclaration extensionDeclaration(String search) {
+    return _node(search, (n) => n is ExtensionDeclaration);
+  }
+
+  ExtensionOverride extensionOverride(String search) {
+    return _node(search, (n) => n is ExtensionOverride);
   }
 
   FieldDeclaration fieldDeclaration(String search) {
@@ -119,6 +135,10 @@ class FindNode {
     return _node(search, (n) => n is FunctionTypeAlias);
   }
 
+  FunctionTypedFormalParameter functionTypedFormalParameter(String search) {
+    return _node(search, (n) => n is FunctionTypedFormalParameter);
+  }
+
   GenericFunctionType genericFunctionType(String search) {
     return _node(search, (n) => n is GenericFunctionType);
   }
@@ -137,6 +157,10 @@ class FindNode {
 
   IntegerLiteral integerLiteral(String search) {
     return _node(search, (n) => n is IntegerLiteral);
+  }
+
+  Label label(String search) {
+    return _node(search, (n) => n is Label);
   }
 
   LibraryDirective library(String search) {
@@ -161,6 +185,10 @@ class FindNode {
 
   NamedExpression namedExpression(String search) {
     return _node(search, (n) => n is NamedExpression);
+  }
+
+  NullLiteral nullLiteral(String search) {
+    return _node(search, (n) => n is NullLiteral);
   }
 
   ParenthesizedExpression parenthesized(String search) {
@@ -223,6 +251,10 @@ class FindNode {
     return _node(search, (n) => n is SwitchStatement);
   }
 
+  SymbolLiteral symbolLiteral(String search) {
+    return _node(search, (n) => n is SymbolLiteral);
+  }
+
   ThisExpression this_(String search) {
     return _node(search, (n) => n is ThisExpression);
   }
@@ -274,7 +306,7 @@ class FindNode {
 
   AstNode _node(String search, bool Function(AstNode) predicate) {
     var index = content.indexOf(search);
-    if (content.indexOf(search, index + 1) != -1) {
+    if (content.contains(search, index + 1)) {
       throw new StateError('The pattern |$search| is not unique in:\n$content');
     }
     if (index < 0) {

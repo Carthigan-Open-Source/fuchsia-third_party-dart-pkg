@@ -65,9 +65,9 @@ class PreferCollectionLiterals extends LintRule implements NodeLintRule {
             group: Group.style);
 
   @override
-  void registerNodeProcessors(NodeLintRegistry registry,
-      [LinterContext context]) {
-    final visitor = new _Visitor(this);
+  void registerNodeProcessors(
+      NodeLintRegistry registry, LinterContext context) {
+    final visitor = _Visitor(this);
     registry.addInstanceCreationExpression(this, visitor);
     registry.addMethodInvocation(this, visitor);
   }
@@ -126,7 +126,6 @@ class _Visitor extends SimpleAstVisitor<void> {
     }
   }
 
-  // todo (pq): migrate to using typeProvider
   bool _isSet(Expression expression) => _isTypeSet(expression.staticType);
   bool _isHashSet(Expression expression) => DartTypeUtilities.isClass(
       expression.staticType, 'LinkedHashSet', 'dart.collection');
@@ -157,7 +156,7 @@ class _Visitor extends SimpleAstVisitor<void> {
       // Skip: function(LinkedHashSet()); when function(LinkedHashSet mySet) or
       // function(LinkedHashMap()); when function(LinkedHashMap myMap)
       if (parent is ArgumentList) {
-        final paramType = parent.arguments.first.staticParameterElement.type;
+        final paramType = parent.arguments.first.staticParameterElement?.type;
         if (paramType != null && !typeCheck(paramType)) {
           return true;
         }
