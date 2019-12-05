@@ -1,3 +1,18 @@
+## 0.8.1
+
+- Depend on the latest `package:built_value`.
+
+## 0.8.0
+
+- Add temporary support for restoring breakpoints. Eventually the Dart VM
+  protocol will clearly define how breakpoints should be restored.
+- Depend on latest `package:sse` to get retry logic.
+- Don't spawn DevTools if `serveDevTools` is false.
+- `UrlEncoder` will also encode the base URI used by the injected client /
+  Dart Debug Extension.
+** Breaking Change ** `serveDevTools` is not automatically considered true if
+  `enableDebugExtension`is true.
+
 ## 0.7.9
 
 - Properly wait for hot reload to complete with the legacy module system.

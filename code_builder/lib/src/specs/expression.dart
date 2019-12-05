@@ -28,6 +28,9 @@ part 'expression/literal.dart';
 abstract class Expression implements Spec {
   const Expression();
 
+  /// An empty expression.
+  static const _empty = CodeExpression(Code(''));
+
   @override
   R accept<R>(covariant ExpressionVisitor<R> visitor, [R context]);
 
@@ -42,6 +45,16 @@ abstract class Expression implements Spec {
   /// Returns the result of `this` `&&` [other].
   Expression and(Expression other) {
     return BinaryExpression._(expression, other, '&&');
+  }
+
+  /// Returns the result of `this` `||` [other].
+  Expression or(Expression other) {
+    return BinaryExpression._(expression, other, '||');
+  }
+
+  /// Returns the result of `!this`.
+  Expression negate() {
+    return BinaryExpression._(_empty, expression, '!', addSpace: false);
   }
 
   /// Returns the result of `this` `as` [other].
@@ -198,9 +211,9 @@ abstract class Expression implements Spec {
   /// This expression preceded by `await`.
   Expression get awaited {
     return BinaryExpression._(
-      const LiteralExpression._('await'),
+      _empty,
       this,
-      '',
+      'await',
     );
   }
 
@@ -351,6 +364,7 @@ abstract class ExpressionVisitor<T> implements SpecVisitor<T> {
   T visitInvokeExpression(InvokeExpression expression, [T context]);
   T visitLiteralExpression(LiteralExpression expression, [T context]);
   T visitLiteralListExpression(LiteralListExpression expression, [T context]);
+  T visitLiteralSetExpression(LiteralSetExpression expression, [T context]);
   T visitLiteralMapExpression(LiteralMapExpression expression, [T context]);
 }
 
@@ -464,6 +478,27 @@ abstract class ExpressionEmitter implements ExpressionVisitor<StringSink> {
         _acceptLiteral(value, output);
       });
       return output..write(']');
+    });
+  }
+
+  @override
+  visitLiteralSetExpression(
+    LiteralSetExpression expression, [
+    StringSink output,
+  ]) {
+    output ??= StringBuffer();
+
+    return _writeConstExpression(output, expression.isConst, () {
+      if (expression.type != null) {
+        output.write('<');
+        expression.type.accept(this, output);
+        output.write('>');
+      }
+      output.write('{');
+      visitAll<Object>(expression.values, output, (value) {
+        _acceptLiteral(value, output);
+      });
+      return output..write('}');
     });
   }
 

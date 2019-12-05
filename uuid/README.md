@@ -1,6 +1,6 @@
 [![Build Status](https://travis-ci.org/Daegalus/dart-uuid.svg?branch=master)](https://travis-ci.org/Daegalus/dart-uuid)
 
-# dart-uuid
+# uuid
 
 **Version 2.0.0 has breaking API changes. Please review them below.**
 
@@ -34,13 +34,13 @@ pub.dartlang.org: (you can use 'any' instead of a version if you just want the l
 
 ```yaml
 dependencies:
-  uuid: 2.0.1
+  uuid: 2.0.4
 ```
 
 ```dart
 import 'package:uuid/uuid.dart';
 
-var uuid = new Uuid();
+var uuid = Uuid();
 ```
 
 Then create some ids ...

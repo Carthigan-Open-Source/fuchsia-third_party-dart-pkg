@@ -1,3 +1,11 @@
+## 5.2.7
+
+* Minor unit test changes and added a lint for public DartDocs.
+
+## 5.2.6
+
+*  Remove AndroidX warnings.
+
 ## 5.2.5
 
 * Include lifecycle dependency as a compileOnly one on Android to resolve

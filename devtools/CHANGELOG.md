@@ -1,31 +1,9 @@
-## 0.1.11 - 2019-11-08
-* Add full timeline mode with support for async and recorded tracing.
-* Add event summary section that shows metadata for non-ui events on the Timeline page.
-* Enable full timeline for Dart CLI applications.
-* Fix a message manager bug.
-* Fix a bug with processing CPU profile responses.
-* Reduce race conditions in integration tests.
-
-## 0.1.10 - 2019-10-18
-* Change wording of DevTools survey prompt.
-
-## 0.1.9 - 2019-10-17
-* Launched the Q3 DevTools Survey.
-* Bug fixes related to layouts and logging.
-* Update to use latest devtools_server 0.1.12.
-* Remove usage of browser LocalStorage, previously used to store the user's answer to collect or not collect Analytics.
-* Analytic's properties (firstRun, enabled) are now stored in local file ~/.devtools controlled by the devtools_server.
-* Now devtools_app will request and set property values, in ~/.devtools, via HTTP requests to the devtools_server.
-* Store survey properties on whether the user has answered or dismissed a survey in the ~/.devtools file too.
-
-## 0.1.8 - 2019-10-01
-* Query a flutter isolate for the target frame rate (e.g. 60FPS vs 120FPS). Respect this value in the Timeline.
-* Polish import / export flow for Timeline.
+## 0.1.8 - 2019-09-16
 * Depend on latest `package:devtools_server`.
 
 ## 0.1.7 - 2019-09-09
 * Fix bug with profile mode detection.
-* Enable expand all / collapse to selected functionality in the inspector (available in Flutter versions 1.10.1 or later).
+* Enable expand all / collapse to selected functionality in the inspector (will not be available until certain changes land in Flutter stable).
 * Fix analytics bug for apps running in profile mode.
 * Fix bug in memory experiment handling.
 * Hide Dart VM flags when the connected app is not running on the Dart VM (web apps).

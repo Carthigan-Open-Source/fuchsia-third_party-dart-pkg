@@ -69,17 +69,17 @@ class Dwds {
     bool enableDebugExtension,
     ModuleStrategy moduleStrategy,
     UrlEncoder urlEncoder,
+    @deprecated bool restoreBreakpoints,
   }) async {
     hostname ??= 'localhost';
     reloadConfiguration ??= ReloadConfiguration.none;
     enableDebugging ??= true;
     enableDebugExtension ??= false;
     serveDevTools ??= true;
-    // `serveDevTools` is true by default when the extension is enabled.
-    serveDevTools = serveDevTools || enableDebugExtension;
     logWriter ??= (level, message) => print(message);
     verbose ??= false;
     globalModuleStrategy = moduleStrategy ?? ModuleStrategy.requireJS;
+    restoreBreakpoints ??= false;
 
     var cascade = Cascade();
     var pipeline = const Pipeline();
@@ -98,13 +98,17 @@ class Dwds {
       if (urlEncoder != null) extensionUri = await urlEncoder(extensionUri);
     }
 
-    pipeline = pipeline.addMiddleware(
-        createInjectedHandler(reloadConfiguration, extensionUri: extensionUri));
+    pipeline = pipeline.addMiddleware(createInjectedHandler(
+      reloadConfiguration,
+      extensionUri: extensionUri,
+      urlEncoder: urlEncoder,
+    ));
 
     if (serveDevTools) {
       devTools = await DevTools.start(hostname);
-      logWriter(Level.INFO,
-          'Serving DevTools at ${Uri(scheme: 'http', host: devTools.hostname, port: devTools.port)}\n');
+      var uri =
+          Uri(scheme: 'http', host: devTools.hostname, port: devTools.port);
+      logWriter(Level.INFO, 'Serving DevTools at $uri\n');
     }
     var devHandler = DevHandler(
       chromeConnection,
@@ -116,6 +120,8 @@ class Dwds {
       logWriter,
       extensionBackend,
       urlEncoder,
+      restoreBreakpoints,
+      serveDevTools,
     );
     cascade = cascade.add(devHandler.handler).add(assetHandler.handler);
 
