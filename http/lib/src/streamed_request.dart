@@ -4,8 +4,8 @@
 
 import 'dart:async';
 
-import 'byte_stream.dart';
 import 'base_request.dart';
+import 'byte_stream.dart';
 
 /// An HTTP request where the request body is sent asynchronously after the
 /// connection has been established and the headers have been sent.
@@ -16,6 +16,7 @@ import 'base_request.dart';
 /// [StreamedRequest.sink], and when the sink is closed the request will end.
 class StreamedRequest extends BaseRequest {
   /// The sink to which to write data that will be sent as the request body.
+  ///
   /// This may be safely written to before the request is sent; the data will be
   /// buffered.
   ///
@@ -28,14 +29,15 @@ class StreamedRequest extends BaseRequest {
 
   /// Creates a new streaming request.
   StreamedRequest(String method, Uri url)
-      : _controller = new StreamController<List<int>>(sync: true),
+      : _controller = StreamController<List<int>>(sync: true),
         super(method, url);
 
   /// Freezes all mutable fields other than [stream] and returns a
   /// single-subscription [ByteStream] that emits the data being written to
   /// [sink].
+  @override
   ByteStream finalize() {
     super.finalize();
-    return new ByteStream(_controller.stream);
+    return ByteStream(_controller.stream);
   }
 }

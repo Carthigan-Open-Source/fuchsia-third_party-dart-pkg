@@ -1,3 +1,21 @@
+## 0.8.5
+
+- Always bind to `localhost` for the local debug workflow.
+- Fix an issue where breakpoints could cause DevTools to hang.
+
+## 0.8.4
+
+- Support using WebSockets for the debug (VM Service) proxy by passing
+  `useSseForDebugProxy: false` to `Dwds.start()`
+
+## 0.8.3
+
+- Support nesting Dart applications in iframes.
+
+## 0.8.2
+
+- Add the ability to receive events from the extension in batches.
+
 ## 0.8.1
 
 - Depend on the latest `package:built_value`.

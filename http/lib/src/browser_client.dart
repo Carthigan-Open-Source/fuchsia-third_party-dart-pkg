@@ -14,6 +14,8 @@ import 'byte_stream.dart';
 import 'exception.dart';
 import 'streamed_response.dart';
 
+/// Create a [BrowserClient].
+///
 /// Used from conditional imports, matches the definition in `client_stub.dart`.
 BaseClient createClient() => BrowserClient();
 
@@ -29,10 +31,7 @@ class BrowserClient extends BaseClient {
   /// The currently active XHRs.
   ///
   /// These are aborted if the client is closed.
-  final _xhrs = new Set<HttpRequest>();
-
-  /// Creates a new HTTP client.
-  BrowserClient();
+  final _xhrs = <HttpRequest>{};
 
   /// Whether to send credentials such as cookies or authorization headers for
   /// cross-site requests.
@@ -41,26 +40,28 @@ class BrowserClient extends BaseClient {
   bool withCredentials = false;
 
   /// Sends an HTTP request and asynchronously returns the response.
+  @override
   Future<StreamedResponse> send(BaseRequest request) async {
     var bytes = await request.finalize().toBytes();
-    var xhr = new HttpRequest();
+    var xhr = HttpRequest();
     _xhrs.add(xhr);
-    _openHttpRequest(xhr, request.method, request.url.toString(), asynch: true);
-    xhr.responseType = 'blob';
-    xhr.withCredentials = withCredentials;
+    xhr
+      ..open(request.method, '${request.url}', async: true)
+      ..responseType = 'blob'
+      ..withCredentials = withCredentials;
     request.headers.forEach(xhr.setRequestHeader);
 
-    var completer = new Completer<StreamedResponse>();
+    var completer = Completer<StreamedResponse>();
     unawaited(xhr.onLoad.first.then((_) {
       // TODO(nweiz): Set the response type to "arraybuffer" when issue 18542
       // is fixed.
-      var blob = xhr.response == null ? new Blob([]) : xhr.response;
-      var reader = new FileReader();
+      var blob = xhr.response as Blob ?? Blob([]);
+      var reader = FileReader();
 
       reader.onLoad.first.then((_) {
         var body = reader.result as Uint8List;
-        completer.complete(new StreamedResponse(
-            new ByteStream.fromBytes(body), xhr.status,
+        completer.complete(StreamedResponse(
+            ByteStream.fromBytes(body), xhr.status,
             contentLength: body.length,
             request: request,
             headers: xhr.responseHeaders,
@@ -69,8 +70,7 @@ class BrowserClient extends BaseClient {
 
       reader.onError.first.then((error) {
         completer.completeError(
-            new ClientException(error.toString(), request.url),
-            StackTrace.current);
+            ClientException(error.toString(), request.url), StackTrace.current);
       });
 
       reader.readAsArrayBuffer(blob);
@@ -80,7 +80,7 @@ class BrowserClient extends BaseClient {
       // Unfortunately, the underlying XMLHttpRequest API doesn't expose any
       // specific information about the error itself.
       completer.completeError(
-          new ClientException("XMLHttpRequest error.", request.url),
+          ClientException('XMLHttpRequest error.', request.url),
           StackTrace.current);
     }));
 
@@ -93,15 +93,10 @@ class BrowserClient extends BaseClient {
     }
   }
 
-  // TODO(nweiz): Remove this when sdk#24637 is fixed.
-  void _openHttpRequest(HttpRequest request, String method, String url,
-      {bool asynch, String user, String password}) {
-    request.open(method, url, async: asynch, user: user, password: password);
-  }
-
   /// Closes the client.
   ///
   /// This terminates all active requests.
+  @override
   void close() {
     for (var xhr in _xhrs) {
       xhr.abort();

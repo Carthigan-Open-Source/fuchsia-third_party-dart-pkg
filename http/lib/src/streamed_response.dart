@@ -4,20 +4,22 @@
 
 import 'dart:async';
 
-import 'byte_stream.dart';
-import 'base_response.dart';
 import 'base_request.dart';
+import 'base_response.dart';
+import 'byte_stream.dart';
 import 'utils.dart';
 
 /// An HTTP response where the response body is received asynchronously after
 /// the headers have been received.
 class StreamedResponse extends BaseResponse {
-  /// The stream from which the response body data can be read. This should
-  /// always be a single-subscription stream.
+  /// The stream from which the response body data can be read.
+  ///
+  /// This should always be a single-subscription stream.
   final ByteStream stream;
 
-  /// Creates a new streaming response. [stream] should be a single-subscription
-  /// stream.
+  /// Creates a new streaming response.
+  ///
+  /// [stream] should be a single-subscription stream.
   StreamedResponse(Stream<List<int>> stream, int statusCode,
       {int contentLength,
       BaseRequest request,
@@ -25,7 +27,7 @@ class StreamedResponse extends BaseResponse {
       bool isRedirect = false,
       bool persistentConnection = true,
       String reasonPhrase})
-      : this.stream = toByteStream(stream),
+      : stream = toByteStream(stream),
         super(statusCode,
             contentLength: contentLength,
             request: request,

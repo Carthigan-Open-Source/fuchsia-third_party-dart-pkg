@@ -9,12 +9,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js';
 
+import 'package:async/async.dart';
 import 'package:built_collection/built_collection.dart';
 import 'package:dwds/data/devtools_request.dart';
 import 'package:dwds/data/extension_request.dart';
 import 'package:dwds/data/serializers.dart';
 import 'package:js/js.dart';
 import 'package:js/js_util.dart' as js_util;
+import 'package:pedantic/pedantic.dart';
+import 'package:pub_semver/pub_semver.dart';
 import 'package:sse/client/sse_client.dart';
 
 // GENERATE:
@@ -29,29 +32,47 @@ void main() {
     // Extracts the extension backend port from the injected JS.
     var callback = allowInterop((List<Tab> tabs) async {
       currentTab = tabs[0];
-      attach(Debuggee(tabId: currentTab.id), '1.3', allowInterop(() {
+      attach(Debuggee(tabId: currentTab.id), '1.3', allowInterop(() async {
         if (lastError != null) {
           alert('DevTools is already opened on a different window.');
           return;
         }
-        sendCommand(
-            Debuggee(tabId: currentTab.id),
-            'Runtime.evaluate',
-            InjectedParams(
-                expression:
-                    '[\$dartExtensionUri, \$dartAppId, \$dartAppInstanceId]',
-                returnByValue: true), allowInterop((e) {
-          String extensionUri, appId, instanceId;
-          if (e.result.value == null) {
-            alert('Unable to launch DevTools. This is not Dart application.');
-            detach(Debuggee(tabId: currentTab.id), allowInterop(() {}));
+        var contextController = StreamController<int>();
+        var contextQueue = StreamQueue(contextController.stream);
+        addDebuggerListener(
+            allowInterop((Debuggee source, String method, Object params) async {
+          if (source.tabId != currentTab.id) {
             return;
           }
-          extensionUri = e.result.value[0] as String;
-          appId = e.result.value[1] as String;
-          instanceId = e.result.value[2] as String;
-          startSseClient(extensionUri, appId, instanceId, currentTab);
+          if (method == 'Runtime.executionContextCreated') {
+            var context = json.decode(stringify(params))['context'];
+            contextController.add(context['id'] as int);
+          }
         }));
+        // We enqueue this work as we need to begin listening (`.hasNext`)
+        // before events are received.
+        unawaited(Future.microtask(() => sendCommand(
+            Debuggee(tabId: currentTab.id),
+            'Runtime.enable',
+            EmptyParam(),
+            allowInterop((e) {}))));
+        var didAttach = false;
+        // There is no way to calculate the number of existing execution contexts
+        // so we wait for a short while to recieve a context.
+        while (await contextQueue.hasNext.timeout(
+            const Duration(milliseconds: 50),
+            onTimeout: () => false)) {
+          var context = await contextQueue.next;
+          if (await _tryAttach(context, currentTab)) {
+            didAttach = true;
+            break;
+          }
+        }
+        if (!didAttach) {
+          alert('Unable to launch DevTools. This is not a Dart application.');
+          detach(Debuggee(tabId: currentTab.id), allowInterop(() {}));
+          return;
+        }
       }));
     });
 
@@ -69,12 +90,52 @@ void main() {
   isDartDebugExtension = true;
 }
 
+/// Attempts to attach to the Dart application in the provided Tab
+/// and exeuction context.
+Future<bool> _tryAttach(int contextId, Tab tab) async {
+  var successCompleter = Completer<bool>();
+  sendCommand(
+      Debuggee(tabId: tab.id),
+      'Runtime.evaluate',
+      InjectedParams(
+          expression:
+              '[\$dartExtensionUri, \$dartAppId, \$dartAppInstanceId, window.\$dwdsVersion]',
+          returnByValue: true,
+          contextId: contextId), allowInterop((e) {
+    String extensionUri, appId, instanceId, dwdsVersion;
+    if (e.result.value == null) {
+      successCompleter.complete(false);
+      return;
+    }
+    extensionUri = e.result.value[0] as String;
+    appId = e.result.value[1] as String;
+    instanceId = e.result.value[2] as String;
+    dwdsVersion = e.result.value[3] as String;
+    _startSseClient(
+      extensionUri,
+      appId,
+      instanceId,
+      contextId,
+      tab,
+      dwdsVersion,
+    );
+    successCompleter.complete(true);
+  }));
+  return successCompleter.future;
+}
+
 // Starts an SSE client.
 //
 // Initiates a [DevToolsRequest], handles an [ExtensionRequest],
 // and sends an [ExtensionEvent].
-Future<void> startSseClient(
-    String uri, String appId, String instanceId, Tab currentTab) async {
+Future<void> _startSseClient(
+  String uri,
+  String appId,
+  String instanceId,
+  int contextId,
+  Tab currentTab,
+  String dwdsVersion,
+) async {
   // Specifies whether the debugger is attached.
   //
   // A debugger is detached if it is closed by user or the target is closed.
@@ -82,28 +143,41 @@ Future<void> startSseClient(
   var client = SseClient(uri.toString());
   int devToolsTab;
 
+  var queue = _EventQueue(client, currentTab, attached, dwdsVersion);
+  print('Connected to DWDS version $dwdsVersion with appId=$appId');
   client.stream.listen((data) {
     var message = serializers.deserialize(jsonDecode(data));
     if (message is ExtensionRequest) {
       var params =
           BuiltMap<String, Object>(json.decode(message.commandParams)).toMap();
       sendCommand(Debuggee(tabId: currentTab.id), message.command,
-          js_util.jsify(params), allowInterop((e) {
-        client.sink
-            .add(jsonEncode(serializers.serialize(ExtensionResponse((b) => b
-              ..id = message.id
-              ..success = true
-              ..result = stringify(e)))));
+          js_util.jsify(params), allowInterop(([e]) {
+        // No arguments indicate that an error occurred.
+        if (e == null) {
+          client.sink
+              .add(jsonEncode(serializers.serialize(ExtensionResponse((b) => b
+                ..id = message.id
+                ..success = false
+                ..result = stringify(lastError)))));
+        } else {
+          client.sink
+              .add(jsonEncode(serializers.serialize(ExtensionResponse((b) => b
+                ..id = message.id
+                ..success = true
+                ..result = stringify(e)))));
+        }
       }));
     }
   }, onDone: () {
     attached = false;
+    queue._attached = false;
     client.close();
     return;
   }, onError: (_) {
     alert('Lost app connection.');
     detach(Debuggee(tabId: currentTab.id), allowInterop(() {}));
     attached = false;
+    queue._attached = false;
     client.close();
   }, cancelOnError: true);
 
@@ -111,6 +185,7 @@ Future<void> startSseClient(
   client.sink.add(jsonEncode(serializers.serialize(DevToolsRequest((b) => b
     ..appId = appId
     ..instanceId = instanceId
+    ..contextId = contextId
     ..tabUrl = currentTab.url))));
 
   sendCommand(Debuggee(tabId: currentTab.id), 'Runtime.enable', EmptyParam(),
@@ -121,14 +196,7 @@ Future<void> startSseClient(
   // The listener of the `currentTab` receives events from all tabs.
   // We want to forward an event only if it originates from `currentTab`.
   // We know that if `source.tabId` and `currentTab.id` are the same.
-  addDebuggerListener(
-      allowInterop((Debuggee source, String method, Object params) {
-    if (source.tabId == currentTab.id && attached) {
-      client.sink.add(jsonEncode(serializers.serialize(ExtensionEvent((b) => b
-        ..params = jsonEncode(json.decode(stringify(params)))
-        ..method = jsonEncode(method)))));
-    }
-  }));
+  addDebuggerListener(allowInterop(queue._forwardOrEnqueue));
 
   onDetachAddListener(allowInterop((Debuggee source, DetachReason reason) {
     // Detach debugger from all tabs if debugger is cancelled by user.
@@ -139,6 +207,7 @@ Future<void> startSseClient(
             'Click the extension to relaunch DevTools.');
       }
       attached = false;
+      queue._attached = false;
       client.close();
       return;
     }
@@ -148,6 +217,7 @@ Future<void> startSseClient(
         source.tabId == currentTab.id &&
         attached) {
       attached = false;
+      queue._attached = false;
       client.close();
       return;
     }
@@ -167,6 +237,66 @@ Future<void> startSseClient(
       return;
     }
   }));
+}
+
+/// Maintains a queue of events to be batched, and forwards them periodically.
+///
+/// ScriptParsed events are queued, and all others are passed through directly.
+class _EventQueue {
+  _EventQueue(
+      this._client, this._currentTab, this._attached, String dwdsVersion) {
+    _supportsBatching =
+        Version.parse(dwdsVersion ?? '0.0.0') > Version.parse('0.8.1');
+  }
+
+  static const _flushInterval = Duration(milliseconds: 250);
+
+  final SseClient _client;
+  final Tab _currentTab;
+  bool _attached;
+  bool _supportsBatching;
+
+  /// The pending events.
+  final queuedEvents = <ExtensionEvent>[];
+
+  void _startTimer() {
+    Timer(_flushInterval, _flush);
+  }
+
+  /// Send all of our pending events in a batch.
+  void _flush() {
+    var events = BuiltList<ExtensionEvent>.from(queuedEvents).toBuilder();
+    _client.sink.add(jsonEncode(
+        serializers.serialize(BatchedEvents((b) => b..events = events))));
+    queuedEvents.clear();
+  }
+
+  /// Forward [event] to the client immediately.
+  void _forward(ExtensionEvent event) {
+    _client.sink.add(jsonEncode(serializers.serialize(event)));
+  }
+
+  /// Construct an [ExtensionEvent] from [method] and [params].
+  ExtensionEvent _extensionEventFor(String method, Object params) =>
+      ExtensionEvent((b) => b
+        ..params = jsonEncode(json.decode(stringify(params)))
+        ..method = jsonEncode(method));
+
+  /// Forward the event, or queue it up if it should be batched.
+  void _forwardOrEnqueue(Debuggee source, String method, Object params) {
+    if (source.tabId != _currentTab.id || !_attached) {
+      return;
+    }
+    var event = _extensionEventFor(method, params);
+    if (_supportsBatching && method == 'Debugger.scriptParsed') {
+      if (queuedEvents.isEmpty) {
+        _startTimer();
+      }
+      queuedEvents.add(event);
+    } else {
+      _forward(event);
+    }
+  }
 }
 
 @JS('chrome.browserAction.onClicked.addListener')
@@ -267,7 +397,9 @@ class EmptyParam {
 class InjectedParams {
   external String get expresion;
   external bool get returnByValue;
-  external factory InjectedParams({String expression, bool returnByValue});
+  external int get contextId;
+  external factory InjectedParams(
+      {String expression, bool returnByValue, int contextId});
 }
 
 @JS()

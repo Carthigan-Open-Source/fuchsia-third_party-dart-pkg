@@ -1,5 +1,23 @@
 # Changelog
 
+# 7.0.4
+
+- Split analysis plugin out into new package, `built_value_analyzer_plugin`.
+  Bump `built_value_generator` dependency on `analyzer` to `0.39.0` so it
+  supports extension methods.
+
+# 7.0.3
+
+- Add `example` folders with `README.md` pointing to examples.
+
+# 7.0.2
+
+- Internal: cleanup for pedantic v1.9.0 lints.
+
+# 7.0.1
+
+- Internal: cleanup for pedantic v1.9.0 lints.
+
 # 7.0.0
 
 - Internal: clean up `built_value_generator` -> `built_value` dependency;

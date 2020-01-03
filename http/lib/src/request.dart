@@ -18,20 +18,25 @@ class Request extends BaseRequest {
   ///
   /// The content length cannot be set for [Request], since it's automatically
   /// calculated from [bodyBytes].
+  @override
   int get contentLength => bodyBytes.length;
 
+  @override
   set contentLength(int value) {
-    throw new UnsupportedError("Cannot set the contentLength property of "
-        "non-streaming Request objects.");
+    throw UnsupportedError('Cannot set the contentLength property of '
+        'non-streaming Request objects.');
   }
 
   /// The default encoding to use when converting between [bodyBytes] and
-  /// [body]. This is only used if [encoding] hasn't been manually set and if
-  /// the content-type header has no encoding information.
+  /// [body].
+  ///
+  /// This is only used if [encoding] hasn't been manually set and if the
+  /// content-type header has no encoding information.
   Encoding _defaultEncoding;
 
-  /// The encoding used for the request. This encoding is used when converting
-  /// between [bodyBytes] and [body].
+  /// The encoding used for the request.
+  ///
+  /// This encoding is used when converting between [bodyBytes] and [body].
   ///
   /// If the request has a `Content-Type` header and that header has a `charset`
   /// parameter, that parameter's value is used as the encoding. Otherwise, if
@@ -60,8 +65,9 @@ class Request extends BaseRequest {
   }
 
   // TODO(nweiz): make this return a read-only view
-  /// The bytes comprising the body of the request. This is converted to and
-  /// from [body] using [encoding].
+  /// The bytes comprising the body of the request.
+  ///
+  /// This is converted to and from [body] using [encoding].
   ///
   /// This list should only be set, not be modified in place.
   Uint8List get bodyBytes => _bodyBytes;
@@ -72,8 +78,9 @@ class Request extends BaseRequest {
     _bodyBytes = toUint8List(value);
   }
 
-  /// The body of the request as a string. This is converted to and from
-  /// [bodyBytes] using [encoding].
+  /// The body of the request as a string.
+  ///
+  /// This is converted to and from [bodyBytes] using [encoding].
   ///
   /// When this is set, if the request does not yet have a `Content-Type`
   /// header, one will be added with the type `text/plain`. Then the `charset`
@@ -85,15 +92,17 @@ class Request extends BaseRequest {
     bodyBytes = encoding.encode(value);
     var contentType = _contentType;
     if (contentType == null) {
-      _contentType = new MediaType("text", "plain", {'charset': encoding.name});
+      _contentType = MediaType('text', 'plain', {'charset': encoding.name});
     } else if (!contentType.parameters.containsKey('charset')) {
       _contentType = contentType.change(parameters: {'charset': encoding.name});
     }
   }
 
   /// The form-encoded fields in the body of the request as a map from field
-  /// names to values. The form-encoded body is converted to and from
-  /// [bodyBytes] using [encoding] (in the same way as [body]).
+  /// names to values.
+  ///
+  /// The form-encoded body is converted to and from [bodyBytes] using
+  /// [encoding] (in the same way as [body]).
   ///
   /// If the request doesn't have a `Content-Type` header of
   /// `application/x-www-form-urlencoded`, reading this will throw a
@@ -108,8 +117,8 @@ class Request extends BaseRequest {
   Map<String, String> get bodyFields {
     var contentType = _contentType;
     if (contentType == null ||
-        contentType.mimeType != "application/x-www-form-urlencoded") {
-      throw new StateError('Cannot access the body fields of a Request without '
+        contentType.mimeType != 'application/x-www-form-urlencoded') {
+      throw StateError('Cannot access the body fields of a Request without '
           'content-type "application/x-www-form-urlencoded".');
     }
 
@@ -119,34 +128,33 @@ class Request extends BaseRequest {
   set bodyFields(Map<String, String> fields) {
     var contentType = _contentType;
     if (contentType == null) {
-      _contentType = new MediaType("application", "x-www-form-urlencoded");
-    } else if (contentType.mimeType != "application/x-www-form-urlencoded") {
-      throw new StateError('Cannot set the body fields of a Request with '
+      _contentType = MediaType('application', 'x-www-form-urlencoded');
+    } else if (contentType.mimeType != 'application/x-www-form-urlencoded') {
+      throw StateError('Cannot set the body fields of a Request with '
           'content-type "${contentType.mimeType}".');
     }
 
-    this.body = mapToQuery(fields, encoding: encoding);
+    body = mapToQuery(fields, encoding: encoding);
   }
 
-  /// Creates a new HTTP request.
   Request(String method, Uri url)
       : _defaultEncoding = utf8,
-        _bodyBytes = new Uint8List(0),
+        _bodyBytes = Uint8List(0),
         super(method, url);
 
   /// Freezes all mutable fields and returns a single-subscription [ByteStream]
   /// containing the request body.
+  @override
   ByteStream finalize() {
     super.finalize();
-    return new ByteStream.fromBytes(bodyBytes);
+    return ByteStream.fromBytes(bodyBytes);
   }
 
-  /// The `Content-Type` header of the request (if it exists) as a
-  /// [MediaType].
+  /// The `Content-Type` header of the request (if it exists) as a [MediaType].
   MediaType get _contentType {
     var contentType = headers['content-type'];
     if (contentType == null) return null;
-    return new MediaType.parse(contentType);
+    return MediaType.parse(contentType);
   }
 
   set _contentType(MediaType value) {
@@ -156,6 +164,6 @@ class Request extends BaseRequest {
   /// Throw an error if this request has been finalized.
   void _checkFinalized() {
     if (!finalized) return;
-    throw new StateError("Can't modify a finalized Request.");
+    throw StateError("Can't modify a finalized Request.");
   }
 }

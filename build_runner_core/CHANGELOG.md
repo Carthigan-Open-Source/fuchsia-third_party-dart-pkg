@@ -1,3 +1,15 @@
+## 4.3.0
+
+- Add the `$package$` synthetic placeholder file and update the docs to prefer
+  using only that or `lib/$lib$`.
+- Add the `assets` directory and `$package$` placeholders to the default
+  sources whitelist.
+
+## 4.2.1
+
+- Bug fix: Changing the root package name will no longer cause subsequent
+  builds to fail (Issue #2566).
+
 ## 4.2.0
 
 ### New Feature
