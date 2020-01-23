@@ -7,7 +7,6 @@ import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
-import 'package:analyzer/dart/element/type_provider.dart';
 import 'package:analyzer/error/listener.dart';
 import 'package:analyzer/src/dart/ast/ast.dart'
     show PrefixedIdentifierImpl, SimpleIdentifierImpl;
@@ -19,6 +18,7 @@ import 'package:analyzer/src/dart/element/type_provider.dart';
 import 'package:analyzer/src/dart/resolver/extension_member_resolver.dart';
 import 'package:analyzer/src/dart/resolver/method_invocation_resolver.dart';
 import 'package:analyzer/src/dart/resolver/resolution_result.dart';
+import 'package:analyzer/src/dart/resolver/type_property_resolver.dart';
 import 'package:analyzer/src/error/codes.dart';
 import 'package:analyzer/src/generated/element_type_provider.dart';
 import 'package:analyzer/src/generated/engine.dart';
@@ -113,6 +113,9 @@ class ElementResolver extends SimpleAstVisitor<void> {
   /// Helper for extension method resolution.
   final ExtensionMemberResolver _extensionResolver;
 
+  /// Helper for resolving properties on types.
+  final TypePropertyResolver _typePropertyResolver;
+
   MethodInvocationResolver _methodInvocationResolver;
 
   final ElementTypeProvider _elementTypeProvider;
@@ -126,6 +129,7 @@ class ElementResolver extends SimpleAstVisitor<void> {
       ElementTypeProvider elementTypeProvider = const ElementTypeProvider()})
       : _definingLibrary = _resolver.definingLibrary,
         _extensionResolver = _resolver.extensionResolver,
+        _typePropertyResolver = _resolver.typePropertyResolver,
         _elementTypeProvider = elementTypeProvider {
     _dynamicType = _typeProvider.dynamicType;
     _typeType = _typeProvider.typeType;
@@ -182,9 +186,13 @@ class ElementResolver extends SimpleAstVisitor<void> {
         String methodName = operatorType.lexeme;
         // TODO(brianwilkerson) Change the [methodNameNode] from the left hand
         //  side to the operator.
-        var result = _newPropertyResolver().resolve(
-            leftHandSide, staticType, methodName, leftHandSide,
-            receiverErrorNode: leftHandSide, isNullAware: false);
+        var result = _typePropertyResolver.resolve(
+          receiver: leftHandSide,
+          receiverType: staticType,
+          name: methodName,
+          receiverErrorNode: leftHandSide,
+          nameErrorNode: leftHandSide,
+        );
         node.staticElement = result.getter;
         if (_shouldReportInvalidMember(staticType, result)) {
           _errorReporter.reportErrorForToken(
@@ -492,6 +500,14 @@ class ElementResolver extends SimpleAstVisitor<void> {
     Expression target = node.realTarget;
     DartType targetType = _getStaticType(target);
 
+    if (identical(targetType, NeverTypeImpl.instance)) {
+      _resolver.errorReporter.reportErrorForNode(
+        StaticWarningCode.INVALID_USE_OF_NEVER_VALUE,
+        target,
+      );
+      return;
+    }
+
     if (node.isNullAware) {
       targetType = _typeSystem.promoteToNonNull(targetType);
     }
@@ -503,9 +519,13 @@ class ElementResolver extends SimpleAstVisitor<void> {
     if (target is ExtensionOverride) {
       result = _extensionResolver.getOverrideMember(target, getterMethodName);
     } else {
-      result = _newPropertyResolver().resolve(
-          target, targetType, getterMethodName, target,
-          receiverErrorNode: target, isNullAware: node.isNullAware);
+      result = _typePropertyResolver.resolve(
+        receiver: target,
+        receiverType: targetType,
+        name: getterMethodName,
+        receiverErrorNode: target,
+        nameErrorNode: target,
+      );
     }
 
     bool isInGetterContext = node.inGetterContext();
@@ -574,11 +594,24 @@ class ElementResolver extends SimpleAstVisitor<void> {
       // built-in operation (there's no associated operator declaration).
       return;
     }
-    String methodName = _getPostfixOperator(node);
     DartType staticType = _getStaticType(operand);
-    var result = _newPropertyResolver().resolve(
-        operand, staticType, methodName, operand,
-        receiverErrorNode: operand, isNullAware: false);
+
+    if (identical(staticType, NeverTypeImpl.instance)) {
+      _resolver.errorReporter.reportErrorForNode(
+        StaticWarningCode.INVALID_USE_OF_NEVER_VALUE,
+        operand,
+      );
+      return;
+    }
+
+    String methodName = _getPostfixOperator(node);
+    var result = _typePropertyResolver.resolve(
+      receiver: operand,
+      receiverType: staticType,
+      name: methodName,
+      receiverErrorNode: operand,
+      nameErrorNode: operand,
+    );
     node.staticElement = result.getter;
     if (_shouldReportInvalidMember(staticType, result)) {
       if (operand is SuperExpression) {
@@ -701,9 +734,22 @@ class ElementResolver extends SimpleAstVisitor<void> {
         return;
       }
       DartType staticType = _getStaticType(operand, read: true);
-      var result = _newPropertyResolver().resolve(
-          operand, staticType, methodName, operand,
-          receiverErrorNode: operand, isNullAware: false);
+
+      if (identical(staticType, NeverTypeImpl.instance)) {
+        _resolver.errorReporter.reportErrorForNode(
+          StaticWarningCode.INVALID_USE_OF_NEVER_VALUE,
+          operand,
+        );
+        return;
+      }
+
+      var result = _typePropertyResolver.resolve(
+        receiver: operand,
+        receiverType: staticType,
+        name: methodName,
+        receiverErrorNode: operand,
+        nameErrorNode: operand,
+      );
       node.staticElement = result.getter;
       if (_shouldReportInvalidMember(staticType, result)) {
         if (operand is SuperExpression) {
@@ -854,7 +900,7 @@ class ElementResolver extends SimpleAstVisitor<void> {
     // The name dynamic denotes a Type object even though dynamic is not a
     // class.
     //
-    if (node.name == _dynamicType.name) {
+    if (node.name == 'dynamic') {
       node.staticElement = _dynamicType.element;
       node.staticType = _typeType;
       return;
@@ -905,11 +951,15 @@ class ElementResolver extends SimpleAstVisitor<void> {
         node.inGetterContext() &&
         enclosingClass != null) {
       InterfaceType enclosingType = enclosingClass.thisType;
-      var propertyResolver = _newPropertyResolver();
-      propertyResolver.resolve(null, enclosingType, node.name, node,
-          receiverErrorNode: node, isNullAware: false);
+      var result = _typePropertyResolver.resolve(
+        receiver: null,
+        receiverType: enclosingType,
+        name: node.name,
+        receiverErrorNode: node,
+        nameErrorNode: node,
+      );
       node.auxiliaryElements = AuxiliaryElements(
-        propertyResolver.result.getter,
+        result.getter,
       );
     }
     //
@@ -1063,6 +1113,11 @@ class ElementResolver extends SimpleAstVisitor<void> {
         offset,
         length,
       );
+    } else if (identical(staticType, NeverTypeImpl.instance)) {
+      _resolver.errorReporter.reportErrorForNode(
+        StaticWarningCode.INVALID_USE_OF_NEVER_VALUE,
+        target,
+      );
     } else {
       _errorReporter.reportErrorForOffset(
         StaticTypeWarningCode.UNDEFINED_OPERATOR,
@@ -1170,11 +1225,14 @@ class ElementResolver extends SimpleAstVisitor<void> {
       parameterizableType = invokeType;
       parameters = invokeType.typeFormals;
     } else if (invokeType is InterfaceType) {
-      var propertyResolver = _newPropertyResolver();
-      propertyResolver.resolve(null, invokeType,
-          FunctionElement.CALL_METHOD_NAME, invocation.function,
-          receiverErrorNode: invocation, isNullAware: false);
-      ExecutableElement callMethod = propertyResolver.result.getter;
+      var result = _typePropertyResolver.resolve(
+        receiver: null,
+        receiverType: invokeType,
+        name: FunctionElement.CALL_METHOD_NAME,
+        receiverErrorNode: invocation,
+        nameErrorNode: invocation.function,
+      );
+      ExecutableElement callMethod = result.getter;
       invocation.staticElement = callMethod;
       parameterizableType = _elementTypeProvider.safeExecutableType(callMethod);
       parameters = (parameterizableType as FunctionType)?.typeFormals;
@@ -1280,11 +1338,6 @@ class ElementResolver extends SimpleAstVisitor<void> {
       }
       return definingScope.node;
     }
-  }
-
-  _PropertyResolver _newPropertyResolver() {
-    return _PropertyResolver(
-        _resolver, _typeProvider, _definingLibrary, _extensionResolver);
   }
 
   void _resolveAnnotationConstructorInvocationArguments(
@@ -1468,41 +1521,55 @@ class ElementResolver extends SimpleAstVisitor<void> {
 
   void _resolveBinaryExpression(BinaryExpression node, String methodName) {
     Expression leftOperand = node.leftOperand;
-    if (leftOperand != null) {
-      if (leftOperand is ExtensionOverride) {
-        ExtensionElement element = leftOperand.extensionName.staticElement;
-        MethodElement member = element.getMethod(methodName);
-        if (member == null) {
-          _errorReporter.reportErrorForToken(
-              CompileTimeErrorCode.UNDEFINED_EXTENSION_OPERATOR,
-              node.operator,
-              [methodName, element.name]);
-        }
-        node.staticElement = member;
-        return;
-      }
-      DartType leftType = _getStaticType(leftOperand);
-      ResolutionResult result = _newPropertyResolver().resolve(
-          leftOperand, leftType, methodName, node,
-          receiverErrorNode: leftOperand, isNullAware: methodName == '==');
 
-      node.staticElement = result.getter;
-      node.staticInvokeType =
-          _elementTypeProvider.safeExecutableType(result.getter);
-      if (_shouldReportInvalidMember(leftType, result)) {
-        if (leftOperand is SuperExpression) {
-          _errorReporter.reportErrorForToken(
-            StaticTypeWarningCode.UNDEFINED_SUPER_OPERATOR,
-            node.operator,
-            [methodName, leftType],
-          );
-        } else {
-          _errorReporter.reportErrorForToken(
-            StaticTypeWarningCode.UNDEFINED_OPERATOR,
-            node.operator,
-            [methodName, leftType],
-          );
-        }
+    if (leftOperand is ExtensionOverride) {
+      ExtensionElement extension = leftOperand.extensionName.staticElement;
+      MethodElement member = extension.getMethod(methodName);
+      if (member == null) {
+        _errorReporter.reportErrorForToken(
+          CompileTimeErrorCode.UNDEFINED_EXTENSION_OPERATOR,
+          node.operator,
+          [methodName, extension.name],
+        );
+      }
+      node.staticElement = member;
+      return;
+    }
+
+    DartType leftType = _getStaticType(leftOperand);
+
+    if (identical(leftType, NeverTypeImpl.instance)) {
+      _resolver.errorReporter.reportErrorForNode(
+        StaticWarningCode.INVALID_USE_OF_NEVER_VALUE,
+        leftOperand,
+      );
+      return;
+    }
+
+    ResolutionResult result = _typePropertyResolver.resolve(
+      receiver: leftOperand,
+      receiverType: leftType,
+      name: methodName,
+      receiverErrorNode: leftOperand,
+      nameErrorNode: node,
+    );
+
+    node.staticElement = result.getter;
+    node.staticInvokeType =
+        _elementTypeProvider.safeExecutableType(result.getter);
+    if (_shouldReportInvalidMember(leftType, result)) {
+      if (leftOperand is SuperExpression) {
+        _errorReporter.reportErrorForToken(
+          StaticTypeWarningCode.UNDEFINED_SUPER_OPERATOR,
+          node.operator,
+          [methodName, leftType],
+        );
+      } else {
+        _errorReporter.reportErrorForToken(
+          StaticTypeWarningCode.UNDEFINED_OPERATOR,
+          node.operator,
+          [methodName, leftType],
+        );
       }
     }
   }
@@ -1774,9 +1841,13 @@ class ElementResolver extends SimpleAstVisitor<void> {
       return;
     }
 
-    var result = _newPropertyResolver().resolve(
-        target, staticType, propertyName.name, propertyName,
-        receiverErrorNode: target, isNullAware: isNullAware);
+    var result = _typePropertyResolver.resolve(
+      receiver: target,
+      receiverType: staticType,
+      name: propertyName.name,
+      receiverErrorNode: target,
+      nameErrorNode: propertyName,
+    );
 
     if (propertyName.inGetterContext()) {
       var shouldReportUndefinedGetter = false;
@@ -1795,6 +1866,8 @@ class ElementResolver extends SimpleAstVisitor<void> {
             staticType.isDartCoreFunction &&
             propertyName.name == FunctionElement.CALL_METHOD_NAME) {
           // Referencing `.call` on a `Function` type is OK.
+        } else if (staticType is NeverTypeImpl) {
+          shouldReportUndefinedGetter = false;
         } else {
           shouldReportUndefinedGetter = true;
         }
@@ -1849,11 +1922,14 @@ class ElementResolver extends SimpleAstVisitor<void> {
           //
           ClassElement enclosingClass = _resolver.enclosingClass;
           if (enclosingClass != null) {
-            var propertyResolver = _newPropertyResolver();
-            propertyResolver.resolve(
-                null, enclosingClass.thisType, identifier.name, identifier,
-                receiverErrorNode: identifier, isNullAware: false);
-            setter = propertyResolver.result.setter;
+            var result = _typePropertyResolver.resolve(
+              receiver: null,
+              receiverType: enclosingClass.thisType,
+              name: identifier.name,
+              receiverErrorNode: identifier,
+              nameErrorNode: identifier,
+            );
+            setter = result.setter;
           }
         }
         if (setter != null) {
@@ -1887,15 +1963,18 @@ class ElementResolver extends SimpleAstVisitor<void> {
         enclosingType = enclosingClass.thisType;
       }
       if (element == null && enclosingType != null) {
-        var propertyResolver = _newPropertyResolver();
-        propertyResolver.resolve(
-            null, enclosingType, identifier.name, identifier,
-            receiverErrorNode: identifier, isNullAware: false);
+        var result = _typePropertyResolver.resolve(
+          receiver: null,
+          receiverType: enclosingType,
+          name: identifier.name,
+          receiverErrorNode: identifier,
+          nameErrorNode: identifier,
+        );
         if (identifier.inSetterContext() ||
             identifier.parent is CommentReference) {
-          element = propertyResolver.result.setter;
+          element = result.setter;
         }
-        element ??= propertyResolver.result.getter;
+        element ??= result.getter;
       }
     }
     return element;
@@ -1909,11 +1988,19 @@ class ElementResolver extends SimpleAstVisitor<void> {
       type?.resolveToBound(_typeProvider.objectType);
 
   /**
-   * Return `true` if we should report an error for a [member] lookup that found
-   * no match on the given [type].
+   * Return `true` if we should report an error for the lookup [result] on
+   * the [type].
    */
-  bool _shouldReportInvalidMember(DartType type, ResolutionResult result) =>
-      type != null && !type.isDynamic && result.isNone;
+  bool _shouldReportInvalidMember(DartType type, ResolutionResult result) {
+    if (result.isNone && type != null && !type.isDynamic) {
+      if (_typeSystem.isNonNullableByDefault &&
+          _typeSystem.isPotentiallyNullable(type)) {
+        return false;
+      }
+      return true;
+    }
+    return false;
+  }
 
   /**
    * Checks whether the given [expression] is a reference to a class. If it is
@@ -2000,107 +2087,4 @@ class SyntheticIdentifier implements SimpleIdentifier {
 
   @override
   noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Helper for resolving properties (getters, setters, or methods).
-class _PropertyResolver {
-  final ResolverVisitor _resolver;
-  final TypeProvider _typeProvider;
-  final LibraryElement _definingLibrary;
-  final ExtensionMemberResolver _extensionResolver;
-
-  ResolutionResult result = ResolutionResult.none;
-
-  _PropertyResolver(
-    this._resolver,
-    this._typeProvider,
-    this._definingLibrary,
-    this._extensionResolver,
-  );
-
-  /// Look up the getter and the setter with the given [name] in the [type].
-  ///
-  /// The [target] is optional, and used to identify `super`.
-  ///
-  /// The [errorNode] is used to report the ambiguous extension issue.
-  ResolutionResult resolve(
-    Expression target,
-    DartType type,
-    String name,
-    Expression errorNode, {
-    @required AstNode receiverErrorNode,
-    @required bool isNullAware,
-  }) {
-    type = _resolveTypeParameter(type);
-
-    ExecutableElement typeGetter;
-    ExecutableElement typeSetter;
-
-    void lookupIn(InterfaceType type) {
-      var isSuper = target is SuperExpression;
-
-      if (name == '[]') {
-        typeGetter = type.lookUpMethod2(
-          '[]',
-          _definingLibrary,
-          concrete: isSuper,
-          inherited: isSuper,
-        );
-
-        typeSetter = type.lookUpMethod2(
-          '[]=',
-          _definingLibrary,
-          concrete: isSuper,
-          inherited: isSuper,
-        );
-      } else {
-        var classElement = type.element as AbstractClassElementImpl;
-        var getterName = Name(_definingLibrary.source.uri, name);
-        var setterName = Name(_definingLibrary.source.uri, '$name=');
-        typeGetter = _resolver.inheritance
-                .getMember(type, getterName, forSuper: isSuper) ??
-            classElement.lookupStaticGetter(name, _definingLibrary) ??
-            classElement.lookupStaticMethod(name, _definingLibrary);
-        typeSetter = _resolver.inheritance
-                .getMember(type, setterName, forSuper: isSuper) ??
-            classElement.lookupStaticSetter(name, _definingLibrary);
-      }
-    }
-
-    if (type is InterfaceType) {
-      lookupIn(type);
-    } else if (type is FunctionType) {
-      lookupIn(_typeProvider.functionType);
-    } else {
-      return ResolutionResult.none;
-    }
-
-    if (typeGetter != null || typeSetter != null) {
-      result = ResolutionResult(getter: typeGetter, setter: typeSetter);
-    }
-
-    if (result.isSingle && !isNullAware) {
-      _resolver.nullableDereferenceVerifier
-          .propertyAccess(receiverErrorNode, type, name);
-    }
-
-    if (result.isNone) {
-      result = _extensionResolver.findExtension(type, name, errorNode);
-    }
-
-    if (result.isSingle) {
-      result = ResolutionResult(
-        getter: _resolver.toLegacyElement(result.getter),
-        setter: _resolver.toLegacyElement(result.setter),
-      );
-    }
-
-    return result;
-  }
-
-  /// If the given [type] is a type parameter, replace it with its bound.
-  /// Otherwise, return the original type.
-  DartType _resolveTypeParameter(DartType type) {
-    return type?.resolveToBound(_typeProvider.objectType);
-  }
 }

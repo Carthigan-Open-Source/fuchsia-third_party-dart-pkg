@@ -1,5 +1,28 @@
 # Changelog
 
+# 7.0.8
+
+- Fix `analyzer` lower bound: was `0.39.0`, needs to be `0.39.3`.
+
+# 7.0.7
+
+- Fix regression in a corner case when determining which fields to generate
+  based on mixins.
+- Tweak generation changes for `implicit-casts: false` and
+  `implicit-dynamic: false`. Relax casts again where possible.
+
+# 7.0.6
+
+- Make generated code comply with analyzer option `strict-raw-types`.
+- Allow `Serialiers` declaration to comply with `strict-raw-types`, or to
+  continue to use raw types as before.
+- Make generated code comply with analyzer options `implicit-casts: false`
+  and `implicit-dynamic: false`.
+
+# 7.0.5
+
+- Internal: fix analyzer deprecation warnings.
+
 # 7.0.4
 
 - Split analysis plugin out into new package, `built_value_analyzer_plugin`.

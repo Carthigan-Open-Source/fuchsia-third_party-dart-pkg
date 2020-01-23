@@ -1,3 +1,9 @@
+## 0.11.4
+
+* Add top level `defaultLevel`.
+* Require Dart `>=2.0.0`.
+* Make detached loggers work regardless of `hierarchicalLoggingEnabled`.
+
 ## 0.11.3+2
 
 * Set max SDK version to `<3.0.0`, and adjust other dependencies.
@@ -16,7 +22,7 @@
 
 ## 0.11.2
 
-* Added Logger.detached - a convenience factory to obtain a logger that is not
+* Added `Logger.detached` - a convenience factory to obtain a logger that is not
   attached to this library's logger hierarchy.
 
 ## 0.11.1+1
@@ -33,7 +39,7 @@
 * Revert change in `0.10.0`. `stackTrace` must be an instance of `StackTrace`.
   Use the `Trace` class from the [stack_trace package][] to convert strings.
 
-[stack_trace package]: https://pub.dartlang.org/packages/stack_trace
+[stack_trace package]: https://pub.dev/packages/stack_trace
 
 ## 0.10.0
 
@@ -44,4 +50,3 @@
 * Added optional `LogRecord.zone` field.
 
 * Record current zone (or user specified zone) when creating new `LogRecord`s.
-
