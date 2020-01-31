@@ -4,5 +4,5 @@
 
 #import <Flutter/Flutter.h>
 
-@interface FLTURLLauncherPlugin : NSObject <FlutterPlugin>
+@interface FLTUrlLauncherPlugin : NSObject <FlutterPlugin>
 @end
