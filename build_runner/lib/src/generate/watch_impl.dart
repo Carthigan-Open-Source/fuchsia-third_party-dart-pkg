@@ -174,7 +174,7 @@ class WatchImpl implements BuildState {
   Future<BuildResult> currentBuild;
 
   /// Pending expected delete events from the build.
-  final Set<AssetId> _expectedDeletes = <AssetId>{};
+  final Set<AssetId> _expectedDeletes = Set<AssetId>();
 
   FinalizedReader _reader;
   FinalizedReader get reader => _reader;

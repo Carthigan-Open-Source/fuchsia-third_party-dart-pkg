@@ -86,7 +86,7 @@ class TestCommand extends BuildRunnerCommand {
     try {
       _ensureBuildTestDependency(packageGraph);
       options = readOptions();
-      var buildDirs = (options.buildDirs ?? <BuildDirectory>{})
+      var buildDirs = (options.buildDirs ?? Set<BuildDirectory>())
         // Build test by default.
         ..add(BuildDirectory('test',
             outputLocation: OutputLocation(tempPath,
@@ -135,8 +135,7 @@ class TestCommand extends BuildRunnerCommand {
           'test',
           '--precompiled',
           precompiledPath,
-          ...extraTestArgs,
-        ],
+        ]..addAll(extraTestArgs),
         mode: ProcessStartMode.inheritStdio);
     _ensureProcessExit(testProcess);
     return testProcess.exitCode;

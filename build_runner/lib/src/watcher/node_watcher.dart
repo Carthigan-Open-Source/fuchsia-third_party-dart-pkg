@@ -27,7 +27,7 @@ class PackageNodeWatcher {
   /// (i.e. a file versus directory).
   PackageNodeWatcher(
     this.node, {
-    Watcher Function(String path) watch,
+    Watcher watch(String path),
   }) : _strategy = watch ?? _default;
 
   /// Returns a stream of records for assets that change recursively.

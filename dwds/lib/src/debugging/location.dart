@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:source_maps/parser.dart';
 import 'package:source_maps/source_maps.dart';
 
-import '../readers/asset_reader.dart';
+import '../debugging/sources.dart';
 import '../utilities/dart_uri.dart';
 import 'modules.dart';
 
@@ -112,11 +112,11 @@ class Locations {
   /// processed.
   final _processedModules = <String>{};
 
-  final AssetReader _assetReader;
+  final Sources _sources;
   final Modules _modules;
   final String _root;
 
-  Locations(this._assetReader, this._modules, this._root);
+  Locations(this._sources, this._modules, this._root);
 
   /// Clears all location meta data.
   void clearCache() {
@@ -175,12 +175,8 @@ class Locations {
   /// Note [location] meta data.
   void noteLocation(
       String dartServerPath, Location location, String wipScriptId) {
-    _sourceToLocation
-        .putIfAbsent(dartServerPath, () => <Location>{})
-        .add(location);
-    _scriptIdToLocation
-        .putIfAbsent(wipScriptId, () => <Location>{})
-        .add(location);
+    _sourceToLocation.putIfAbsent(dartServerPath, () => Set()).add(location);
+    _scriptIdToLocation.putIfAbsent(wipScriptId, () => Set()).add(location);
   }
 
   /// Returns the tokenPosTable for the provided Dart script path as defined
@@ -196,7 +192,7 @@ class Locations {
     var lineNumberToLocation = <int, Set<Location>>{};
     for (var location in locations) {
       lineNumberToLocation
-          .putIfAbsent(location.dartLocation.line, () => <Location>{})
+          .putIfAbsent(location.dartLocation.line, () => Set())
           .add(location);
     }
     for (var lineNumber in lineNumberToLocation.keys) {
@@ -225,8 +221,7 @@ class Locations {
         modulePath.endsWith('dart_sdk.ddk.js')) {
       return result;
     }
-    var sourceMapContents =
-        await _assetReader.sourceMapContents('$modulePath.map');
+    var sourceMapContents = await _sources.readAssetOrNull('$modulePath.map');
     var scriptLocation = p.url.dirname('/$modulePath');
     if (sourceMapContents == null) return result;
     var scriptId = await _modules.scriptIdForModule(module);
@@ -244,8 +239,7 @@ class Locations {
           // This works on Windows because path treats both / and \ as separators.
           // It will fail if the path has both separators in it.
           var relativeSegments = p.split(mapping.urls[index]);
-          var path = p.url
-              .normalize(p.url.joinAll([scriptLocation, ...relativeSegments]));
+          var path = p.url.joinAll([scriptLocation, ...relativeSegments]);
           var dartUri = DartUri(path, _root);
           result.add(Location.from(
             scriptId,

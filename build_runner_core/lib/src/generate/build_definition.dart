@@ -108,12 +108,12 @@ class AssetTracker {
       Set<AssetId> inputSources,
       Set<AssetId> generatedSources,
       Set<AssetId> internalSources) async {
-    final allSources = <AssetId>{}
+    final allSources = Set<AssetId>()
       ..addAll(inputSources)
       ..addAll(generatedSources)
       ..addAll(internalSources);
     var updates = <AssetId, ChangeType>{};
-    void addUpdates(Iterable<AssetId> assets, ChangeType type) {
+    addUpdates(Iterable<AssetId> assets, ChangeType type) {
       for (var asset in assets) {
         updates[asset] = type;
       }

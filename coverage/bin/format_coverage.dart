@@ -30,7 +30,7 @@ class Environment {
 Future<Null> main(List<String> arguments) async {
   final env = parseArgs(arguments);
 
-  final files = filesToProcess(env.input);
+  final List<File> files = filesToProcess(env.input);
   if (env.verbose) {
     print('Environment:');
     print('  # files: ${files.length}');
@@ -75,15 +75,15 @@ Future<Null> main(List<String> arguments) async {
   }
 
   if (env.verbose) {
-    if (resolver.failed.isNotEmpty) {
+    if (resolver.failed.length > 0) {
       print('Failed to resolve:');
-      for (var error in resolver.failed.toSet()) {
+      for (String error in resolver.failed.toSet()) {
         print('  $error');
       }
     }
-    if (loader.failed.isNotEmpty) {
+    if (loader.failed.length > 0) {
       print('Failed to load:');
-      for (var error in loader.failed.toSet()) {
+      for (String error in loader.failed.toSet()) {
         print('  $error');
       }
     }
@@ -139,12 +139,12 @@ Environment parseArgs(List<String> arguments) {
     exit(1);
   }
 
-  if (args['help'] as bool) {
+  if (args['help']) {
     printUsage();
     exit(0);
   }
 
-  env.sdkRoot = args['sdk-root'] as String;
+  env.sdkRoot = args['sdk-root'];
   if (env.sdkRoot != null) {
     env.sdkRoot = p.normalize(p.join(p.absolute(env.sdkRoot), 'lib'));
     if (!FileSystemEntity.isDirectorySync(env.sdkRoot)) {
@@ -157,23 +157,23 @@ Environment parseArgs(List<String> arguments) {
     fail('Only one of --package-root or --packages may be specified.');
   }
 
-  env.packagesPath = args['packages'] as String;
+  env.packagesPath = args['packages'];
   if (env.packagesPath != null) {
     if (!FileSystemEntity.isFileSync(env.packagesPath)) {
       fail('Package spec "${args["packages"]}" not found, or not a file.');
     }
   }
 
-  env.pkgRoot = args['package-root'] as String;
+  env.pkgRoot = args['package-root'];
   if (env.pkgRoot != null) {
-    env.pkgRoot = p.absolute(p.normalize(args['package-root'] as String));
+    env.pkgRoot = p.absolute(p.normalize(args['package-root']));
     if (!FileSystemEntity.isDirectorySync(env.pkgRoot)) {
       fail('Package root "${args["package-root"]}" is not a directory.');
     }
   }
 
   if (args['in'] == null) fail('No input files given.');
-  env.input = p.absolute(p.normalize(args['in'] as String));
+  env.input = p.absolute(p.normalize(args['in']));
   if (!FileSystemEntity.isDirectorySync(env.input) &&
       !FileSystemEntity.isFileSync(env.input)) {
     fail('Provided input "${args["in"]}" is neither a directory nor a file.');
@@ -182,26 +182,25 @@ Environment parseArgs(List<String> arguments) {
   if (args['out'] == 'stdout') {
     env.output = stdout;
   } else {
-    final outpath = p.absolute(p.normalize(args['out'] as String));
+    final outpath = p.absolute(p.normalize(args['out']));
     final outfile = File(outpath)..createSync(recursive: true);
     env.output = outfile.openWrite();
   }
 
-  final reportOn = args['report-on'] as List<String>;
-  env.reportOn = reportOn.isNotEmpty ? reportOn : null;
+  env.reportOn = args['report-on'].isNotEmpty ? args['report-on'] : null;
 
-  env.bazel = args['bazel'] as bool;
-  env.bazelWorkspace = args['bazel-workspace'] as String;
+  env.bazel = args['bazel'];
+  env.bazelWorkspace = args['bazel-workspace'];
   if (env.bazelWorkspace.isNotEmpty && !env.bazel) {
     stderr.writeln('warning: ignoring --bazel-workspace: --bazel not set');
   }
 
   if (args['base-directory'] != null) {
-    env.baseDirectory = p.absolute(args['base-directory'] as String);
+    env.baseDirectory = p.absolute(args['base-directory']);
   }
 
-  env.lcov = args['lcov'] as bool;
-  if (args['pretty-print'] as bool && env.lcov) {
+  env.lcov = args['lcov'];
+  if (args['pretty-print'] && env.lcov) {
     fail('Choose one of pretty-print or lcov output');
   }
   // Use pretty-print either explicitly or by default.
@@ -213,7 +212,7 @@ Environment parseArgs(List<String> arguments) {
     fail('Invalid worker count: $e');
   }
 
-  env.verbose = args['verbose'] as bool;
+  env.verbose = args['verbose'];
   return env;
 }
 
@@ -221,11 +220,12 @@ Environment parseArgs(List<String> arguments) {
 /// are contained by it if it is a directory, or a [List] containing the file if
 /// it is a file.
 List<File> filesToProcess(String absPath) {
+  final filePattern = RegExp(r'^dart-cov-\d+-\d+.json$');
   if (FileSystemEntity.isDirectorySync(absPath)) {
     return Directory(absPath)
         .listSync(recursive: true)
         .whereType<File>()
-        .where((e) => e.path.endsWith('.json'))
+        .where((e) => filePattern.hasMatch(p.basename(e.path)))
         .toList();
   }
   return <File>[File(absPath)];

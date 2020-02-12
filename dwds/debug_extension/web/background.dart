@@ -20,11 +20,6 @@ import 'package:pedantic/pedantic.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:sse/client/sse_client.dart';
 
-const _notADartAppAlert = 'No Dart application detected.'
-    ' Your development server should inject metadata to indicate support for'
-    ' Dart debugging. This may require setting a flag. Check the documentation'
-    ' for your development server.';
-
 // GENERATE:
 // pub run build_runner build web -o build -r
 void main() {
@@ -39,14 +34,7 @@ void main() {
       currentTab = tabs[0];
       attach(Debuggee(tabId: currentTab.id), '1.3', allowInterop(() async {
         if (lastError != null) {
-          String alertMessage;
-          if (lastError.message.contains('Cannot access') ||
-              lastError.message.contains('Cannot attach')) {
-            alertMessage = _notADartAppAlert;
-          } else {
-            alertMessage = 'DevTools is already opened on a different window.';
-          }
-          alert(alertMessage);
+          alert('DevTools is already opened on a different window.');
           return;
         }
         var contextController = StreamController<int>();
@@ -81,7 +69,7 @@ void main() {
           }
         }
         if (!didAttach) {
-          alert(_notADartAppAlert);
+          alert('Unable to launch DevTools. This is not a Dart application.');
           detach(Debuggee(tabId: currentTab.id), allowInterop(() {}));
           return;
         }

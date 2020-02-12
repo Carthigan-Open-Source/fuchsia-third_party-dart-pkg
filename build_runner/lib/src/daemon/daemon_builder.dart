@@ -172,7 +172,7 @@ class BuildRunnerDaemonBuilder implements DaemonBuilder {
     List<BuilderApplication> builders,
     DaemonOptions daemonOptions,
   ) async {
-    var expectedDeletes = <AssetId>{};
+    var expectedDeletes = Set<AssetId>();
     var outputStreamController = StreamController<ServerLog>();
 
     var environment = OverrideableEnvironment(

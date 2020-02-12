@@ -18,7 +18,7 @@ class Resolver {
   final String packageRoot;
   final String sdkRoot;
   final List<String> failed = [];
-  final Map<String, Uri> _packages;
+  Map<String, Uri> _packages;
 
   /// Returns the absolute path wrt. to the given environment or null, if the
   /// import could not be resolved.
@@ -40,11 +40,8 @@ class Resolver {
         }
         // Canonicalize path. For instance: _collection-dev => _collection_dev.
         path = path.replaceAll('-', '_');
-        final pathSegments = [
-          sdkRoot,
-          path,
-          ...uri.pathSegments.sublist(1),
-        ];
+        final pathSegments = [sdkRoot, path]
+          ..addAll(uri.pathSegments.sublist(1));
         filePath = p.joinAll(pathSegments);
       } else {
         // Resolve 'dart:something' to be something/something.dart in the SDK.
@@ -160,8 +157,7 @@ class Loader {
   /// Returns `null` if the resource could not be loaded.
   Future<List<String>> load(String path) async {
     try {
-      // Ensure `readAsLines` runs within the try block so errors are caught.
-      return await File(path).readAsLines();
+      return File(path).readAsLines();
     } catch (_) {
       failed.add(path);
       return null;

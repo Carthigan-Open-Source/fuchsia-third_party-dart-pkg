@@ -37,7 +37,7 @@ void checkOutputs(
     Map<String, /*List<int>|String|Matcher<String|List<int>>*/ dynamic> outputs,
     Iterable<AssetId> actualAssets,
     RecordingAssetWriter writer,
-    {AssetId Function(AssetId id) mapAssetIds = _passThrough}) {
+    {AssetId mapAssetIds(AssetId id) = _passThrough}) {
   var modifiableActualAssets = Set.from(actualAssets);
   if (outputs != null) {
     outputs.forEach((serializedId, contentsMatcher) {
@@ -113,12 +113,12 @@ void checkOutputs(
 Future testBuilder(
     Builder builder, Map<String, /*String|List<int>*/ dynamic> sourceAssets,
     {Set<String> generateFor,
-    bool Function(String assetId) isInput,
+    bool isInput(String assetId),
     String rootPackage,
     MultiPackageAssetReader reader,
     RecordingAssetWriter writer,
     Map<String, /*String|List<int>|Matcher<String|List<int>>*/ dynamic> outputs,
-    void Function(LogRecord log) onLog,
+    void onLog(LogRecord log),
     void Function(AssetId, Iterable<AssetId>)
         reportUnusedAssetsForInput}) async {
   writer ??= InMemoryAssetWriter();

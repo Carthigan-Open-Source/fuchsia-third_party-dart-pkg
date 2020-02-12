@@ -10,6 +10,7 @@ import 'package:pedantic/pedantic.dart';
 import 'package:pub_semver/pub_semver.dart' as semver;
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
+import '../../asset_handler.dart';
 import '../../dwds.dart' show LogWriter;
 import '../connections/app_connection.dart';
 import '../debugging/debugger.dart';
@@ -18,7 +19,7 @@ import '../debugging/inspector.dart';
 import '../debugging/location.dart';
 import '../debugging/modules.dart';
 import '../debugging/remote_debugger.dart';
-import '../readers/asset_reader.dart';
+import '../debugging/sources.dart';
 import '../utilities/dart_uri.dart';
 import '../utilities/shared.dart';
 import '../utilities/wrapped_service.dart';
@@ -56,7 +57,7 @@ class ChromeProxyService implements VmServiceInterface {
   /// Provides debugger-related functionality.
   Future<Debugger> get _debugger => _debuggerCompleter.future;
 
-  final AssetReader _assetReader;
+  final AssetHandler _assetHandler;
 
   final Locations _locations;
 
@@ -81,8 +82,9 @@ class ChromeProxyService implements VmServiceInterface {
   ChromeProxyService._(
     this._vm,
     this.uri,
-    this._assetReader,
+    this._assetHandler,
     this.remoteDebugger,
+    Sources sources,
     this._modules,
     this._locations,
     this._restoreBreakpoints,
@@ -92,7 +94,7 @@ class ChromeProxyService implements VmServiceInterface {
       remoteDebugger,
       _streamNotify,
       appInspectorProvider,
-      _assetReader,
+      sources,
       _modules,
       _locations,
       uri,
@@ -102,7 +104,7 @@ class ChromeProxyService implements VmServiceInterface {
   static Future<ChromeProxyService> create(
     RemoteDebugger remoteDebugger,
     String tabUrl,
-    AssetReader assetReader,
+    AssetHandler assetHandler,
     AppConnection appConnection,
     LogWriter logWriter,
     bool restoreBreakpoints,
@@ -115,9 +117,10 @@ class ChromeProxyService implements VmServiceInterface {
       ..startTime = DateTime.now().millisecondsSinceEpoch
       ..version = Platform.version;
     var modules = Modules(remoteDebugger, tabUrl, executionContext);
-    var locations = Locations(assetReader, modules, tabUrl);
-    var service = ChromeProxyService._(vm, tabUrl, assetReader, remoteDebugger,
-        modules, locations, restoreBreakpoints, executionContext);
+    var sources = Sources(assetHandler, logWriter);
+    var locations = Locations(sources, modules, tabUrl);
+    var service = ChromeProxyService._(vm, tabUrl, assetHandler, remoteDebugger,
+        sources, modules, locations, restoreBreakpoints, executionContext);
     unawaited(service.createIsolate(appConnection));
     return service;
   }
@@ -140,7 +143,7 @@ class ChromeProxyService implements VmServiceInterface {
     _inspector = await AppInspector.initialize(
       appConnection,
       remoteDebugger,
-      _assetReader,
+      _assetHandler,
       _locations,
       uri,
       await _debugger,

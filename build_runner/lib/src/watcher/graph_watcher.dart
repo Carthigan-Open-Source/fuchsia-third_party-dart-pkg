@@ -33,7 +33,7 @@ class PackageGraphWatcher {
   PackageGraphWatcher(
     this._graph, {
     Logger logger,
-    PackageNodeWatcher Function(PackageNode node) watch,
+    PackageNodeWatcher watch(PackageNode node),
   })  : _logger = logger ?? Logger('build_runner'),
         _strategy = watch ?? _default;
 

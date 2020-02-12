@@ -17,22 +17,15 @@ import 'package:shelf/shelf_io.dart' as shelf;
 import 'package:vm_service/utils.dart';
 import 'package:vm_service/vm_service.dart' hide Isolate;
 
-import 'client_manager.dart';
 import 'handlers.dart';
 
-const protocolVersion = '1.1.0';
 const argHelp = 'help';
-const argEnableNotifications = 'enable-notifications';
 const argLaunchBrowser = 'launch-browser';
 const argMachine = 'machine';
 const argPort = 'port';
-const argHeadlessMode = 'headless';
-const argTryPorts = 'try-ports';
 const launchDevToolsService = 'launchDevTools';
 
 const errorLaunchingBrowserCode = 500;
-
-ClientManager clients;
 
 final argParser = ArgParser()
   ..addFlag(
@@ -48,12 +41,6 @@ final argParser = ArgParser()
     help: 'Port to serve DevTools on. '
         'Pass 0 to automatically assign an available port.',
   )
-  ..addOption(
-    argTryPorts,
-    defaultsTo: '1',
-    help:
-        'The number of ascending ports to try binding to before failing with an error. ',
-  )
   ..addFlag(
     argMachine,
     negatable: false,
@@ -65,20 +52,6 @@ final argParser = ArgParser()
     negatable: false,
     abbr: 'b',
     help: 'Launches DevTools in a browser immediately at start.',
-  )
-  ..addFlag(
-    argEnableNotifications,
-    hide: true,
-    negatable: false,
-    help:
-        'Requests notification permissions immediately when a client connects back to the server.',
-  )
-  ..addFlag(
-    argHeadlessMode,
-    hide: true,
-    negatable: false,
-    help:
-        'Causes the server to spawn Chrome in headless mode for use in automated testing.',
   );
 
 /// Wraps [serveDevTools] `arguments` parsed, as from the command line.
@@ -91,20 +64,13 @@ Future<HttpServer> serveDevToolsWithArgs(List<String> arguments,
   final help = args[argHelp];
   final bool machineMode = args[argMachine];
   final bool launchBrowser = args[argLaunchBrowser];
-  final bool enableNotifications = args[argEnableNotifications];
   final port = args[argPort] != null ? int.tryParse(args[argPort]) ?? 0 : 0;
-  final bool headlessMode = args[argHeadlessMode];
-  final numPortsToTry =
-      args[argTryPorts] != null ? int.tryParse(args[argTryPorts]) ?? 1 : 1;
 
   return serveDevTools(
     help: help,
     machineMode: machineMode,
     launchBrowser: launchBrowser,
-    enableNotifications: enableNotifications,
     port: port,
-    headlessMode: headlessMode,
-    numPortsToTry: numPortsToTry,
     handler: handler,
   );
 }
@@ -119,11 +85,8 @@ Future<HttpServer> serveDevTools({
   bool enableStdinCommands = true,
   bool machineMode = false,
   bool launchBrowser = false,
-  bool enableNotifications = false,
-  bool headlessMode = false,
   String hostname = 'localhost',
   int port = 0,
-  int numPortsToTry = 1,
   shelf.Handler handler,
 }) async {
   if (help) {
@@ -139,27 +102,9 @@ Future<HttpServer> serveDevTools({
         'machineMode only works with enableStdinCommands.');
   }
 
-  clients = ClientManager(enableNotifications);
+  handler ??= await defaultHandler();
 
-  handler ??= await defaultHandler(clients);
-
-  HttpServer server;
-  SocketException ex;
-  while (server == null && numPortsToTry > 0) {
-    try {
-      server = await HttpMultiServer.bind(hostname, port);
-    } on SocketException catch (e) {
-      ex = e;
-      numPortsToTry--;
-      port++;
-    }
-  }
-
-  // Re-throw the last exception if we failed to bind.
-  if (server == null && ex != null) {
-    throw ex;
-  }
-
+  final server = await HttpMultiServer.bind(hostname, port);
   shelf.serveRequests(server, handler);
 
   final devToolsUrl = 'http://${server.address.host}:${server.port}';
@@ -177,12 +122,7 @@ Future<HttpServer> serveDevTools({
         // are all on a newer version that uses `event`. We incorrectly used
         // `method` for the original releases.
         'method': 'server.started',
-        'params': {
-          'host': server.address.host,
-          'port': server.port,
-          'pid': pid,
-          'protocolVersion': protocolVersion,
-        }
+        'params': {'host': server.address.host, 'port': server.port, 'pid': pid}
       },
       machineMode: machineMode,
     );
@@ -210,25 +150,7 @@ Future<HttpServer> serveDevTools({
 
       switch (json['method']) {
         case 'vm.register':
-          await _handleVmRegister(
-            id,
-            params,
-            machineMode,
-            headlessMode,
-            devToolsUrl,
-          );
-          break;
-        case 'devTools.launch':
-          await _handleDevToolsLaunch(
-            id,
-            params,
-            machineMode,
-            headlessMode,
-            devToolsUrl,
-          );
-          break;
-        case 'client.list':
-          await _handleClientsList(id, params, machineMode);
+          await _handleVmRegister(id, params, machineMode, devToolsUrl);
           break;
         default:
           printOutput(
@@ -246,13 +168,8 @@ Future<HttpServer> serveDevTools({
   return server;
 }
 
-Future<void> _handleVmRegister(
-  dynamic id,
-  Map<String, dynamic> params,
-  bool machineMode,
-  bool headlessMode,
-  String devToolsUrl,
-) async {
+Future<void> _handleVmRegister(dynamic id, Map<String, dynamic> params,
+    bool machineMode, String devToolsUrl) async {
   if (!params.containsKey('uri')) {
     printOutput(
       'Invalid input: $params does not contain the key \'uri\'',
@@ -264,12 +181,19 @@ Future<void> _handleVmRegister(
     );
   }
 
-  // params['uri'] should contain a vm service uri.
+  // json['uri'] should contain a vm service uri.
   final uri = Uri.tryParse(params['uri']);
 
-  if (_isValidVmServiceUri(uri)) {
-    await registerLaunchDevToolsService(
-        uri, id, devToolsUrl, machineMode, headlessMode);
+  // Lots of things are considered valid URIs (including empty strings
+  // and single letters) since they can be relative, so we need to do some
+  // extra checks.
+  if (uri != null &&
+      uri.isAbsolute &&
+      (uri.isScheme('ws') ||
+          uri.isScheme('wss') ||
+          uri.isScheme('http') ||
+          uri.isScheme('https'))) {
+    await registerLaunchDevToolsService(uri, id, devToolsUrl, machineMode);
   } else {
     printOutput(
       'Uri must be absolute with a http, https, ws or wss scheme',
@@ -282,121 +206,11 @@ Future<void> _handleVmRegister(
   }
 }
 
-Future<void> _handleDevToolsLaunch(
-  dynamic id,
-  Map<String, dynamic> params,
-  bool machineMode,
-  bool headlessMode,
-  String devToolsUrl,
-) async {
-  if (!params.containsKey('vmServiceUri')) {
-    printOutput(
-      'Invalid input: $params does not contain the key \'vmServiceUri\'',
-      {
-        'id': id,
-        'error':
-            'Invalid input: $params does not contain the key \'vmServiceUri\'',
-      },
-      machineMode: machineMode,
-    );
-  }
-
-  // params['vmServiceUri'] should contain a vm service uri.
-  final vmServiceUri = Uri.tryParse(params['vmServiceUri']);
-
-  if (_isValidVmServiceUri(vmServiceUri)) {
-    try {
-      final result = await launchDevTools(
-          params, vmServiceUri, devToolsUrl, headlessMode, machineMode);
-      printOutput(
-        'DevTools launched',
-        {'id': id, 'result': result},
-        machineMode: machineMode,
-      );
-    } catch (e, s) {
-      printOutput(
-        'Failed to launch browser: $e\n$s',
-        {'id': id, 'error': 'Failed to launch browser: $e\n$s'},
-        machineMode: machineMode,
-      );
-    }
-  } else {
-    printOutput(
-      'VM Service URI must be absolute with a http, https, ws or wss scheme',
-      {
-        'id': id,
-        'error':
-            'VM Service Uri must be absolute with a http, https, ws or wss scheme',
-      },
-      machineMode: machineMode,
-    );
-  }
-}
-
-Future<void> _handleClientsList(
-    dynamic id, Map<String, dynamic> params, bool machineMode) async {
-  final connectedClients = clients.allClients;
-  printOutput(
-    connectedClients
-        .map((c) =>
-            '${c.hasConnection.toString().padRight(5, ' ')} ${c.currentPage?.padRight(12, ' ')} ${c.vmServiceUri.toString()}')
-        .join('\n'),
-    {
-      'id': id,
-      'result': {
-        'clients': connectedClients
-            .map((c) => {
-                  'hasConnection': c.hasConnection,
-                  'currentPage': c.currentPage,
-                  'vmServiceUri': c.vmServiceUri?.toString(),
-                })
-            .toList()
-      },
-    },
-    machineMode: machineMode,
-  );
-}
-
-Future<bool> _tryReuseExistingDevToolsInstance(
-  Uri vmServiceUri,
-  String page,
-  bool notifyUser,
-) async {
-  // First try to find a client that's already connected to this VM service,
-  // and just send the user a notification for that one.
-  final existingClient = clients.findExistingConnectedClient(vmServiceUri);
-  if (existingClient != null) {
-    try {
-      await existingClient.showPage(page);
-      if (notifyUser) {
-        await existingClient.notify();
-      }
-      return true;
-    } catch (e) {
-      print('Failed to reuse existing connected DevTools client');
-      print(e);
-    }
-  }
-
-  final reusableClient = clients.findReusableClient();
-  if (reusableClient != null) {
-    try {
-      await reusableClient.connectToVmService(vmServiceUri, notifyUser);
-      return true;
-    } catch (e) {
-      print('Failed to reuse existing DevTools client');
-      print(e);
-    }
-  }
-  return false;
-}
-
 Future<void> registerLaunchDevToolsService(
   Uri vmServiceUri,
   dynamic id,
   String devToolsUrl,
   bool machineMode,
-  bool headlessMode,
 ) async {
   try {
     // Connect to the vm service and register a method to launch DevTools in
@@ -405,13 +219,41 @@ Future<void> registerLaunchDevToolsService(
 
     service.registerServiceCallback(launchDevToolsService, (params) async {
       try {
-        await launchDevTools(
-          params,
-          vmServiceUri,
-          devToolsUrl,
-          headlessMode,
-          machineMode,
+        final uriParams = <String, dynamic>{};
+
+        // Copy over queryParams passed by the client
+        if (params != null) {
+          params['queryParams']
+              ?.forEach((key, value) => uriParams[key] = value);
+        }
+
+        // Add the URI to the VM service
+        uriParams['uri'] = vmServiceUri.toString();
+
+        final devToolsUri = Uri.parse(devToolsUrl);
+        final uriToLaunch = devToolsUri.replace(
+          // If path is empty, we generate 'http://foo:8000?uri=' (missing `/`) and
+          // ChromeOS fails to detect that it's a port that's tunneled, and will
+          // quietly replace the IP with "penguin.linux.test". This is not valid
+          // for us since the server isn't bound to the containers IP (it's bound
+          // to the containers loopback IP).
+          path: devToolsUri.path.isEmpty ? '/' : devToolsUri.path,
+          queryParameters: uriParams,
         );
+
+        // TODO(dantup): When ChromeOS has support for tunneling all ports we
+        // can change this to always use the native browser for ChromeOS
+        // and may wish to handle this inside `browser_launcher`.
+        //   https://crbug.com/848063
+        final useNativeBrowser = _isChromeOS &&
+            _isAccessibleToChromeOSNativeBrowser(Uri.parse(devToolsUrl)) &&
+            _isAccessibleToChromeOSNativeBrowser(vmServiceUri);
+        if (useNativeBrowser) {
+          await Process.start('x-www-browser', [uriToLaunch.toString()]);
+        } else {
+          await Chrome.start([uriToLaunch.toString()]);
+        }
+
         return {'result': Success().toJson()};
       } catch (e, s) {
         // Note: It's critical that we return responses in exactly the right format
@@ -456,96 +298,6 @@ Future<void> registerLaunchDevToolsService(
   }
 }
 
-Future<Map<String, dynamic>> launchDevTools(
-    Map<String, dynamic> params,
-    Uri vmServiceUri,
-    String devToolsUrl,
-    bool headlessMode,
-    bool machineMode) async {
-  // First see if we have an existing DevTools client open that we can
-  // reuse.
-  final canReuse = params != null &&
-      params.containsKey('reuseWindows') &&
-      params['reuseWindows'] == true;
-  final shouldNotify = params != null &&
-      params.containsKey('notify') &&
-      params['notify'] == true;
-  final page = params != null ? params['page'] : null;
-  if (canReuse &&
-      await _tryReuseExistingDevToolsInstance(
-        vmServiceUri,
-        page,
-        shouldNotify,
-      )) {
-    _emitLaunchEvent(
-        reused: true, notified: shouldNotify, machineMode: machineMode);
-    return {'reused': true, 'notified': shouldNotify};
-  }
-
-  final uriParams = <String, dynamic>{};
-
-  // Copy over queryParams passed by the client
-  if (params != null) {
-    params['queryParams']?.forEach((key, value) => uriParams[key] = value);
-  }
-
-  // Add the URI to the VM service
-  uriParams['uri'] = vmServiceUri.toString();
-
-  final devToolsUri = Uri.parse(devToolsUrl);
-  final uriToLaunch = devToolsUri.replace(
-    // If path is empty, we generate 'http://foo:8000?uri=' (missing `/`) and
-    // ChromeOS fails to detect that it's a port that's tunneled, and will
-    // quietly replace the IP with "penguin.linux.test". This is not valid
-    // for us since the server isn't bound to the containers IP (it's bound
-    // to the containers loopback IP).
-    path: devToolsUri.path.isEmpty ? '/' : devToolsUri.path,
-    queryParameters: uriParams,
-    fragment: page,
-  );
-
-  // TODO(dantup): When ChromeOS has support for tunneling all ports we
-  // can change this to always use the native browser for ChromeOS
-  // and may wish to handle this inside `browser_launcher`.
-  //   https://crbug.com/848063
-  final useNativeBrowser = _isChromeOS &&
-      _isAccessibleToChromeOSNativeBrowser(Uri.parse(devToolsUrl)) &&
-      _isAccessibleToChromeOSNativeBrowser(vmServiceUri);
-  if (useNativeBrowser) {
-    await Process.start('x-www-browser', [uriToLaunch.toString()]);
-  } else {
-    final args = headlessMode
-        ? [
-            '--headless',
-            // When running headless, Chrome will quit immediately after loading
-            // the page unless we have the debug port open.
-            '--remote-debugging-port=9223',
-            '--disable-gpu',
-            '--no-sandbox',
-          ]
-        : <String>[];
-    await Chrome.start([uriToLaunch.toString()], args: args);
-  }
-  _emitLaunchEvent(reused: false, notified: false, machineMode: machineMode);
-  return {'reused': false, 'notified': false};
-}
-
-/// Prints a launch event to stdout so consumers of the DevTools server
-/// can see when clients are being launched/reused.
-void _emitLaunchEvent(
-    {@required bool reused,
-    @required bool notified,
-    @required bool machineMode}) {
-  printOutput(
-    null,
-    {
-      'event': 'client.launch',
-      'params': {'reused': reused, 'notified': notified},
-    },
-    machineMode: machineMode,
-  );
-}
-
 // TODO(dantup): This method was adapted from devtools and should be upstreamed
 // in some form into vm_service_lib.
 bool isVersionLessThan(
@@ -564,17 +316,6 @@ bool _isAccessibleToChromeOSNativeBrowser(Uri uri) {
   const tunneledPorts = {8000, 8008, 8080, 8085, 8888, 9005, 3000, 4200, 5000};
   return uri != null && uri.hasPort && tunneledPorts.contains(uri.port);
 }
-
-bool _isValidVmServiceUri(Uri uri) =>
-    // Lots of things are considered valid URIs (including empty strings
-    // and single letters) since they can be relative, so we need to do some
-    // extra checks.
-    uri != null &&
-    uri.isAbsolute &&
-    (uri.isScheme('ws') ||
-        uri.isScheme('wss') ||
-        uri.isScheme('http') ||
-        uri.isScheme('https'));
 
 Future<VmService> _connectToVmService(Uri uri) async {
   // Fix up the various acceptable URI formats into a WebSocket URI to connect.
@@ -610,8 +351,5 @@ void printOutput(
   Object json, {
   @required bool machineMode,
 }) {
-  final output = machineMode ? jsonEncode(json) : message;
-  if (output != null) {
-    print(output);
-  }
+  print(machineMode ? jsonEncode(json) : message);
 }

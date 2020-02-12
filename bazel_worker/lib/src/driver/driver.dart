@@ -46,9 +46,9 @@ class BazelWorkerDriver {
 
   BazelWorkerDriver(this._spawnWorker,
       {int maxIdleWorkers, int maxWorkers, int maxRetries})
-      : _maxIdleWorkers = maxIdleWorkers ?? 4,
-        _maxWorkers = maxWorkers ?? 4,
-        _maxRetries = maxRetries ?? 4;
+      : this._maxIdleWorkers = maxIdleWorkers ?? 4,
+        this._maxWorkers = maxWorkers ?? 4,
+        this._maxRetries = maxRetries ?? 4;
 
   /// Waits for an available worker, and then sends [WorkRequest] to it.
   ///
@@ -106,17 +106,14 @@ class BazelWorkerDriver {
         _spawningWorkers.remove(futureWorker);
         _readyWorkers.add(worker);
 
-        var connection = StdDriverConnection.forWorker(worker);
-        _workerConnections[worker] = connection;
+        _workerConnections[worker] = StdDriverConnection.forWorker(worker);
         _runWorker(worker, attempt);
 
         // When the worker exits we should retry running the work queue in case
         // there is more work to be done. This is primarily just a defensive
         // thing but is cheap to do.
-        //
-        // We don't use `exitCode` because it is null for detached processes (
-        // which is common for workers).
-        connection.done.then((_) {
+        // exitCode can be null: https://github.com/dart-lang/sdk/issues/35874
+        worker.exitCode?.then((exitCode) {
           _idleWorkers.remove(worker);
           _readyWorkers.remove(worker);
           _runWorkQueue();
@@ -132,7 +129,7 @@ class BazelWorkerDriver {
   /// Once the worker responds then it will be added back to the pool of idle
   /// workers.
   void _runWorker(Process worker, _WorkAttempt attempt) {
-    var rescheduled = false;
+    bool rescheduled = false;
 
     runZoned(() async {
       var connection = _workerConnections[worker];

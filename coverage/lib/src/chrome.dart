@@ -26,20 +26,13 @@ Future<Map<String, dynamic>> parseChromeCoverage(
   Future<Uri> Function(String sourceUrl, String scriptId) sourceUriProvider,
 ) async {
   final coverageReport = <Uri, Map<int, bool>>{};
-  for (var entry in preciseCoverage) {
-    final scriptId = entry['scriptId'] as String;
+  for (Map<String, dynamic> entry in preciseCoverage) {
+    final String scriptId = entry['scriptId'];
 
     final mapResponse = await sourceMapProvider(scriptId);
     if (mapResponse == null) continue;
 
-    SingleMapping mapping;
-    try {
-      mapping = parse(mapResponse) as SingleMapping;
-    } on FormatException {
-      continue;
-    } on ArgumentError {
-      continue;
-    }
+    final SingleMapping mapping = parse(mapResponse);
 
     final compiledSource = await sourceProvider(scriptId);
     if (compiledSource == null) continue;
@@ -59,10 +52,8 @@ Future<Map<String, dynamic>> parseChromeCoverage(
         final uri = await sourceUriProvider(sourceUrl, scriptId);
         final coverage = coverageReport.putIfAbsent(uri, () => <int, bool>{});
 
-        final current = coverage[columnEntry.sourceLine + 1] ?? false;
-        coverage[columnEntry.sourceLine + 1] = current ||
-            coveredPositions.contains(
-                _Position(lineEntry.line + 1, columnEntry.column + 1));
+        coverage[columnEntry.sourceLine + 1] = coveredPositions
+            .contains(_Position(lineEntry.line + 1, columnEntry.column + 1));
       }
     }
   }
@@ -86,7 +77,7 @@ Future<Map<String, dynamic>> parseChromeCoverage(
 /// Returns all covered positions in a provided source.
 Set<_Position> _coveredPositions(
     String compiledSource, List<bool> offsetCoverage) {
-  final positions = <_Position>{};
+  final positions = Set<_Position>();
   // Line is 1 based.
   var line = 1;
   // Column is 1 based.
@@ -109,9 +100,9 @@ List<_CoverageInfo> _coverageInfoFor(Map<String, dynamic> entry) {
   for (Map<String, dynamic> functions in entry['functions']) {
     for (Map<String, dynamic> range in functions['ranges']) {
       result.add(_CoverageInfo(
-        range['startOffset'] as int,
-        range['endOffset'] as int,
-        (range['count'] as int) > 0,
+        range['startOffset'],
+        range['endOffset'],
+        range['count'] > 0,
       ));
     }
   }

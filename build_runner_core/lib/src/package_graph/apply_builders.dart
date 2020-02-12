@@ -307,7 +307,7 @@ Future<List<BuildPhase>> createBuildPhases(
     }));
   }
 
-  return <BuildPhase>[...inBuildPhases, ...collapsedPostBuildPhase];
+  return <BuildPhase>[]..addAll(inBuildPhases)..addAll(collapsedPostBuildPhase);
 }
 
 Iterable<BuildPhase> _createBuildPhasesWithinCycle(
@@ -366,9 +366,7 @@ bool _shouldApply(
   if (builderConfig?.isEnabled != null) {
     return builderConfig.isEnabled;
   }
-  final shouldAutoApply =
-      node.target.autoApplyBuilders && builderApplication.filter(node.package);
-  return shouldAutoApply ||
+  return builderApplication.filter(node.package) ||
       (applyWith[builderApplication.builderKey] ?? const []).any(
           (anchorBuilder) =>
               _shouldApply(anchorBuilder, node, applyWith, allBuilders));
@@ -391,7 +389,7 @@ Map<String, List<BuilderApplication>> _applyWith(
 ///
 /// Any calls to [print] will be logged with `log.info`, and any errors will be
 /// logged with `log.severe`.
-T _scopeLogSync<T>(T Function() fn, Logger log) {
+T _scopeLogSync<T>(T fn(), Logger log) {
   return runZoned(fn,
       zoneSpecification:
           ZoneSpecification(print: (self, parent, zone, message) {

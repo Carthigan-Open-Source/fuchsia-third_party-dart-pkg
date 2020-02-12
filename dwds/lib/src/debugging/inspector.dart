@@ -4,16 +4,17 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
-import 'package:dwds/src/debugging/debugger.dart';
 import 'package:dwds/src/debugging/execution_context.dart';
+import 'package:dwds/src/debugging/debugger.dart';
 import 'package:path/path.dart' as p;
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
+import '../../asset_handler.dart';
 import '../connections/app_connection.dart';
 import '../debugging/location.dart';
 import '../debugging/remote_debugger.dart';
-import '../readers/asset_reader.dart';
 import '../utilities/conversions.dart';
 import '../utilities/dart_uri.dart';
 import '../utilities/domain.dart';
@@ -54,7 +55,7 @@ class AppInspector extends Domain {
   final ClassHelper classHelper;
   final InstanceHelper instanceHelper;
 
-  final AssetReader _assetReader;
+  final AssetHandler _assetHandler;
   final Locations _locations;
 
   /// The root URI from which the application is served.
@@ -68,7 +69,7 @@ class AppInspector extends Domain {
     this.libraryHelper,
     this.classHelper,
     this.instanceHelper,
-    this._assetReader,
+    this._assetHandler,
     this._locations,
     this._root,
     this.__executionContext,
@@ -98,7 +99,7 @@ class AppInspector extends Domain {
   static Future<AppInspector> initialize(
     AppConnection appConnection,
     RemoteDebugger remoteDebugger,
-    AssetReader assetReader,
+    AssetHandler assetHandler,
     Locations locations,
     String root,
     Debugger debugger,
@@ -136,7 +137,7 @@ class AppInspector extends Domain {
       libraryHelper,
       classHelper,
       instanceHelper,
-      assetReader,
+      assetHandler,
       locations,
       root,
       executionContext,
@@ -326,14 +327,17 @@ function($argsString) {
   Future<Script> _getScript(String isolateId, ScriptRef scriptRef) async {
     var libraryId = _scriptIdToLibraryId[scriptRef.id];
     var serverPath = DartUri(scriptRef.uri, _root).serverPath;
-    var source = await _assetReader.dartSourceContents(serverPath);
-    if (source == null) throw ScriptNotFound(serverPath);
+    var response = await _assetHandler.getRelativeAsset(serverPath);
+    if (response.statusCode != HttpStatus.ok) {
+      throw ScriptNotFound(serverPath, response);
+    }
+    var script = await response.readAsString();
     return Script(
         uri: scriptRef.uri,
         library: await libraryHelper.libraryRefFor(libraryId),
         id: scriptRef.id)
       ..tokenPosTable = await _locations.tokenPosTableFor(serverPath)
-      ..source = source;
+      ..source = script;
   }
 
   /// Returns the [ScriptRef] for the provided Dart server path [uri].

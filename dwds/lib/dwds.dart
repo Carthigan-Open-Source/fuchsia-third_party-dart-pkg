@@ -4,28 +4,24 @@
 
 import 'dart:async';
 
-import 'package:dwds/data/build_result.dart';
+import 'package:build_daemon/data/build_status.dart';
 import 'package:dwds/src/utilities/shared.dart';
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:shelf/shelf.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
+import 'asset_handler.dart';
 import 'src/connections/app_connection.dart';
 import 'src/connections/debug_connection.dart';
 import 'src/handlers/dev_handler.dart';
 import 'src/handlers/injected_handler.dart';
-import 'src/readers/asset_reader.dart';
 import 'src/servers/devtools.dart';
 import 'src/servers/extension_backend.dart';
 
 export 'src/connections/app_connection.dart' show AppConnection;
 export 'src/connections/debug_connection.dart' show DebugConnection;
 export 'src/handlers/dev_handler.dart' show AppConnectionException;
-export 'src/readers/asset_reader.dart' show AssetReader;
-export 'src/readers/frontend_server_asset_reader.dart'
-    show FrontendServerAssetReader;
-export 'src/readers/proxy_server_asset_reader.dart' show ProxyServerAssetReader;
 export 'src/services/chrome_proxy_service.dart' show ChromeDebugException;
 
 typedef LogWriter = void Function(Level, String);
@@ -36,18 +32,12 @@ enum ModuleStrategy { requireJS, legacy }
 
 /// The Dart Web Debug Service.
 class Dwds {
-  final Middleware middleware;
   final Handler handler;
   final DevTools _devTools;
   final DevHandler _devHandler;
   final bool _enableDebugging;
 
-  Dwds._(
-    this.middleware,
-    this._devTools,
-    this._devHandler,
-    this._enableDebugging,
-  ) : handler = _devHandler.handler;
+  Dwds._(this.handler, this._devTools, this._devHandler, this._enableDebugging);
 
   Stream<AppConnection> get connectedApps => _devHandler.connectedApps;
 
@@ -67,7 +57,7 @@ class Dwds {
   }
 
   static Future<Dwds> start({
-    @required AssetReader assetReader,
+    @required AssetHandler assetHandler,
     @required Stream<BuildResult> buildResults,
     @required ConnectionProvider chromeConnection,
     @required bool enableDebugging,
@@ -93,6 +83,9 @@ class Dwds {
     globalModuleStrategy = moduleStrategy ?? ModuleStrategy.requireJS;
     restoreBreakpoints ??= false;
 
+    var cascade = Cascade();
+    var pipeline = const Pipeline();
+
     DevTools devTools;
     String extensionUri;
     ExtensionBackend extensionBackend;
@@ -100,12 +93,18 @@ class Dwds {
       extensionBackend = await ExtensionBackend.start(hostname);
       extensionUri = Uri(
               scheme: 'http',
-              host: extensionBackend.hostname,
+              host: hostname,
               port: extensionBackend.port,
               path: r'$debug')
           .toString();
       if (urlEncoder != null) extensionUri = await urlEncoder(extensionUri);
     }
+
+    pipeline = pipeline.addMiddleware(createInjectedHandler(
+      reloadConfiguration,
+      extensionUri: extensionUri,
+      urlEncoder: urlEncoder,
+    ));
 
     if (serveDevTools) {
       devTools = await DevTools.start(hostname);
@@ -117,7 +116,7 @@ class Dwds {
       chromeConnection,
       buildResults,
       devTools,
-      assetReader,
+      assetHandler,
       hostname,
       verbose,
       logWriter,
@@ -127,13 +126,10 @@ class Dwds {
       useSseForDebugProxy,
       serveDevTools,
     );
+    cascade = cascade.add(devHandler.handler).add(assetHandler.handler);
 
     return Dwds._(
-      createInjectedHandler(
-        reloadConfiguration,
-        extensionUri: extensionUri,
-        urlEncoder: urlEncoder,
-      ),
+      pipeline.addHandler(cascade.handler),
       devTools,
       devHandler,
       enableDebugging,
