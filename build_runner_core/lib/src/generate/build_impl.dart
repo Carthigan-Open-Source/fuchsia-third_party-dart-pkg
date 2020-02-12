@@ -57,8 +57,7 @@ class BuildImpl {
 
   final AssetGraph assetGraph;
 
-  final BuildScriptUpdates _buildScriptUpdates;
-  BuildScriptUpdates get buildScriptUpdates => _buildScriptUpdates;
+  final BuildScriptUpdates buildScriptUpdates;
 
   final List<BuildPhase> _buildPhases;
   final PackageGraph _packageGraph;
@@ -74,7 +73,7 @@ class BuildImpl {
 
   BuildImpl._(BuildDefinition buildDefinition, BuildOptions options,
       this._buildPhases, this.finalizedReader)
-      : _buildScriptUpdates = buildDefinition.buildScriptUpdates,
+      : buildScriptUpdates = buildDefinition.buildScriptUpdates,
         _packageGraph = buildDefinition.packageGraph,
         _reader = options.enableLowResourcesMode
             ? buildDefinition.reader
@@ -89,7 +88,7 @@ class BuildImpl {
 
   Future<BuildResult> run(Map<AssetId, ChangeType> updates,
       {Set<BuildDirectory> buildDirs, Set<BuildFilter> buildFilters}) {
-    buildDirs ??= Set<BuildDirectory>();
+    buildDirs ??= <BuildDirectory>{};
     buildFilters ??= {};
     finalizedReader.reset(_buildPaths(buildDirs), buildFilters);
     return _SingleBuild(this, buildDirs, buildFilters).run(updates)
@@ -343,7 +342,7 @@ class _SingleBuild {
   /// a primary input to this phase.
   Future<Set<AssetId>> _matchingPrimaryInputs(
       String package, int phaseNumber) async {
-    var ids = Set<AssetId>();
+    var ids = <AssetId>{};
     var phase = _buildPhases[phaseNumber];
     await Future.wait(
         _assetGraph.outputsForPhase(package, phaseNumber).map((node) async {
@@ -478,10 +477,10 @@ class _SingleBuild {
 
         actionsStartedCount++;
         pendingActions
-            .putIfAbsent(phaseNumber, () => Set<String>())
+            .putIfAbsent(phaseNumber, () => <String>{})
             .add(actionDescription);
 
-        var unusedAssets = Set<AssetId>();
+        var unusedAssets = <AssetId>{};
         await tracker.trackStage(
             'Build',
             () => runBuilder(
@@ -585,7 +584,7 @@ class _SingleBuild {
 
     actionsStartedCount++;
     pendingActions
-        .putIfAbsent(phaseNum, () => Set<String>())
+        .putIfAbsent(phaseNum, () => <String>{})
         .add(actionDescription);
 
     await runPostProcessBuilder(

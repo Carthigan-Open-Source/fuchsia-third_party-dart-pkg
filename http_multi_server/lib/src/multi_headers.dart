@@ -94,14 +94,14 @@ class MultiHeaders implements HttpHeaders {
   MultiHeaders(Iterable<HttpHeaders> headers) : _headers = headers.toSet();
 
   @override
-  void add(String name, Object value) {
+  void add(String name, Object value, {bool preserveHeaderCase = false}) {
     for (var headers in _headers) {
       headers.add(name, value);
     }
   }
 
   @override
-  void forEach(void f(String name, List<String> values)) =>
+  void forEach(void Function(String name, List<String> values) f) =>
       _headers.first.forEach(f);
 
   @override
@@ -126,7 +126,7 @@ class MultiHeaders implements HttpHeaders {
   }
 
   @override
-  void set(String name, Object value) {
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {
     for (var headers in _headers) {
       headers.set(name, value);
     }

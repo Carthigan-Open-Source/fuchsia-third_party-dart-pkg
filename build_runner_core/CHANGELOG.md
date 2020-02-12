@@ -1,3 +1,8 @@
+## 4.4.0
+
+- Support the `auto_apply_builders` target configuration added in
+  `build_config` version `0.4.2`.
+
 ## 4.3.0
 
 - Add the `$package$` synthetic placeholder file and update the docs to prefer
