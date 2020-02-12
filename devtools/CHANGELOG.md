@@ -1,9 +1,71 @@
-## 0.1.8 - 2019-09-16
+## 0.1.15 2020-02-07
+* Fix a stack overflow error that was caused by a change in Dart's RTI implementation [#1615](https://github.com/flutter/devtools/pull/1615).
+* Hide annotations that Flutter re-exports [#1606](https://github.com/flutter/devtools/pull/1606)
+* Update package:devtools_server dependency to 0.1.13 or newer [#1603](https://github.com/flutter/devtools/pull/1603)
+* Update package:sse dependency to 3.1.2 or newer [#1601](https://github.com/flutter/devtools/pull/1601)
+
+## 0.1.14 2020-02-03
+* Added collecting of Android Debug Bridge (adb) Java memory information see [PR](https://github.com/flutter/devtools/pull/1553).
+* Added multiple charts to memory profiling (Dart VM and Java memory).
+* Added display interval e.g., 1 minute, 5 minutes, 10 minutes for memory charts.
+* More succinct memory detail marker (pop-up) for data points of a particular timestamp.
+* Graceful resize buttons and drop-downs in memory profile for narrower windows.
+* Updated exported JSON format both Dart VM and ADB memory information.
+* Added timeline slider, to memory profile, for temporal navigation in charts.
+* Added ‘Clear’ button, to memory profile, throws away all collected live data.
+* Fix a number of charting bugs NaN, INF problems, axis scales, etc.
+* Support saving and loading memory profile data.
+* Add Track Widget Builds toggle to Timeline.
+* Fix issues with async trace event rendering in Timeline.
+* Add timing and id information in Timeline event summary.
+* Improve hint text on connect screen.
+* Update package:vm_service dependency to ^2.2.0.
+
+## 0.1.13 - 2019-12-10
+* Fix crash opening macOS desktop apps in DevTools.
+* Enable layout explorer.
+* Hide legacy page content in the flutter version of DevTools.
+* Fix offline import bug in Timeline.
+* Use published version of mp_chart package.
+
+## 0.1.12 - 2019-12-06
+* Enable testing the alpha version of DevTools written in Flutter. Click the "beaker" icon in the upper-right to launch DevTools in Flutter.
+* Fix a regression that showed an inaccurate error on the connect screen.
+* Fix bug causing async events with the same name to overlap each other in the Timeline.
+* Include previously omitted args in Timeline event summary.
+* Include "connected events" in the Timeline event summary, which are created via the dart:developer TimelineTask api.
+* Reset debugger search bar on hot reload.
+* Check for a debug service extension instead of using eval to distinguish between debug and profile builds.
+* Depend on the latest `package:sse`.
+
+## 0.1.11 - 2019-11-08
+* Add full timeline mode with support for async and recorded tracing.
+* Add event summary section that shows metadata for non-ui events on the Timeline page.
+* Enable full timeline for Dart CLI applications.
+* Fix a message manager bug.
+* Fix a bug with processing CPU profile responses.
+* Reduce race conditions in integration tests.
+
+## 0.1.10 - 2019-10-18
+* Change wording of DevTools survey prompt.
+
+## 0.1.9 - 2019-10-17
+* Launched the Q3 DevTools Survey.
+* Bug fixes related to layouts and logging.
+* Update to use latest devtools_server 0.1.12.
+* Remove usage of browser LocalStorage, previously used to store the user's answer to collect or not collect Analytics.
+* Analytic's properties (firstRun, enabled) are now stored in local file ~/.devtools controlled by the devtools_server.
+* Now devtools_app will request and set property values, in ~/.devtools, via HTTP requests to the devtools_server.
+* Store survey properties on whether the user has answered or dismissed a survey in the ~/.devtools file too.
+
+## 0.1.8 - 2019-10-01
+* Query a flutter isolate for the target frame rate (e.g. 60FPS vs 120FPS). Respect this value in the Timeline.
+* Polish import / export flow for Timeline.
 * Depend on latest `package:devtools_server`.
 
 ## 0.1.7 - 2019-09-09
 * Fix bug with profile mode detection.
-* Enable expand all / collapse to selected functionality in the inspector (will not be available until certain changes land in Flutter stable).
+* Enable expand all / collapse to selected functionality in the inspector (available in Flutter versions 1.10.1 or later).
 * Fix analytics bug for apps running in profile mode.
 * Fix bug in memory experiment handling.
 * Hide Dart VM flags when the connected app is not running on the Dart VM (web apps).

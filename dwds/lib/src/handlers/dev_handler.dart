@@ -6,8 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:async/async.dart';
-import 'package:build_daemon/data/build_status.dart';
-import 'package:build_daemon/data/serializers.dart' as build_daemon;
+import 'package:dwds/data/build_result.dart';
 import 'package:dwds/data/error_response.dart';
 import 'package:dwds/data/run_request.dart';
 import 'package:dwds/dwds.dart';
@@ -22,13 +21,13 @@ import 'package:shelf/shelf.dart';
 import 'package:sse/server/sse_handler.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
-import '../../asset_handler.dart';
 import '../../data/connect_request.dart';
 import '../../data/devtools_request.dart';
 import '../../data/isolate_events.dart';
 import '../../data/serializers.dart';
 import '../connections/app_connection.dart';
 import '../dwds_vm_client.dart';
+import '../readers/asset_reader.dart';
 import '../servers/devtools.dart';
 import '../services/app_debug_services.dart';
 import '../services/debug_service.dart';
@@ -38,12 +37,12 @@ import '../services/debug_service.dart';
 class DevHandler {
   StreamSubscription _sub;
   final SseHandler _sseHandler = SseHandler(Uri.parse(r'/$sseHandler'));
-  final _injectedConnections = Set<SseConnection>();
+  final _injectedConnections = <SseConnection>{};
   final DevTools _devTools;
-  final AssetHandler _assetHandler;
+  final AssetReader _assetReader;
   final String _hostname;
   final _connectedApps = StreamController<AppConnection>.broadcast();
-  final _servicesByAppId = <String, Future<AppDebugServices>>{};
+  final _servicesByAppId = <String, AppDebugServices>{};
   final _appConnectionByAppId = <String, AppConnection>{};
   final Stream<BuildResult> buildResults;
   final bool _verbose;
@@ -68,7 +67,7 @@ class DevHandler {
     this._chromeConnection,
     this.buildResults,
     this._devTools,
-    this._assetHandler,
+    this._assetReader,
     this._hostname,
     this._verbose,
     this._logWriter,
@@ -94,8 +93,8 @@ class DevHandler {
         // connections.
         await Future.wait(_injectedConnections
             .map((injectedConnection) => injectedConnection.sink.close()));
-        await Future.wait(_servicesByAppId.values.map((futureServices) async {
-          await (await futureServices).close();
+        await Future.wait(_servicesByAppId.values.map((service) async {
+          await service.close();
         }));
         _servicesByAppId.clear();
       }();
@@ -103,8 +102,7 @@ class DevHandler {
   void _emitBuildResults(BuildResult result) {
     if (result.status != BuildStatus.succeeded) return;
     for (var injectedConnection in _injectedConnections) {
-      injectedConnection.sink
-          .add(jsonEncode(build_daemon.serializers.serialize(result)));
+      injectedConnection.sink.add(jsonEncode(serializers.serialize(result)));
     }
   }
 
@@ -161,7 +159,7 @@ class DevHandler {
       webkitDebugger,
       executionContext,
       appTab.url,
-      _assetHandler,
+      _assetReader,
       appConnection,
       _logWriter,
       _restoreBreakpoints,
@@ -177,23 +175,26 @@ class DevHandler {
     );
   }
 
-  Future<AppDebugServices> loadAppServices(AppConnection appConnection) =>
-      _servicesByAppId.putIfAbsent(appConnection.request.appId, () async {
-        var debugService = await _startLocalDebugService(
-            await _chromeConnection(), appConnection);
-        var appServices = await _createAppDebugServices(
-            appConnection.request.appId, debugService);
-        unawaited(appServices.chromeProxyService.remoteDebugger.onClose.first
-            .whenComplete(() {
-          appServices.close();
-          _servicesByAppId.remove(appConnection.request.appId);
-          _logWriter(
-              Level.INFO,
-              'Stopped debug service on '
-              'ws://${debugService.hostname}:${debugService.port}\n');
-        }));
-        return appServices;
-      });
+  Future<AppDebugServices> loadAppServices(AppConnection appConnection) async {
+    var appId = appConnection.request.appId;
+    if (_servicesByAppId[appId] == null) {
+      var debugService = await _startLocalDebugService(
+          await _chromeConnection(), appConnection);
+      var appServices = await _createAppDebugServices(
+          appConnection.request.appId, debugService);
+      unawaited(appServices.chromeProxyService.remoteDebugger.onClose.first
+          .whenComplete(() {
+        appServices.close();
+        _servicesByAppId.remove(appConnection.request.appId);
+        _logWriter(
+            Level.INFO,
+            'Stopped debug service on '
+            'ws://${debugService.hostname}:${debugService.port}\n');
+      }));
+      _servicesByAppId[appId] = appServices;
+    }
+    return _servicesByAppId[appId];
+  }
 
   void _handleConnection(SseConnection injectedConnection) {
     _injectedConnections.add(injectedConnection);
@@ -241,7 +242,7 @@ class DevHandler {
       _injectedConnections.remove(injectedConnection);
       if (appConnection != null) {
         _appConnectionByAppId.remove(appConnection.request.appId);
-        var services = await _servicesByAppId[appConnection.request.appId];
+        var services = _servicesByAppId[appConnection.request.appId];
         if (services != null) {
           if (services.connectedInstanceId == null ||
               services.connectedInstanceId ==
@@ -304,7 +305,7 @@ class DevHandler {
       ConnectRequest message, SseConnection sseConnection) async {
     // After a page refresh, reconnect to the same app services if they
     // were previously launched and create the new isolate.
-    var services = await _servicesByAppId[message.appId];
+    var services = _servicesByAppId[message.appId];
     var connection = AppConnection(message, sseConnection);
     if (services != null && services.connectedInstanceId == null) {
       // Reconnect to existing service.
@@ -317,14 +318,14 @@ class DevHandler {
   }
 
   Future<void> _handleIsolateExit(AppConnection appConnection) async {
-    (await _servicesByAppId[appConnection.request.appId])
+    _servicesByAppId[appConnection.request.appId]
         ?.chromeProxyService
         ?.destroyIsolate();
   }
 
   Future<void> _handleIsolateStart(
       AppConnection appConnection, SseConnection sseConnection) async {
-    await (await _servicesByAppId[appConnection.request.appId])
+    await _servicesByAppId[appConnection.request.appId]
         ?.chromeProxyService
         ?.createIsolate(appConnection);
     // [IsolateStart] events are the result of a Hot Restart.
@@ -363,17 +364,20 @@ class DevHandler {
     extensionDebugger.devToolsRequestStream.listen((devToolsRequest) async {
       var connection = _appConnectionByAppId[devToolsRequest.appId];
       if (connection == null) {
-        throw StateError(
+        // TODO(grouma) - Ideally we surface this warning to the extension so
+        // that it can be displayed to the user through an alert.
+        _logWriter(Level.WARNING,
             'Not connected to an app with id: ${devToolsRequest.appId}');
+        return;
       }
-      var appServices =
-          await _servicesByAppId.putIfAbsent(devToolsRequest.appId, () async {
+      var appId = devToolsRequest.appId;
+      if (_servicesByAppId[appId] == null) {
         var debugService = await DebugService.start(
           _hostname,
           extensionDebugger,
           extensionDebugger.executionContext,
           devToolsRequest.tabUrl,
-          _assetHandler,
+          _assetReader,
           connection,
           _logWriter,
           _restoreBreakpoints,
@@ -399,9 +403,10 @@ class DevHandler {
               '${appServices.debugService.uri}\n');
         }));
         extensionDebugConnections.add(DebugConnection(appServices));
-        return appServices;
-      });
-      await _launchDevTools(extensionDebugger, appServices.debugService.uri);
+        _servicesByAppId[appId] = appServices;
+      }
+      await _launchDevTools(
+          extensionDebugger, _servicesByAppId[appId].debugService.uri);
     });
   }
 

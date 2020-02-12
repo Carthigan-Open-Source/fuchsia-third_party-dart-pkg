@@ -1,3 +1,9 @@
+## 1.7.4
+
+- Give a warning instead of a stack trace when using a build config override
+  file for a package that does not exist.
+- Allow the latest build_config version.
+
 ## 1.7.3
 
 - Improve the error message when a `--hostname` argument is invalid.
