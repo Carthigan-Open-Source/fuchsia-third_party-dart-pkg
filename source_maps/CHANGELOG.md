@@ -1,3 +1,8 @@
+## 0.10.9
+
+* Fix a number of document comment issues.
+* Allow parsing source map files with a missing `names` field.
+
 ## 0.10.8
 
 * Preserve source-map extensions in `SingleMapping`. Extensions are keys in the

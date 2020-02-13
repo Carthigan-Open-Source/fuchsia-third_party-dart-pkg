@@ -9,8 +9,7 @@
 /// encodes a 5-bit value (0-31) and a continuation bit. Signed values can be
 /// represented by using the least significant bit of the value as the sign bit.
 ///
-/// For more details see the source map [version 3 documentation][spec].
-/// [spec]: https://docs.google.com/a/google.com/document/d/1U1RGAehQwRypUTovF1KRlpiOFze0b-_2gc6fAH0KY0k/edit
+/// For more details see the source map [version 3 documentation](https://docs.google.com/document/d/1U1RGAehQwRypUTovF1KRlpiOFze0b-_2gc6fAH0KY0k/edit?usp=sharing).
 library source_maps.src.vlq;
 
 import 'dart:math';
@@ -28,7 +27,7 @@ const String BASE64_DIGITS =
 
 final Map<String, int> _digits = () {
   var map = <String, int>{};
-  for (int i = 0; i < 64; i++) {
+  for (var i = 0; i < 64; i++) {
     map[BASE64_DIGITS[i]] = i;
   }
   return map;
@@ -40,17 +39,17 @@ final int MIN_INT32 = -pow(2, 31);
 /// Creates the VLQ encoding of [value] as a sequence of characters
 Iterable<String> encodeVlq(int value) {
   if (value < MIN_INT32 || value > MAX_INT32) {
-    throw new ArgumentError('expected 32 bit int, got: $value');
+    throw ArgumentError('expected 32 bit int, got: $value');
   }
   var res = <String>[];
-  int signBit = 0;
+  var signBit = 0;
   if (value < 0) {
     signBit = 1;
     value = -value;
   }
   value = (value << 1) | signBit;
   do {
-    int digit = value & VLQ_BASE_MASK;
+    var digit = value & VLQ_BASE_MASK;
     value >>= VLQ_BASE_SHIFT;
     if (value > 0) {
       digit |= VLQ_CONTINUATION_BIT;
@@ -65,14 +64,14 @@ Iterable<String> encodeVlq(int value) {
 /// iterator is advanced until a stop character is found (a character without
 /// the [VLQ_CONTINUATION_BIT]).
 int decodeVlq(Iterator<String> chars) {
-  int result = 0;
-  bool stop = false;
-  int shift = 0;
+  var result = 0;
+  var stop = false;
+  var shift = 0;
   while (!stop) {
-    if (!chars.moveNext()) throw new StateError('incomplete VLQ value');
+    if (!chars.moveNext()) throw StateError('incomplete VLQ value');
     var char = chars.current;
     if (!_digits.containsKey(char)) {
-      throw new FormatException('invalid character in VLQ encoding: $char');
+      throw FormatException('invalid character in VLQ encoding: $char');
     }
     var digit = _digits[char];
     stop = (digit & VLQ_CONTINUATION_BIT) == 0;
@@ -89,13 +88,13 @@ int decodeVlq(Iterator<String> chars) {
   //   5 (101 binary) becomes -2
   //   6 (110 binary) becomes 3
   //   7 (111 binary) becomes -3
-  bool negate = (result & 1) == 1;
+  var negate = (result & 1) == 1;
   result = result >> 1;
   result = negate ? -result : result;
 
   // TODO(sigmund): can we detect this earlier?
   if (result < MIN_INT32 || result > MAX_INT32) {
-    throw new FormatException(
+    throw FormatException(
         'expected an encoded 32 bit int, but we got: $result');
   }
   return result;

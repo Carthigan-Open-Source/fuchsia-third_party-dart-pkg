@@ -43,7 +43,7 @@ Mapping parseExtended(String jsonMap, {Map<String, Map> otherMaps, mapUrl}) =>
 Mapping parseJsonExtended(/*List|Map*/ json,
     {Map<String, Map> otherMaps, mapUrl}) {
   if (json is List) {
-    return new MappingBundle.fromJson(json, mapUrl: mapUrl);
+    return MappingBundle.fromJson(json, mapUrl: mapUrl);
   }
   return parseJson(json as Map);
 }
@@ -55,7 +55,7 @@ Mapping parseJsonExtended(/*List|Map*/ json,
 /// map will be interpreted as relative to this URL when generating spans.
 Mapping parseJson(Map map, {Map<String, Map> otherMaps, mapUrl}) {
   if (map['version'] != 3) {
-    throw new ArgumentError('unexpected source map version: ${map["version"]}. '
+    throw ArgumentError('unexpected source map version: ${map["version"]}. '
         'Only version 3 is supported.');
   }
 
@@ -63,13 +63,13 @@ Mapping parseJson(Map map, {Map<String, Map> otherMaps, mapUrl}) {
     if (map.containsKey('mappings') ||
         map.containsKey('sources') ||
         map.containsKey('names')) {
-      throw new FormatException('map containing "sections" '
+      throw FormatException('map containing "sections" '
           'cannot contain "mappings", "sources", or "names".');
     }
-    return new MultiSectionMapping.fromJson(map['sections'], otherMaps,
+    return MultiSectionMapping.fromJson(map['sections'], otherMaps,
         mapUrl: mapUrl);
   }
-  return new SingleMapping.fromJson(map, mapUrl: mapUrl);
+  return SingleMapping.fromJson(map, mapUrl: mapUrl);
 }
 
 /// A mapping parsed out of a source map.
@@ -107,13 +107,13 @@ class MultiSectionMapping extends Mapping {
       {mapUrl}) {
     for (var section in sections) {
       var offset = section['offset'];
-      if (offset == null) throw new FormatException('section missing offset');
+      if (offset == null) throw FormatException('section missing offset');
 
       var line = section['offset']['line'];
-      if (line == null) throw new FormatException('offset missing line');
+      if (line == null) throw FormatException('offset missing line');
 
       var column = section['offset']['column'];
-      if (column == null) throw new FormatException('offset missing column');
+      if (column == null) throw FormatException('offset missing column');
 
       _lineStart.add(line);
       _columnStart.add(column);
@@ -122,10 +122,10 @@ class MultiSectionMapping extends Mapping {
       var map = section['map'];
 
       if (url != null && map != null) {
-        throw new FormatException("section can't use both url and map entries");
+        throw FormatException("section can't use both url and map entries");
       } else if (url != null) {
         if (otherMaps == null || otherMaps[url] == null) {
-          throw new FormatException(
+          throw FormatException(
               'section contains refers to $url, but no map was '
               'given for it. Make sure a map is passed in "otherMaps"');
         }
@@ -133,35 +133,37 @@ class MultiSectionMapping extends Mapping {
       } else if (map != null) {
         _maps.add(parseJson(map, otherMaps: otherMaps, mapUrl: mapUrl));
       } else {
-        throw new FormatException('section missing url or map');
+        throw FormatException('section missing url or map');
       }
     }
-    if (_lineStart.length == 0) {
-      throw new FormatException('expected at least one section');
+    if (_lineStart.isEmpty) {
+      throw FormatException('expected at least one section');
     }
   }
 
   int _indexFor(line, column) {
-    for (int i = 0; i < _lineStart.length; i++) {
+    for (var i = 0; i < _lineStart.length; i++) {
       if (line < _lineStart[i]) return i - 1;
       if (line == _lineStart[i] && column < _columnStart[i]) return i - 1;
     }
     return _lineStart.length - 1;
   }
 
+  @override
   SourceMapSpan spanFor(int line, int column,
       {Map<String, SourceFile> files, String uri}) {
     // TODO(jacobr): perhaps verify that targetUrl matches the actual uri
     // or at least ends in the same file name.
-    int index = _indexFor(line, column);
+    var index = _indexFor(line, column);
     return _maps[index].spanFor(
         line - _lineStart[index], column - _columnStart[index],
         files: files);
   }
 
+  @override
   String toString() {
-    var buff = new StringBuffer("$runtimeType : [");
-    for (int i = 0; i < _lineStart.length; i++) {
+    var buff = StringBuffer('$runtimeType : [');
+    for (var i = 0; i < _lineStart.length; i++) {
       buff
         ..write('(')
         ..write(_lineStart[i])
@@ -177,9 +179,9 @@ class MultiSectionMapping extends Mapping {
 }
 
 class MappingBundle extends Mapping {
-  Map<String, SingleMapping> _mappings = {};
+  final Map<String, SingleMapping> _mappings = {};
 
-  MappingBundle() {}
+  MappingBundle();
 
   MappingBundle.fromJson(List json, {String mapUrl}) {
     for (var map in json) {
@@ -187,7 +189,7 @@ class MappingBundle extends Mapping {
     }
   }
 
-  addMapping(SingleMapping mapping) {
+  void addMapping(SingleMapping mapping) {
     // TODO(jacobr): verify that targetUrl is valid uri instead of a windows
     // path.
     _mappings[mapping.targetUrl] = mapping;
@@ -196,8 +198,9 @@ class MappingBundle extends Mapping {
   /// Encodes the Mapping mappings as a json map.
   List toJson() => _mappings.values.map((v) => v.toJson()).toList();
 
+  @override
   String toString() {
-    var buff = new StringBuffer();
+    var buff = StringBuffer();
     for (var map in _mappings.values) {
       buff.write(map.toString());
     }
@@ -206,10 +209,11 @@ class MappingBundle extends Mapping {
 
   bool containsMapping(String url) => _mappings.containsKey(url);
 
+  @override
   SourceMapSpan spanFor(int line, int column,
       {Map<String, SourceFile> files, String uri}) {
     if (uri == null) {
-      throw new ArgumentError.notNull('uri');
+      throw ArgumentError.notNull('uri');
     }
 
     // Find the longest suffix of the uri that matches the sourcemap
@@ -223,7 +227,7 @@ class MappingBundle extends Mapping {
     // urls as "package:package_name" would be one path segment when we want
     // "package" and "package_name" to be sepearate path segments.
 
-    bool onBoundary = true;
+    var onBoundary = true;
     var separatorCodeUnits = ['/'.codeUnitAt(0), ':'.codeUnitAt(0)];
     for (var i = 0; i < uri.length; ++i) {
       if (onBoundary) {
@@ -243,9 +247,9 @@ class MappingBundle extends Mapping {
     // of the input line and column to minimize the chances that two different
     // line and column locations are mapped to the same offset.
     var offset = line * 1000000 + column;
-    var location = new SourceLocation(offset,
+    var location = SourceLocation(offset,
         line: line, column: column, sourceUrl: Uri.parse(uri));
-    return new SourceMapSpan(location, location, "");
+    return SourceMapSpan(location, location, '');
   }
 }
 
@@ -260,9 +264,10 @@ class SingleMapping extends Mapping {
   /// The [SourceFile]s to which the entries in [lines] refer.
   ///
   /// This is in the same order as [urls]. If this was constructed using
-  /// [fromEntries], this contains files from any [FileLocation]s used to build
-  /// the mapping. If it was parsed from JSON, it contains files for any sources
-  /// whose contents were provided via the `"sourcesContent"` field.
+  /// [SingleMapping.fromEntries], this contains files from any [FileLocation]s
+  /// used to build the mapping. If it was parsed from JSON, it contains files
+  /// for any sources whose contents were provided via the `"sourcesContent"`
+  /// field.
   ///
   /// Files whose contents aren't available are `null`.
   final List<SourceFile> files;
@@ -287,7 +292,7 @@ class SingleMapping extends Mapping {
   factory SingleMapping.fromEntries(Iterable<builder.Entry> entries,
       [String fileUrl]) {
     // The entries needs to be sorted by the target offsets.
-    var sourceEntries = new List.from(entries)..sort();
+    var sourceEntries = List.from(entries)..sort();
     var lines = <TargetLineEntry>[];
 
     // Indices associated with file urls that will be part of the source map. We
@@ -307,11 +312,11 @@ class SingleMapping extends Mapping {
       if (lineNum == null || sourceEntry.target.line > lineNum) {
         lineNum = sourceEntry.target.line;
         targetEntries = <TargetEntry>[];
-        lines.add(new TargetLineEntry(lineNum, targetEntries));
+        lines.add(TargetLineEntry(lineNum, targetEntries));
       }
 
       if (sourceEntry.source == null) {
-        targetEntries.add(new TargetEntry(sourceEntry.target.column));
+        targetEntries.add(TargetEntry(sourceEntry.target.column));
       } else {
         var sourceUrl = sourceEntry.source.sourceUrl;
         var urlId = urls.putIfAbsent(
@@ -325,49 +330,45 @@ class SingleMapping extends Mapping {
         var srcNameId = sourceEntry.identifierName == null
             ? null
             : names.putIfAbsent(sourceEntry.identifierName, () => names.length);
-        targetEntries.add(new TargetEntry(sourceEntry.target.column, urlId,
+        targetEntries.add(TargetEntry(sourceEntry.target.column, urlId,
             sourceEntry.source.line, sourceEntry.source.column, srcNameId));
       }
     }
-    return new SingleMapping._(
-        fileUrl,
-        urls.values.map((i) => files[i]).toList(),
-        urls.keys.toList(),
-        names.keys.toList(),
-        lines);
+    return SingleMapping._(fileUrl, urls.values.map((i) => files[i]).toList(),
+        urls.keys.toList(), names.keys.toList(), lines);
   }
 
   SingleMapping.fromJson(Map map, {mapUrl})
       : targetUrl = map['file'],
-        urls = new List<String>.from(map['sources']),
-        names = new List<String>.from(map['names']),
-        files = new List(map['sources'].length),
+        urls = List<String>.from(map['sources']),
+        names = List<String>.from(map['names'] ?? []),
+        files = List(map['sources'].length),
         sourceRoot = map['sourceRoot'],
         lines = <TargetLineEntry>[],
         _mapUrl = mapUrl is String ? Uri.parse(mapUrl) : mapUrl,
         extensions = {} {
     var sourcesContent = map['sourcesContent'] == null
         ? const []
-        : new List<String>.from(map['sourcesContent']);
+        : List<String>.from(map['sourcesContent']);
     for (var i = 0; i < urls.length && i < sourcesContent.length; i++) {
       var source = sourcesContent[i];
       if (source == null) continue;
-      files[i] = new SourceFile.fromString(source, url: urls[i]);
+      files[i] = SourceFile.fromString(source, url: urls[i]);
     }
 
-    int line = 0;
-    int column = 0;
-    int srcUrlId = 0;
-    int srcLine = 0;
-    int srcColumn = 0;
-    int srcNameId = 0;
-    var tokenizer = new _MappingTokenizer(map['mappings']);
+    var line = 0;
+    var column = 0;
+    var srcUrlId = 0;
+    var srcLine = 0;
+    var srcColumn = 0;
+    var srcNameId = 0;
+    var tokenizer = _MappingTokenizer(map['mappings']);
     var entries = <TargetEntry>[];
 
     while (tokenizer.hasTokens) {
       if (tokenizer.nextKind.isNewLine) {
-        if (!entries.isEmpty) {
-          lines.add(new TargetLineEntry(line, entries));
+        if (entries.isNotEmpty) {
+          lines.add(TargetLineEntry(line, entries));
           entries = <TargetEntry>[];
         }
         line++;
@@ -390,11 +391,11 @@ class SingleMapping extends Mapping {
       if (tokenizer.nextKind.isNewSegment) throw _segmentError(0, line);
       column += tokenizer._consumeValue();
       if (!tokenizer.nextKind.isValue) {
-        entries.add(new TargetEntry(column));
+        entries.add(TargetEntry(column));
       } else {
         srcUrlId += tokenizer._consumeValue();
         if (srcUrlId >= urls.length) {
-          throw new StateError(
+          throw StateError(
               'Invalid source url id. $targetUrl, $line, $srcUrlId');
         }
         if (!tokenizer.nextKind.isValue) throw _segmentError(2, line);
@@ -402,34 +403,33 @@ class SingleMapping extends Mapping {
         if (!tokenizer.nextKind.isValue) throw _segmentError(3, line);
         srcColumn += tokenizer._consumeValue();
         if (!tokenizer.nextKind.isValue) {
-          entries.add(new TargetEntry(column, srcUrlId, srcLine, srcColumn));
+          entries.add(TargetEntry(column, srcUrlId, srcLine, srcColumn));
         } else {
           srcNameId += tokenizer._consumeValue();
           if (srcNameId >= names.length) {
-            throw new StateError(
-                'Invalid name id: $targetUrl, $line, $srcNameId');
+            throw StateError('Invalid name id: $targetUrl, $line, $srcNameId');
           }
           entries.add(
-              new TargetEntry(column, srcUrlId, srcLine, srcColumn, srcNameId));
+              TargetEntry(column, srcUrlId, srcLine, srcColumn, srcNameId));
         }
       }
       if (tokenizer.nextKind.isNewSegment) tokenizer._consumeNewSegment();
     }
-    if (!entries.isEmpty) {
-      lines.add(new TargetLineEntry(line, entries));
+    if (entries.isNotEmpty) {
+      lines.add(TargetLineEntry(line, entries));
     }
 
     map.forEach((name, value) {
-      if (name.startsWith("x_")) extensions[name] = value;
+      if (name.startsWith('x_')) extensions[name] = value;
     });
   }
 
   /// Encodes the Mapping mappings as a json map.
   ///
-  /// If [sourcesContent] is `true`, this includes the source file contents from
-  /// [files] in the map if possible.
-  Map toJson({bool includeSourceContents: false}) {
-    var buff = new StringBuffer();
+  /// If [includeSourceContents] is `true`, this includes the source file
+  /// contents from [files] in the map if possible.
+  Map toJson({bool includeSourceContents = false}) {
+    var buff = StringBuffer();
     var line = 0;
     var column = 0;
     var srcLine = 0;
@@ -439,9 +439,9 @@ class SingleMapping extends Mapping {
     var first = true;
 
     for (var entry in lines) {
-      int nextLine = entry.line;
+      var nextLine = entry.line;
       if (nextLine > line) {
-        for (int i = line; i < nextLine; ++i) {
+        for (var i = line; i < nextLine; ++i) {
           buff.write(';');
         }
         line = nextLine;
@@ -469,7 +469,7 @@ class SingleMapping extends Mapping {
 
     var result = {
       'version': 3,
-      'sourceRoot': sourceRoot == null ? '' : sourceRoot,
+      'sourceRoot': sourceRoot ?? '',
       'sources': urls,
       'names': names,
       'mappings': buff.toString()
@@ -491,15 +491,15 @@ class SingleMapping extends Mapping {
     return newValue;
   }
 
-  _segmentError(int seen, int line) =>
-      new StateError('Invalid entry in sourcemap, expected 1, 4, or 5'
+  StateError _segmentError(int seen, int line) =>
+      StateError('Invalid entry in sourcemap, expected 1, 4, or 5'
           ' values, but got $seen.\ntargeturl: $targetUrl, line: $line');
 
   /// Returns [TargetLineEntry] which includes the location in the target [line]
   /// number. In particular, the resulting entry is the last entry whose line
   /// number is lower or equal to [line].
   TargetLineEntry _findLine(int line) {
-    int index = binarySearch(lines, (e) => e.line > line);
+    var index = binarySearch(lines, (e) => e.line > line);
     return (index <= 0) ? null : lines[index - 1];
   }
 
@@ -509,13 +509,14 @@ class SingleMapping extends Mapping {
   /// [lineEntry] corresponds to a line prior to [line], then the result will be
   /// the very last entry on that line.
   TargetEntry _findColumn(int line, int column, TargetLineEntry lineEntry) {
-    if (lineEntry == null || lineEntry.entries.length == 0) return null;
+    if (lineEntry == null || lineEntry.entries.isEmpty) return null;
     if (lineEntry.line != line) return lineEntry.entries.last;
     var entries = lineEntry.entries;
-    int index = binarySearch(entries, (e) => e.column > column);
+    var index = binarySearch(entries, (e) => e.column > column);
     return (index <= 0) ? null : entries[index - 1];
   }
 
+  @override
   SourceMapSpan spanFor(int line, int column,
       {Map<String, SourceFile> files, String uri}) {
     var entry = _findColumn(line, column, _findLine(line));
@@ -529,29 +530,29 @@ class SingleMapping extends Mapping {
       var start = file.getOffset(entry.sourceLine, entry.sourceColumn);
       if (entry.sourceNameId != null) {
         var text = names[entry.sourceNameId];
-        return new SourceMapFileSpan(
-            files[url].span(start, start + text.length),
+        return SourceMapFileSpan(files[url].span(start, start + text.length),
             isIdentifier: true);
       } else {
-        return new SourceMapFileSpan(files[url].location(start).pointSpan());
+        return SourceMapFileSpan(files[url].location(start).pointSpan());
       }
     } else {
-      var start = new SourceLocation(0,
+      var start = SourceLocation(0,
           sourceUrl: _mapUrl == null ? url : _mapUrl.resolve(url),
           line: entry.sourceLine,
           column: entry.sourceColumn);
 
       // Offset and other context is not available.
       if (entry.sourceNameId != null) {
-        return new SourceMapSpan.identifier(start, names[entry.sourceNameId]);
+        return SourceMapSpan.identifier(start, names[entry.sourceNameId]);
       } else {
-        return new SourceMapSpan(start, start, '');
+        return SourceMapSpan(start, start, '');
       }
     }
   }
 
+  @override
   String toString() {
-    return (new StringBuffer("$runtimeType : [")
+    return (StringBuffer('$runtimeType : [')
           ..write('targetUrl: ')
           ..write(targetUrl)
           ..write(', sourceRoot: ')
@@ -567,7 +568,7 @@ class SingleMapping extends Mapping {
   }
 
   String get debugString {
-    var buff = new StringBuffer();
+    var buff = StringBuffer();
     for (var lineEntry in lines) {
       var line = lineEntry.line;
       for (var entry in lineEntry.entries) {
@@ -603,6 +604,7 @@ class TargetLineEntry {
   List<TargetEntry> entries;
   TargetLineEntry(this.line, this.entries);
 
+  @override
   String toString() => '$runtimeType: $line $entries';
 }
 
@@ -620,11 +622,12 @@ class TargetEntry {
       this.sourceColumn,
       this.sourceNameId]);
 
+  @override
   String toString() => '$runtimeType: '
       '($column, $sourceUrlId, $sourceLine, $sourceColumn, $sourceNameId)';
 }
 
-/** A character iterator over a string that can peek one character ahead. */
+/// A character iterator over a string that can peek one character ahead.
 class _MappingTokenizer implements Iterator<String> {
   final String _internal;
   final int _length;
@@ -634,7 +637,9 @@ class _MappingTokenizer implements Iterator<String> {
         _length = internal.length;
 
   // Iterator API is used by decodeVlq to consume VLQ entries.
+  @override
   bool moveNext() => ++index < _length;
+  @override
   String get current =>
       (index >= 0 && index < _length) ? _internal[index] : null;
 
@@ -659,15 +664,16 @@ class _MappingTokenizer implements Iterator<String> {
 
   // Print the state of the iterator, with colors indicating the current
   // position.
+  @override
   String toString() {
-    var buff = new StringBuffer();
-    for (int i = 0; i < index; i++) {
+    var buff = StringBuffer();
+    for (var i = 0; i < index; i++) {
       buff.write(_internal[i]);
     }
     buff.write('[31m');
-    buff.write(current == null ? '' : current);
+    buff.write(current ?? '');
     buff.write('[0m');
-    for (int i = index + 1; i < _internal.length; i++) {
+    for (var i = index + 1; i < _internal.length; i++) {
       buff.write(_internal[i]);
     }
     buff.write(' ($index)');
@@ -676,15 +682,15 @@ class _MappingTokenizer implements Iterator<String> {
 }
 
 class _TokenKind {
-  static const _TokenKind LINE = const _TokenKind(isNewLine: true);
-  static const _TokenKind SEGMENT = const _TokenKind(isNewSegment: true);
-  static const _TokenKind EOF = const _TokenKind(isEof: true);
-  static const _TokenKind VALUE = const _TokenKind();
+  static const _TokenKind LINE = _TokenKind(isNewLine: true);
+  static const _TokenKind SEGMENT = _TokenKind(isNewSegment: true);
+  static const _TokenKind EOF = _TokenKind(isEof: true);
+  static const _TokenKind VALUE = _TokenKind();
   final bool isNewLine;
   final bool isNewSegment;
   final bool isEof;
   bool get isValue => !isNewLine && !isNewSegment && !isEof;
 
   const _TokenKind(
-      {this.isNewLine: false, this.isNewSegment: false, this.isEof: false});
+      {this.isNewLine = false, this.isNewSegment = false, this.isEof = false});
 }

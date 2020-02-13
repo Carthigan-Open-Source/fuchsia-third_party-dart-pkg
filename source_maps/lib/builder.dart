@@ -22,36 +22,33 @@ class SourceMapBuilder {
   void addFromOffset(SourceLocation source, SourceFile targetFile,
       int targetOffset, String identifier) {
     if (targetFile == null) {
-      throw new ArgumentError('targetFile cannot be null');
+      throw ArgumentError('targetFile cannot be null');
     }
-    _entries
-        .add(new Entry(source, targetFile.location(targetOffset), identifier));
+    _entries.add(Entry(source, targetFile.location(targetOffset), identifier));
   }
 
   /// Adds an entry mapping [target] to [source].
   ///
   /// If [isIdentifier] is true or if [target] is a [SourceMapSpan] with
   /// `isIdentifier` set to true, this entry is considered to represent an
-  /// identifier whose value will be stored in the source map. [isIdenfier]
+  /// identifier whose value will be stored in the source map. [isIdentifier]
   /// takes precedence over [target]'s `isIdentifier` value.
   void addSpan(SourceSpan source, SourceSpan target, {bool isIdentifier}) {
-    if (isIdentifier == null) {
-      isIdentifier = source is SourceMapSpan ? source.isIdentifier : false;
-    }
+    isIdentifier ??= source is SourceMapSpan ? source.isIdentifier : false;
 
     var name = isIdentifier ? source.text : null;
-    _entries.add(new Entry(source.start, target.start, name));
+    _entries.add(Entry(source.start, target.start, name));
   }
 
   /// Adds an entry mapping [target] to [source].
   void addLocation(
       SourceLocation source, SourceLocation target, String identifier) {
-    _entries.add(new Entry(source, target, identifier));
+    _entries.add(Entry(source, target, identifier));
   }
 
   /// Encodes all mappings added to this builder as a json map.
   Map build(String fileUrl) {
-    return new SingleMapping.fromEntries(this._entries, fileUrl).toJson();
+    return SingleMapping.fromEntries(_entries, fileUrl).toJson();
   }
 
   /// Encodes all mappings added to this builder as a json string.
@@ -76,8 +73,9 @@ class Entry implements Comparable<Entry> {
   /// location in the target file. We sort primarily by the target offset
   /// because source map files are encoded by printing each mapping in order as
   /// they appear in the target file.
+  @override
   int compareTo(Entry other) {
-    int res = target.compareTo(other.target);
+    var res = target.compareTo(other.target);
     if (res != 0) return res;
     res = source.sourceUrl
         .toString()
