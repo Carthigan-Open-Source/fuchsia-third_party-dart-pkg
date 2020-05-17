@@ -3,19 +3,22 @@
 // BSD-style license that can be found in the LICENSE file.
 
 import 'dart:async';
-import 'dart:math';
+import 'dart:math' as math;
 
 import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart'
     hide StackTrace;
 
+import 'package:vm_service/vm_service.dart' as vm_service;
+
+import '../loaders/strategy.dart';
 import '../readers/asset_reader.dart';
 import '../services/chrome_proxy_service.dart';
 import '../utilities/conversions.dart';
 import '../utilities/dart_uri.dart';
 import '../utilities/domain.dart';
-import '../utilities/objects.dart';
+import '../utilities/objects.dart' show Property;
 import '../utilities/shared.dart';
 import '../utilities/wrapped_service.dart';
 import 'dart_scope.dart';
@@ -82,11 +85,13 @@ class Debugger extends Domain {
   // but they don't map enough of the data yet.
   List<Map<String, dynamic>> _pausedJsStack;
 
+  List<Map<String, dynamic>> getJsStack() => _pausedJsStack;
+
   bool _isStepping = false;
 
   Future<Success> pause() async {
     _isStepping = false;
-    var result = await _remoteDebugger.sendCommand('Debugger.pause');
+    var result = await _remoteDebugger.pause();
     handleErrorIfPresent(result);
     return Success();
   }
@@ -123,20 +128,20 @@ class Debugger extends Domain {
       _isStepping = true;
       switch (step) {
         case 'Over':
-          result = await _remoteDebugger.sendCommand('Debugger.stepOver');
+          result = await _remoteDebugger.stepOver();
           break;
         case 'Out':
-          result = await _remoteDebugger.sendCommand('Debugger.stepOut');
+          result = await _remoteDebugger.stepOut();
           break;
         case 'Into':
-          result = await _remoteDebugger.sendCommand('Debugger.stepInto');
+          result = await _remoteDebugger.stepInto();
           break;
         default:
           throw ArgumentError('Unexpected value for step: $step');
       }
     } else {
       _isStepping = false;
-      result = await _remoteDebugger.sendCommand('Debugger.resume');
+      result = await _remoteDebugger.resume();
     }
     handleErrorIfPresent(result);
     return Success();
@@ -187,7 +192,7 @@ class Debugger extends Domain {
       logger.warning('Error handling Chrome event', e, s);
     });
 
-    handleErrorIfPresent(await _remoteDebugger?.sendCommand('Page.enable'));
+    handleErrorIfPresent(await _remoteDebugger?.enablePage());
     handleErrorIfPresent(await _remoteDebugger?.enable() as WipResponse);
   }
 
@@ -250,19 +255,26 @@ class Debugger extends Domain {
 
   /// Add a breakpoint at the given position.
   ///
-  /// Note that line and column are Dart source locations and one-based.
-  Future<Breakpoint> addBreakpoint(String isolateId, String scriptId, int line,
-      {int column}) async {
+  /// Note that line and column are Dart source locations and are one-based.
+  Future<Breakpoint> addBreakpoint(
+    String isolateId,
+    String scriptId,
+    int line, {
+    int column,
+  }) async {
     checkIsolate(isolateId);
-    return _breakpoints.add(scriptId, line, ifNew: (breakpoint) async {
-      _streamNotify(
-          'Debug',
-          Event(
-              kind: EventKind.kBreakpointAdded,
-              timestamp: DateTime.now().millisecondsSinceEpoch,
-              isolate: inspector.isolateRef)
-            ..breakpoint = breakpoint);
-    });
+
+    final breakpoint = await _breakpoints.add(scriptId, line);
+
+    final event = Event(
+      kind: EventKind.kBreakpointAdded,
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      isolate: inspector.isolateRef,
+    );
+    event.breakpoint = breakpoint;
+    _streamNotify('Debug', event);
+
+    return breakpoint;
   }
 
   /// Remove a Dart breakpoint.
@@ -272,29 +284,33 @@ class Debugger extends Domain {
     if (breakpointId == null) {
       throw ArgumentError.notNull('breakpointId');
     }
-    var jsId = _breakpoints.jsId(breakpointId);
-    var bp = await _breakpoints.remove(js: jsId, dartId: breakpointId);
-    if (bp == null) {
-      throw ArgumentError.value(
-          breakpointId, 'Breakpoint not found with this id.');
-    }
-    _streamNotify(
+
+    final jsId = _breakpoints.jsId(breakpointId);
+    await _removeBreakpoint(jsId);
+
+    var bp = _breakpoints.remove(jsId: jsId, dartId: breakpointId);
+    if (bp != null) {
+      _streamNotify(
         'Debug',
         Event(
             kind: EventKind.kBreakpointRemoved,
             timestamp: DateTime.now().millisecondsSinceEpoch,
             isolate: inspector.isolateRef)
-          ..breakpoint = bp);
-    await _removeBreakpoint(jsId);
+          ..breakpoint = bp,
+      );
+    }
+
     return Success();
   }
 
   /// Call the Chrome protocol removeBreakpoint.
   Future<void> _removeBreakpoint(String breakpointId) async {
-    var response = await _remoteDebugger.sendCommand(
-        'Debugger.removeBreakpoint',
-        params: {'breakpointId': breakpointId});
-    handleErrorIfPresent(response);
+    try {
+      var response = await _remoteDebugger.removeBreakpoint(breakpointId);
+      handleErrorIfPresent(response);
+    } on WipError catch (e) {
+      throw RPCError('removeBreakpoint', 102, '$e');
+    }
   }
 
   /// Returns source [Location] for the paused event.
@@ -344,10 +360,19 @@ class Debugger extends Domain {
         callFrameId: callFrameId);
     var boundVariables = await Future.wait(
         properties.map((property) async => await _boundVariable(property)));
-    boundVariables = boundVariables.where((bv) => bv != null).toList();
+    // Filter out variables that do not come from dart code,
+    // such as native JavaScript objects
+    boundVariables = boundVariables
+        .where((bv) =>
+            bv != null &&
+            !_isNativeJsObject(bv.value as vm_service.InstanceRef))
+        .toList();
     boundVariables.sort((a, b) => a.name.compareTo(b.name));
     return boundVariables;
   }
+
+  bool _isNativeJsObject(vm_service.InstanceRef instanceRef) =>
+      instanceRef?.classRef?.name == 'NativeJavaScriptObject';
 
   Future<BoundVariable> _boundVariable(Property property) async {
     // We return one level of properties from this object. Sub-properties are
@@ -358,11 +383,13 @@ class Debugger extends Domain {
     // properties that are getter/setter pairs.
     // TODO(alanknight): Handle these properly.
     if (instanceRef == null) return null;
-    return BoundVariable()
-      ..name = property.name
-      ..value = instanceRef
-      // TODO(grouma) - Provide an actual token position.
-      ..declarationTokenPos = -1;
+    return BoundVariable(
+        name: property.name,
+        value: instanceRef,
+        // TODO(grouma) - Provide actual token positions.
+        declarationTokenPos: -1,
+        scopeStartTokenPos: -1,
+        scopeEndTokenPos: -1);
   }
 
   /// Find a sub-range of the entries for a Map/List when offset and/or count
@@ -377,7 +404,7 @@ class Debugger extends Domain {
     // TODO(#809): Sometimes we already know the type of the object, and
     // we could take advantage of that to short-circuit.
     var receiver = remoteObjectFor(id);
-    var end = count == null ? null : min(offset + count, length);
+    var end = count == null ? null : math.min(offset + count, length);
     var actualCount = count ?? length - offset;
     var args =
         [offset, actualCount, end].map(dartIdFor).map(remoteObjectFor).toList();
@@ -386,7 +413,7 @@ class Debugger extends Domain {
     // want. To make those alternatives easier in JS, pass both count and end.
     var expression = '''
         function (offset, count, end) {
-          const sdk = $loadModule("dart_sdk");
+          const sdk = ${globalLoadStrategy.loadModuleSnippet}("dart_sdk");
           if (sdk.core.Map.is(this)) {
             const entries = sdk.dart.dload(this, "entries");
             const skipped = sdk.dart.dsend(entries, "skip", [offset])
@@ -449,11 +476,12 @@ class Debugger extends Domain {
     // Just drop the frame.
     // TODO(#700): Understand when this can happen and have a better fix.
     if (script == null) return null;
-    return Frame()
+    return Frame(
+        // TODO(grouma) - What's the proper value here?
+        index: null)
       ..code = (CodeRef(id: createId(), name: 'DartCode', kind: CodeKind.kDart))
-      ..location = (SourceLocation()
-        ..tokenPos = bestLocation.tokenPos
-        ..script = script)
+      ..location =
+          SourceLocation(tokenPos: bestLocation.tokenPos, script: script)
       ..kind = FrameKind.kRegular;
   }
 
@@ -489,7 +517,7 @@ class Debugger extends Domain {
     } else {
       // If we don't have source location continue stepping.
       if (_isStepping && (await _sourceLocation(e)) == null) {
-        await _remoteDebugger.sendCommand('Debugger.stepInto');
+        await _remoteDebugger.stepInto();
         return;
       }
       event = Event(
@@ -554,13 +582,17 @@ class Debugger extends Domain {
   Future<RemoteObject> evaluateJsOnCallFrame(
       String callFrameId, String expression) async {
     // TODO(alanknight): Support a version with arguments if needed.
-    WipResponse result;
-    result = await _remoteDebugger.sendCommand('Debugger.evaluateOnCallFrame',
-        params: {'callFrameId': callFrameId, 'expression': expression});
-    handleErrorIfPresent(result, evalContents: expression, additionalDetails: {
-      'Dart expression': expression,
-    });
-    return RemoteObject(result.result['result'] as Map<String, dynamic>);
+    try {
+      return await _remoteDebugger.evaluateOnCallFrame(callFrameId, expression);
+    } on ExceptionDetails catch (e) {
+      throw ChromeDebugException(
+        e.json,
+        evalContents: expression,
+        additionalDetails: {
+          'Dart expression': expression,
+        },
+      );
+    }
   }
 }
 
@@ -577,7 +609,7 @@ class _Breakpoints extends Domain {
   final Map<String, String> _dartIdByJsId = {};
   final Map<String, String> _jsIdByDartId = {};
 
-  final Map<String, Future<Breakpoint>> _bpByDartId = {};
+  final Map<String, Breakpoint> _bpByDartId = {};
 
   final Locations locations;
   final RemoteDebugger remoteDebugger;
@@ -592,47 +624,48 @@ class _Breakpoints extends Domain {
     @required this.root,
   }) : super(provider);
 
-  /// Adds a breakpoint at [scriptId] and [line] or returns an existing one
-  /// if present.
-  ///
-  /// If a new breakpoint is created then [ifNew] is invoked with the
-  /// breakpoint.
-  Future<Breakpoint> add(String scriptId, int line,
-      {void Function(Breakpoint) ifNew}) async {
-    var id = breakpointIdFor(scriptId, line);
-    var bp = await _bpByDartId.putIfAbsent(id, () async {
-      var dartScript = await inspector.scriptWithId(scriptId);
-      var dartUri = DartUri(dartScript.uri, root);
-      var location = await locations.locationForDart(dartUri, line);
-      // TODO: Handle cases where a breakpoint can't be set exactly at that line.
-      if (location == null) {
-        // ignore: only_throw_errors
-        throw RPCError(
-            'addBreakpoint',
-            102,
-            'The VM is unable to add a breakpoint '
-                'at the specified line or function');
-      }
+  /// Adds a breakpoint at [scriptId] and [line] or returns an existing one if
+  /// present.
+  Future<Breakpoint> add(String scriptId, int line) async {
+    final id = breakpointIdFor(scriptId, line);
+    if (_bpByDartId.containsKey(id)) {
+      throw RPCError('addBreakpoint', 102, 'Breakpoint already exists.');
+    }
 
+    var dartScript = inspector.scriptWithId(scriptId);
+    var dartUri = DartUri(dartScript.uri, root);
+    var location = await locations.locationForDart(dartUri, line);
+    // TODO: Handle cases where a breakpoint can't be set exactly at that line.
+    if (location == null) {
+      throw RPCError(
+          'addBreakpoint',
+          102,
+          'The VM is unable to add a breakpoint '
+              'at the specified line or function');
+    }
+
+    try {
       var dartBreakpoint = _dartBreakpoint(dartScript, location, id);
       var jsBreakpointId = await _setJsBreakpoint(location);
+      _bpByDartId[id] = dartBreakpoint;
       _note(jsId: jsBreakpointId, bp: dartBreakpoint);
-      ifNew(dartBreakpoint);
       return dartBreakpoint;
-    });
-    assert(bp.id == id);
-    return bp;
+    } on WipError catch (wipError) {
+      print('caught WipError ($wipError)');
+
+      throw RPCError('addBreakpoint', 102, '$wipError');
+    }
   }
 
   /// Create a Dart breakpoint at [location] in [dartScript] with [id].
   Breakpoint _dartBreakpoint(
       ScriptRef dartScript, Location location, String id) {
-    var breakpoint = Breakpoint()
-      ..resolved = true
-      ..id = id
-      ..location = (SourceLocation()
-        ..script = dartScript
-        ..tokenPos = location.tokenPos);
+    var breakpoint = Breakpoint(
+        breakpointNumber: int.parse(createId()),
+        resolved: true,
+        location:
+            SourceLocation(script: dartScript, tokenPos: location.tokenPos))
+      ..id = id;
     return breakpoint;
   }
 
@@ -647,25 +680,27 @@ class _Breakpoints extends Domain {
         'lineNumber': location.jsLocation.line - 1,
       }
     });
-    handleErrorIfPresent(response);
     return response.result['breakpointId'] as String;
   }
 
   /// Records the internal Dart <=> JS breakpoint id mapping and adds the
   /// breakpoint to the current isolates list of breakpoints.
-  void _note({Breakpoint bp, String jsId}) {
+  void _note({@required Breakpoint bp, @required String jsId}) {
     _dartIdByJsId[jsId] = bp.id;
     _jsIdByDartId[bp.id] = jsId;
     var isolate = inspector.isolate;
     isolate?.breakpoints?.add(bp);
   }
 
-  Future<Breakpoint> remove({String js, String dartId}) async {
+  Breakpoint remove({
+    @required String jsId,
+    @required String dartId,
+  }) {
     var isolate = inspector.isolate;
-    _dartIdByJsId.remove(js);
+    _dartIdByJsId.remove(jsId);
     _jsIdByDartId.remove(dartId);
     isolate?.breakpoints?.removeWhere((b) => b.id == dartId);
-    return await _bpByDartId.remove(dartId);
+    return _bpByDartId.remove(dartId);
   }
 
   String dartId(String jsId) => _dartIdByJsId[jsId];

@@ -5,14 +5,13 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:dwds/src/debugging/debugger.dart';
-import 'package:dwds/src/debugging/execution_context.dart';
 import 'package:path/path.dart' as p;
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
 
 import '../connections/app_connection.dart';
 import '../debugging/location.dart';
 import '../debugging/remote_debugger.dart';
+import '../loaders/strategy.dart';
 import '../readers/asset_reader.dart';
 import '../utilities/conversions.dart';
 import '../utilities/dart_uri.dart';
@@ -20,7 +19,9 @@ import '../utilities/domain.dart';
 import '../utilities/shared.dart';
 import '../utilities/wrapped_service.dart';
 import 'classes.dart';
+import 'debugger.dart';
 import 'exceptions.dart';
+import 'execution_context.dart';
 import 'instance.dart';
 import 'libraries.dart';
 
@@ -106,7 +107,7 @@ class AppInspector extends Domain {
   ) async {
     var id = createId();
     var time = DateTime.now().millisecondsSinceEpoch;
-    var name = '$root:main()';
+    var name = 'main()';
     var isolate = Isolate(
         id: id,
         number: id,
@@ -151,7 +152,7 @@ class AppInspector extends Domain {
   Future<RemoteObject> loadField(RemoteObject receiver, String fieldName) {
     var load = '''
         function() {
-          return $loadModule("dart_sdk").dart.dloadRepl(this, "$fieldName");
+          return ${globalLoadStrategy.loadModuleSnippet}("dart_sdk").dart.dloadRepl(this, "$fieldName");
         }
         ''';
     return jsCallFunctionOn(receiver, load, []);
@@ -170,7 +171,7 @@ class AppInspector extends Domain {
     var send = '''
         function () {
           if (!(this.__proto__)) { return 'Instance of PlainJavaScriptObject';}
-          return $loadModule("dart_sdk").dart.dsendRepl(this, "$methodName", arguments);
+          return ${globalLoadStrategy.loadModuleSnippet}("dart_sdk").dart.dsendRepl(this, "$methodName", arguments);
         }
         ''';
     var remote = await jsCallFunctionOn(receiver, send, positionalArgs);
@@ -251,7 +252,7 @@ class AppInspector extends Domain {
       String expression, String libraryUri) {
     var evalExpression = '''
 (function() {
-  ${getLibrarySnippet(libraryUri)};
+  ${globalLoadStrategy.loadLibrarySnippet(libraryUri)};
   return library.$expression;
 })();
 ''';
@@ -278,7 +279,7 @@ class AppInspector extends Domain {
       Library library, String jsFunction, List<RemoteObject> arguments) async {
     var findLibrary = '''
 (function() {
-  ${getLibrarySnippet(library.uri)};
+  ${globalLoadStrategy.loadLibrarySnippet(library.uri)};
   return library;
 })();
 ''';
@@ -294,7 +295,7 @@ class AppInspector extends Domain {
     var arguments = scope.values.map(remoteObjectFor).toList();
     var evalExpression = '''
 function($argsString) {
-  ${getLibrarySnippet(library.uri)};
+  ${globalLoadStrategy.loadLibrarySnippet(library.uri)};
   return library.$expression;
 }
     ''';
@@ -308,7 +309,7 @@ function($argsString) {
     return libraryHelper.libraryFor(libraryRef);
   }
 
-  Future getObject(String isolateId, String objectId,
+  Future<Obj> getObject(String isolateId, String objectId,
       {int offset, int count}) async {
     var library = await _getLibrary(isolateId, objectId);
     if (library != null) return library;
@@ -345,10 +346,85 @@ function($argsString) {
     return _serverPathToScriptRef[uri];
   }
 
+  /// Return the VM SourceReport for the given parameters.
+  ///
+  /// Currently this implements the 'PossibleBreakpoints' report kind.
+  Future<SourceReport> getSourceReport(String isolateId, List<String> reports,
+      {String scriptId, int tokenPos, int endTokenPos, bool forceCompile}) {
+    checkIsolate(isolateId);
+
+    if (reports.contains(SourceReportKind.kCoverage)) {
+      throw RPCError('getSourceReport', -32602,
+          'Source report kind ${SourceReportKind.kCoverage} not supported');
+    }
+
+    if (reports.isEmpty) {
+      throw RPCError('getSourceReport', -32602,
+          'Invalid parameter: no value for source report kind provided.');
+    }
+
+    if (reports.length == 1 &&
+        reports.first == SourceReportKind.kPossibleBreakpoints) {
+      return _getPossibleBreakpoints(isolateId, scriptId);
+    }
+
+    throw RPCError(
+        'getSourceReport', -32602, 'Unsupported source report kind.');
+  }
+
+  Future<SourceReport> _getPossibleBreakpoints(
+      String isolateId, String vmScriptId) async {
+    // TODO(devoncarew): Consider adding some caching for this method.
+
+    final scriptRef = scriptWithId(vmScriptId);
+    if (scriptRef == null) {
+      throw ArgumentError.value(vmScriptId, 'scriptId', 'not found');
+    }
+
+    final dartUri = DartUri(scriptRef.uri, _root);
+    final jsModule =
+        await _locations.modules.moduleForSource(dartUri.serverPath);
+    final jsScriptId = _locations.modules.scriptIdForModule(jsModule);
+
+    final possibleLocations = await remoteDebugger
+        .getPossibleBreakpoints(WipLocation.fromValues(jsScriptId, 0));
+
+    final mappedLocations =
+        await _locations.locationsForDart(dartUri.serverPath);
+
+    // Currently, there's not exact alignment between the source map information
+    // that DDC generates and the locations that V8 believes are executable.
+    // The 'possible breakpoints' source report is currently used by clients in
+    // order to visualize the lines at which the user can set breakpoints. In
+    // order to not under report or over report lines, we don't try and look for
+    // exact matches here, but instead report all DDC token position for lines
+    // where V8 thinks there is something executable.
+    final jsLines =
+        Set<int>.from(possibleLocations.map((loc) => loc.lineNumber + 1));
+    var tokenPositions = <int>[];
+    for (var location in mappedLocations) {
+      if (jsLines.contains(location.jsLocation.line)) {
+        tokenPositions.add(location.tokenPos);
+      }
+    }
+    tokenPositions.sort();
+
+    final range = SourceReportRange(
+      scriptIndex: 0,
+      startPos: tokenPositions.isEmpty ? -1 : tokenPositions.first,
+      endPos: tokenPositions.isEmpty ? -1 : tokenPositions.last,
+      compiled: true,
+      possibleBreakpoints: tokenPositions,
+    );
+
+    final ranges = [range];
+    return SourceReport(scripts: [scriptRef], ranges: ranges);
+  }
+
   /// All the scripts in the isolate.
   Future<ScriptList> getScripts(String isolateId) async {
     checkIsolate(isolateId);
-    return ScriptList()..scripts = await scriptRefs;
+    return ScriptList(scripts: await scriptRefs);
   }
 
   Future<List<ScriptRef>> _getScripts() async {
@@ -370,7 +446,7 @@ function($argsString) {
     (function() {
       var uris = JSON.parse('$listAsJson');
       var allScripts = {};
-      var sdkUtils = $loadModule('dart_sdk').dart;
+      var sdkUtils = ${globalLoadStrategy.loadModuleSnippet}('dart_sdk').dart;
       for (var uri of uris) {
         var parts = sdkUtils.getParts(uri);
         allScripts[uri] = parts;
@@ -408,13 +484,12 @@ function($argsString) {
   }
 
   /// Look up the script by id in an isolate.
-  Future<ScriptRef> scriptWithId(String scriptId) async =>
-      _scriptRefsById[scriptId];
+  ScriptRef scriptWithId(String scriptId) => _scriptRefsById[scriptId];
 
   /// Runs an eval on the page to compute all existing registered extensions.
   Future<List<String>> _getExtensionRpcs() async {
     var expression =
-        "$loadModule('dart_sdk').developer._extensions.keys.toList();";
+        "${globalLoadStrategy.loadModuleSnippet}('dart_sdk').developer._extensions.keys.toList();";
     var extensionsResult =
         await remoteDebugger.sendCommand('Runtime.evaluate', params: {
       'expression': expression,

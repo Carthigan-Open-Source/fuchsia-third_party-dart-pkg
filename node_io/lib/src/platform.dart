@@ -69,7 +69,7 @@ abstract class Platform {
 
   /// Get the name of the current locale.
   static String get localeName =>
-      throw new UnsupportedError('Not supported in Node.');
+      throw UnsupportedError('Not supported in Node.');
 
   /// A string representing the operating system or platform.
   static String get operatingSystem => os.platform();
@@ -86,27 +86,27 @@ abstract class Platform {
   /// This value is `false` if the operating system is a specialized
   /// version of Linux that identifies itself by a different name,
   /// for example Android (see [isAndroid]).
-  static final bool isLinux = (operatingSystem == "linux");
+  static final bool isLinux = (operatingSystem == 'linux');
 
   /// Whether the operating system is a version of
   /// [macOS](https://en.wikipedia.org/wiki/MacOS).
-  static final bool isMacOS = (operatingSystem == "darwin");
+  static final bool isMacOS = (operatingSystem == 'darwin');
 
   /// Whether the operating system is a version of
   /// [Microsoft Windows](https://en.wikipedia.org/wiki/Microsoft_Windows).
-  static final bool isWindows = (operatingSystem == "win32");
+  static final bool isWindows = (operatingSystem == 'win32');
 
   /// Whether the operating system is a version of
   /// [Android](https://en.wikipedia.org/wiki/Android_%28operating_system%29).
-  static final bool isAndroid = (operatingSystem == "android");
+  static final bool isAndroid = (operatingSystem == 'android');
 
   /// Whether the operating system is a version of
   /// [iOS](https://en.wikipedia.org/wiki/IOS).
-  static final bool isIOS = (operatingSystem == "ios");
+  static final bool isIOS = (operatingSystem == 'ios');
 
   /// Whether the operating system is a version of
   /// [Fuchsia](https://en.wikipedia.org/wiki/Google_Fuchsia).
-  static final bool isFuchsia = (operatingSystem == "fuchsia");
+  static final bool isFuchsia = (operatingSystem == 'fuchsia');
 
   /// The environment for this process as a map from string key to string value.
   ///
@@ -117,7 +117,7 @@ abstract class Platform {
   /// all keys to upper case.
   /// On other platforms, keys can be distinguished by case.
   static Map<String, String> get environment =>
-      new Map.unmodifiable(dartify(process.env));
+      Map.unmodifiable(dartify(process.env));
 
   /// The path of the executable used to run the script in this isolate.
   ///
@@ -149,15 +149,14 @@ abstract class Platform {
   /// If the executable environment does not support [script],
   /// the URI is empty.
   static Uri get script =>
-      new Uri.file(process.argv[1], windows: Platform.isWindows);
+      Uri.file(process.argv[1], windows: Platform.isWindows);
 
   /// The flags passed to the executable used to run the script in this isolate.
   ///
   /// These are the command-line flags to the executable that precedes
   /// the script name.
-  /// Provides a new list every time the value is read.
-  static List<String> get executableArguments =>
-      new List.from(process.execArgv);
+  /// Provides a list every time the value is read.
+  static List<String> get executableArguments => List.from(process.execArgv);
 
   /// The `--package-root` flag passed to the executable used to run the script
   /// in this isolate.
@@ -165,7 +164,7 @@ abstract class Platform {
   /// If present, it specifies the directory where Dart packages are looked up.
   /// Is `null` if there is no `--package-root` flag.
   static String get packageRoot =>
-      throw new UnsupportedError('Not supported in Node.');
+      throw UnsupportedError('Not supported in Node.');
 
   /// The `--packages` flag passed to the executable used to run the script
   /// in this isolate.
@@ -173,7 +172,7 @@ abstract class Platform {
   /// If present, it specifies a file describing how Dart packages are looked up.
   /// Is `null` if there is no `--packages` flag.
   static String get packageConfig =>
-      throw new UnsupportedError('Not supported in Node.');
+      throw UnsupportedError('Not supported in Node.');
 
   /// The version of the current Dart runtime.
   ///
@@ -181,6 +180,5 @@ abstract class Platform {
   /// string representing the version of the current Dart runtime,
   /// possibly followed by whitespace and other version and
   /// build details.
-  static String get version =>
-      throw new UnsupportedError('Not supported in Node.');
+  static String get version => throw UnsupportedError('Not supported in Node.');
 }

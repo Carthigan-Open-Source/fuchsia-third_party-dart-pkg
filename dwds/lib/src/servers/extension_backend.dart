@@ -6,12 +6,14 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:async/async.dart';
-import 'package:dwds/src/servers/extension_debugger.dart';
 import 'package:http_multi_server/http_multi_server.dart';
 import 'package:shelf/shelf_io.dart';
 import 'package:sse/server/sse_handler.dart';
 
-final _sseHandler = SseHandler(Uri.parse('/\$debug'));
+import 'extension_debugger.dart';
+
+final _sseHandler =
+    SseHandler(Uri.parse('/\$debug'), keepAlive: const Duration(seconds: 30));
 
 /// A backend for the Dart Debug Extension.
 ///

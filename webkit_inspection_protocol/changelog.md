@@ -1,5 +1,22 @@
 # webkit_inspection_protocol.dart
 
+## 0.5.3
+- expose name in `WipScope`
+
+## 0.5.2
+- have `ExceptionDetails` and `WipError` implement `Exception`
+- add `code` and `message` getters to `WipError`
+
+## 0.5.1
+- add `Runtime.evaluate`
+- add `Debugger.setBreakpoint`
+- add `Debugger.removeBreakpoint`
+- add `Debugger.evaluateOnCallFrame`
+- add `Debugger.getPossibleBreakpoints`
+
+## 0.5.0+1
+- fixed a bug in reading type of `WipScope`
+
 ## 0.5.0
 - removed the bin/multiplex.dart binary to the example/ directory
 - remove dependencies on `package:args`, package:shelf`, and `package:shelf_web_socket`

@@ -2,11 +2,11 @@
 // for details. All rights reserved. Use of this source code is governed by a
 // BSD-style license that can be found in the LICENSE file.import 'dart:async';
 
-import 'package:dwds/src/debugging/inspector.dart';
-
+import '../loaders/strategy.dart';
 import '../utilities/domain.dart';
 import '../utilities/shared.dart';
 import '../utilities/wrapped_service.dart';
+import 'inspector.dart';
 import 'metadata.dart';
 
 /// Keeps track of Dart libraries available in the running application.
@@ -26,7 +26,7 @@ class LibraryHelper extends Domain {
     if (_libraryRefsById.isNotEmpty) return _libraryRefsById.values.toList();
     var expression = '''
       (function() {
-        $getLibraries
+        ${globalLoadStrategy.loadLibrariesSnippet}
         return libs;
       })()
      ''';
@@ -64,7 +64,7 @@ class LibraryHelper extends Domain {
     // Fetch information about all the classes in this library.
     var expression = '''
     (function() {
-      ${getLibrarySnippet(libraryRef.uri)}
+      ${globalLoadStrategy.loadLibrarySnippet(libraryRef.uri)}
       var result = {};
       var classes = Object.values(Object.getOwnPropertyDescriptors(library))
         .filter((p) => 'value' in p)

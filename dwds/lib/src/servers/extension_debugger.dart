@@ -6,14 +6,15 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
-import 'package:dwds/data/devtools_request.dart';
-import 'package:dwds/data/extension_request.dart';
-import 'package:dwds/data/serializers.dart';
-import 'package:dwds/src/debugging/execution_context.dart';
-import 'package:dwds/src/debugging/remote_debugger.dart';
-import 'package:dwds/src/services/chrome_proxy_service.dart';
 import 'package:sse/server/sse_handler.dart';
 import 'package:webkit_inspection_protocol/webkit_inspection_protocol.dart';
+
+import '../../data/devtools_request.dart';
+import '../../data/extension_request.dart';
+import '../../data/serializers.dart';
+import '../debugging/execution_context.dart';
+import '../debugging/remote_debugger.dart';
+import '../services/chrome_proxy_service.dart';
 
 /// A remote debugger backed by the Dart Debug Extension
 /// with an SSE connection.
@@ -34,16 +35,20 @@ class ExtensionDebugger implements RemoteDebugger {
 
   String instanceId;
   ExecutionContext _executionContext;
+
   ExecutionContext get executionContext => _executionContext;
 
   final _devToolsRequestController = StreamController<DevToolsRequest>();
+
   Stream<DevToolsRequest> get devToolsRequestStream =>
       _devToolsRequestController.stream;
 
   final _notificationController = StreamController<WipEvent>.broadcast();
+
   Stream<WipEvent> get onNotification => _notificationController.stream;
 
   final _closeController = StreamController<WipEvent>.broadcast();
+
   @override
   Stream<WipEvent> get onClose => _closeController.stream;
 
@@ -66,10 +71,13 @@ class ExtensionDebugger implements RemoteDebugger {
           'result': json.decode(message.result),
           'id': message.id
         };
-        if (_completers[message.id] == null) {
+        final completer = _completers[message.id];
+        if (completer == null) {
           throw StateError('Missing completer.');
         }
-        _completers[message.id].complete(WipResponse(encodedResult));
+        // TODO(#988): Call completeError(WipError()) to match the behavior of
+        // package:webkit_inspection_protocol.
+        completer.complete(WipResponse(encodedResult));
       } else if (message is ExtensionEvent) {
         var map = {
           'method': json.decode(message.method),
@@ -86,7 +94,8 @@ class ExtensionDebugger implements RemoteDebugger {
         }
       } else if (message is DevToolsRequest) {
         instanceId = message.instanceId;
-        _executionContext = ExecutionContext(message.contextId, this);
+        _executionContext =
+            RemoteDebuggerExecutionContext(message.contextId, this);
         _devToolsRequestController.sink.add(message);
       }
     }, onError: (_) {
@@ -154,6 +163,12 @@ class ExtensionDebugger implements RemoteDebugger {
           params: {'state': _pauseStateToString(state)});
 
   @override
+  Future<WipResponse> removeBreakpoint(String breakpointId) {
+    return sendCommand('Debugger.removeBreakpoint',
+        params: {'breakpointId': breakpointId});
+  }
+
+  @override
   Future<WipResponse> stepInto() => sendCommand('Debugger.stepInto');
 
   @override
@@ -163,19 +178,64 @@ class ExtensionDebugger implements RemoteDebugger {
   Future<WipResponse> stepOver() => sendCommand('Debugger.stepOver');
 
   @override
-  Future<void> enablePage() => sendCommand('Page.enable');
+  Future<WipResponse> enablePage() => sendCommand('Page.enable');
 
   @override
-  Future<RemoteObject> evaluate(String expression) async {
-    final response = await sendCommand('Runtime.evaluate', params: {
+  Future<WipResponse> pageReload() => sendCommand('Page.reload');
+
+  @override
+  Future<RemoteObject> evaluate(String expression,
+      {bool returnByValue, int contextId}) async {
+    final params = <String, dynamic>{
       'expression': expression,
-      'contextId': await _executionContext.id,
-    });
+    };
+    if (returnByValue != null) {
+      params['returnByValue'] = returnByValue;
+    }
+    if (returnByValue != null) {
+      params['contextId'] = contextId;
+    }
+    final response = await sendCommand('Runtime.evaluate', params: params);
     if (response.result.containsKey('exceptionDetails')) {
       throw ChromeDebugException(
           response.result['exceptionDetails'] as Map<String, dynamic>);
     } else {
       return RemoteObject(response.result['result'] as Map<String, dynamic>);
+    }
+  }
+
+  @override
+  Future<RemoteObject> evaluateOnCallFrame(
+      String callFrameId, String expression) async {
+    final params = <String, dynamic>{
+      'callFrameId': callFrameId,
+      'expression': expression,
+    };
+    final response =
+        await sendCommand('Debugger.evaluateOnCallFrame', params: params);
+    if (response.result.containsKey('exceptionDetails')) {
+      throw ChromeDebugException(
+          response.result['exceptionDetails'] as Map<String, dynamic>);
+    } else {
+      return RemoteObject(response.result['result'] as Map<String, dynamic>);
+    }
+  }
+
+  @override
+  Future<List<WipBreakLocation>> getPossibleBreakpoints(
+      WipLocation start) async {
+    final params = <String, dynamic>{
+      'start': start.toJsonMap(),
+    };
+    final response =
+        await sendCommand('Debugger.getPossibleBreakpoints', params: params);
+    if (response.result.containsKey('exceptionDetails')) {
+      throw ChromeDebugException(
+          response.result['exceptionDetails'] as Map<String, dynamic>);
+    } else {
+      final locations = response.result['locations'] as List;
+      return List.from(locations
+          .map((map) => WipBreakLocation(map as Map<String, dynamic>)));
     }
   }
 

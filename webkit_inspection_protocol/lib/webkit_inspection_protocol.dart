@@ -69,7 +69,7 @@ class ChromeConnection {
           rethrow;
         }
       }
-      await new Future.delayed(new Duration(milliseconds: 25));
+      await new Future.delayed(const Duration(milliseconds: 25));
     }
   }
 
@@ -243,22 +243,30 @@ class WipEvent {
   String toString() => 'WipEvent: $method($params)';
 }
 
-class WipError {
+class WipError implements Exception {
+  final Map<String, dynamic> json;
+
   final int id;
   final dynamic error;
 
-  WipError(Map<String, dynamic> json)
+  WipError(this.json)
       : id = json['id'] as int,
         error = json['error'];
 
-  String toString() => 'WipError $id: $error';
+  int get code => error == null ? null : error['code'];
+
+  String get message => error == null ? null : error['message'];
+
+  String toString() => 'WipError $code $message';
 }
 
 class WipResponse {
+  final Map<String, dynamic> json;
+
   final int id;
   final Map<String, dynamic> result;
 
-  WipResponse(Map<String, dynamic> json)
+  WipResponse(this.json)
       : id = json['id'] as int,
         result = json['result'] as Map<String, dynamic>;
 
@@ -290,12 +298,12 @@ abstract class WipDomain {
         .putIfAbsent(
           method,
           () => new StreamTransformer.fromHandlers(
-                handleData: (WipEvent event, EventSink<T> sink) {
-                  if (event.method == method) {
-                    sink.add(transformer(event));
-                  }
-                },
-              ).bind(connection.onNotification),
+            handleData: (WipEvent event, EventSink<T> sink) {
+              if (event.method == method) {
+                sink.add(transformer(event));
+              }
+            },
+          ).bind(connection.onNotification),
         )
         .cast();
   }
